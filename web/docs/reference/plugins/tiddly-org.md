@@ -18,6 +18,27 @@ To write an Org note, choose **New…**, then **Org note**. **New Org note** in 
 
 On the desktop, drop a `.org` file on the window and choose **Import**. Tiddly copies it unchanged into the `tiddlers/` folder of the wiki, where you can also put files yourself. The import never replaces a file or a note with the same name.
 
+Change the `#+TITLE:` line of an Org note and save, and the note is renamed. Links to it follow. An `.org` file keeps its file name.
+
+## Set a date
+
+- **Under the title** — choose the Scheduled or Due chip. A calendar opens with the date selected. Choose a day, or **Clear** to remove the date.
+- **In the editor** — `/schedule` and `/deadline` open the same calendar.
+- **From Cmd+K** — **Schedule…** and **Set deadline…** offer Today, Tomorrow and Next week. You can also type a date in plain words.
+
+A new day on its own keeps the time, the repeat and the early warning of the old date. A date typed with a time or a repeat replaces them.
+
+| You type | You get |
+| --- | --- |
+| `friday`, `jan 5`, `the 5th` | The next such day |
+| `in two weeks`, `end of the month` | A day counted from today |
+| `last friday of next month` | That day |
+| `tomorrow 3pm` | A day and a time |
+| `every monday at 9` | A repeating date |
+| `2027-01-08`, `+3d`, `2027-01-08 +1w` | Org's own forms: a day, three days from today, a weekly date |
+
+Each option shows the full date before you choose it. `next friday` can mean two days, so both are offered. If one word cannot be read, no date is offered. Plain words are read in English only. `1/5` follows your system's order of day and month.
+
 ## action-settodo
 
 `<$action-settodo $tiddler=<<currentTiddler>> $state="NEXT"/>` requests a specific state. Omit `$state` to cycle. The sequence comes from `$:/config/tiddly-org/todo-keywords`. Defaults are TODO, NEXT and WAIT for active tasks and DONE and CANCELLED for terminal states.
@@ -49,6 +70,8 @@ Finishing a task from the Agenda, the Board, Cmd+K, the toolbar or the editor sh
 
 Code blocks in the editor keep their language field but have no header arguments field and no Run button. The editor has no task slash commands or `Mod-Shift-T`. Calendar and Reminders show no deadline warnings, and Settings hides **Code blocks**. The task state and dates no longer show under a note's title. Note text and task fields stay as they are.
 
+An Org note shows as plain text, with a message above it. **Turn on in Settings** opens the plugin settings. **Dismiss** hides the message for the whole wiki.
+
 ## org-cookie
 
 `<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.
@@ -56,6 +79,12 @@ Code blocks in the editor keep their language field but have no header arguments
 `[/]` or `[%]` typed in a wikitext or Markdown note shows the same progress when the note is rendered. The note editor shows them, and macros, as typed.
 
 In an `.org` note, cookies in headings count the subheadings directly below that have a task state, else the section's own top-level checkboxes. With nothing to count, numbers typed by hand stay. The file is not rewritten.
+
+## Run code blocks
+
+In the desktop app, a `sh`, `bash`, `python`, `node` or `filter` code fence in a Markdown or wikitext note has a **Run** button. To use it for all but `filter`, first turn on **Allow code blocks to run on this device** in Settings. After that, each new or edited block still asks before it runs.
+
+While a block runs, **Stop** ends it and leaves the old results as they were. **Forget trusted code blocks** in Settings makes every block ask again.
 
 ## Links in Org notes
 
