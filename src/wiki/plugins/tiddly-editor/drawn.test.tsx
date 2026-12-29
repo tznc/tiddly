@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { NOTE_STYLES } from "../lib/text-styles";
 import { drawLikeEditor, markCodeLanguages } from "./drawn";
 
 afterEach(() => document.body.replaceChildren());
@@ -72,4 +73,12 @@ it("names a code block's language, from hand-written HTML and from a fence each 
   markCodeLanguages(proto);
   proto.postRender.call({ language: "js", domNodes: [pre], document } as never);
   expect([before.mock.calls.length, pre.dataset.language]).toEqual([1, "js"]);
+});
+
+describe("a divider that TiddlyWiki draws in Markdown", () => {
+  it("takes the editor's colour and space, over the Markdown plugin's own rule", () => {
+    expect(NOTE_STYLES.split(" ")).toEqual(
+      expect.arrayContaining(["[&_.markdown_hr]:my-4!", "[&_.markdown_hr]:border-border!"]),
+    );
+  });
 });

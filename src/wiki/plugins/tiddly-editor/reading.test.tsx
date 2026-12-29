@@ -233,3 +233,14 @@ function cellAt(editor: import("@tiptap/core").Editor, index: number): number {
   });
   return found[index];
 }
+
+describe("a code block in a table cell", () => {
+  it.each([false, true])("keeps its header's controls out of the column's width, read only %s", async (readonly) => {
+    const fields = stubNotes('|<pre><code class="language-sh">x</code></pre>|');
+    const { container } = render(<Editor tiddler={{ fields }} tiddlerTitle="Note" readonly={readonly} />);
+    await waitFor(() => expect(container.querySelector('td [data-block="babelCodeBlock"]')).toBeTruthy());
+    const block = container.querySelector('td [data-block="babelCodeBlock"]')!;
+    expect([...block.classList]).toContain("min-w-40");
+    expect([...block.firstElementChild!.classList]).toContain("[contain:inline-size]");
+  });
+});
