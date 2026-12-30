@@ -1397,7 +1397,7 @@ function SidebarGroupToggle({ label, open, onToggle }: SidebarGroupToggleProps):
     <button
       type="button"
       aria-expanded={open}
-      className="flex items-center h-6 w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
+      className="flex items-center h-6 max-md:pointer-coarse:h-[44px] w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
       onClick={onToggle}
     >
       <span
@@ -1457,7 +1457,7 @@ function TagTreeItem({
   return (
     <>
       <div
-        className="relative flex items-center h-[26px] gap-1.5 pr-2.5 text-[12.5px] text-foreground/75 cursor-pointer select-none hover:bg-foreground/[0.04]"
+        className="relative flex items-center h-[26px] max-md:pointer-coarse:h-[44px] gap-1.5 pr-2.5 text-[12.5px] text-foreground/75 cursor-pointer select-none hover:bg-foreground/[0.04]"
         style={{ paddingLeft: `${0.5 + depth * 0.75}rem` }}
         onClick={() => navigate(node.path)}
       >
@@ -1465,7 +1465,7 @@ function TagTreeItem({
           <button
             type="button"
             className={cn(
-              "inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground/75",
+              "relative inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground/75 max-md:pointer-coarse:before:absolute max-md:pointer-coarse:before:-inset-[14px]",
               !isOpen && "-rotate-90",
             )}
             onClick={(event) => {

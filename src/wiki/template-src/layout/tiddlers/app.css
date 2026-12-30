@@ -994,6 +994,36 @@ main:has(.tiddly-graph-page) {
   color: var(--sidebar-accent-foreground);
 }
 
+/* Phones: rows of the sidebar that a finger can hit. */
+@media (max-width: 767px) and (pointer: coarse) {
+  [data-mobile="true"] :is([data-sidebar="menu-button"], .tiddly-nav-item) {
+    height: 44px;
+  }
+
+  [data-mobile="true"] [data-sidebar="menu-badge"] {
+    top: 0;
+    height: 44px;
+  }
+
+  [data-mobile="true"] .tiddly-core-tabs .tc-tab-buttons button {
+    min-height: 44px;
+    padding: 0 9px;
+  }
+
+  .tiddly-core-tabs .tc-sidebar-lists .tc-tiddlylink {
+    display: inline-block;
+    padding: 14px 0;
+  }
+
+  .tiddly-core-tabs .tc-tree li {
+    padding: 0;
+  }
+
+  .tiddly-core-tabs .tc-tree button {
+    min-height: 44px;
+  }
+}
+
 /* The More menu of a note (note-menu.ts). It looks like the header's menus. */
 .tc-tiddler-controls {
   position: relative;
