@@ -6,12 +6,13 @@
 
 use std::collections::HashMap;
 
+use loro::LoroError;
 use rusqlite::Connection;
 use uuid::Uuid;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
-use super::change::{AssetRef, Change, Op};
+use super::change::{AssetRef, Change, Op, MAX_WALL_MS};
 use std::sync::Arc;
 
 use super::crypto::{WikiKey, KEY_LEN};
@@ -19,6 +20,7 @@ use super::identity::{verify, DeviceKeys, SIGNATURE_LEN};
 use super::keylog::Head;
 use super::local;
 use super::store;
+use super::text;
 
 /// Largest change payload the server accepts (`changes_payload_size` in
 /// supabase/migrations). Larger changes stay on this device.
@@ -182,6 +184,10 @@ pub enum SyncError {
     /// them with the recovery passphrase instead.
     KeysExist,
     Network(String),
+    /// A page of rows is over the response limit: ask for fewer.
+    ResponseTooLarge,
+    /// The server has no such asset, or hides it: both look the same.
+    AssetMissing(String),
     /// A unique value, such as a wiki slug, is already taken (errcode 23505).
     Conflict,
     /// A pulled row failed authentication.
@@ -310,8 +316,15 @@ pub fn run_round(
         report.pushed += batch.rows.len();
         report.rejected += batch.rejected;
     }
+    let mut limit = batch_size;
     loop {
-        let rows = remote.pull(crypto.wiki_id, local.cursor()?, batch_size)?;
+        let rows = match remote.pull(crypto.wiki_id, local.cursor()?, limit) {
+            Err(SyncError::ResponseTooLarge) if limit > 1 => {
+                limit = (limit / 4).max(1);
+                continue;
+            }
+            rows => rows?,
+        };
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
         for row in &rows {
@@ -320,7 +333,8 @@ pub fn run_round(
                 .and_then(|key| {
                     let (change, head, author) = open_row(crypto, key, &wiki_id, row)?;
                     Ok((
-                        fetch_asset(remote, crypto.wiki_id, key, change)?,
+                        fetch_asset(remote, crypto.wiki_id, key, change)
+                            .map_err(|error| refuse_missing_asset(remote, crypto, row, error))?,
                         head,
                         author,
                     ))
@@ -347,9 +361,10 @@ pub fn run_round(
         }
         local.apply(&opened)?;
         report.pulled += opened.len();
-        if rows.len() < batch_size {
+        if rows.len() < limit {
             return Ok(report);
         }
+        limit = (limit * 2).min(batch_size);
     }
 }
 
@@ -568,6 +583,26 @@ fn fetch_asset(
     })
 }
 
+/// A row that names an asset nobody uploaded can never be opened, so it is
+/// refused. A closed free sync window hides assets too, but then it also hides
+/// the row, and the error stands: the row is pulled again in the next round.
+fn refuse_missing_asset(
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+    row: &RemoteRow,
+    error: SyncError,
+) -> SyncError {
+    let SyncError::AssetMissing(object) = &error else {
+        return error;
+    };
+    match remote.pull(crypto.wiki_id, row.sync_id - 1, 1) {
+        Ok(rows) if rows.first() == Some(row) => {
+            SyncError::Corrupt(format!("row {} names missing asset {object}", row.sync_id))
+        }
+        _ => error,
+    }
+}
+
 /// [`run_round`] over one SQLite connection, writing through `apply`.
 pub fn sync_wiki(
     conn: &Connection,
@@ -657,6 +692,23 @@ fn open_row(
             row.sync_id
         )));
     }
+    if change.hlc.wall_ms > MAX_WALL_MS {
+        return Err(SyncError::Corrupt(format!(
+            "row {} has an impossible time",
+            row.sync_id
+        )));
+    }
+    if let Op::Put {
+        text: Some(update), ..
+    } = &change.op
+    {
+        text::check_update(update).map_err(|e| match e {
+            LoroError::IncompatibleFutureEncodingError(_) => {
+                SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id))
+            }
+            e => SyncError::Corrupt(format!("row {}: {e}", row.sync_id)),
+        })?;
+    }
     Ok((change, head, author))
 }
 
@@ -678,6 +730,12 @@ pub(crate) mod memory {
         /// The signed-in member's role is viewer: the server refuses pushes.
         pub(crate) viewer: std::cell::Cell<bool>,
         pub(crate) role_unreadable: std::cell::Cell<bool>,
+        /// Largest page of more than one row, in payload bytes.
+        pub(crate) page_bytes: std::cell::Cell<Option<usize>>,
+        /// The free sync window closed: rows and assets are hidden.
+        pub(crate) hidden: std::cell::Cell<bool>,
+        /// Closes the window at the next missing asset.
+        pub(crate) hide_after_asset: std::cell::Cell<bool>,
     }
 
     impl Remote for MemoryRemote {
@@ -715,14 +773,22 @@ pub(crate) mod memory {
         }
 
         fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
-            Ok(self
+            if self.hidden.get() {
+                return Ok(Vec::new());
+            }
+            let page: Vec<RemoteRow> = self
                 .rows
                 .borrow()
                 .iter()
                 .filter(|r| r.sync_id > after)
                 .take(limit)
                 .cloned()
-                .collect())
+                .collect();
+            let bytes: usize = page.iter().map(|r| r.payload.len()).sum();
+            if limit > 1 && self.page_bytes.get().is_some_and(|max| bytes > max) {
+                return Err(SyncError::ResponseTooLarge);
+            }
+            Ok(page)
         }
 
         fn upload_asset(
@@ -739,11 +805,10 @@ pub(crate) mod memory {
         }
 
         fn download_asset(&self, _wiki: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
-            self.assets
-                .borrow()
-                .get(object)
-                .cloned()
-                .ok_or_else(|| SyncError::Network(format!("no asset {object}")))
+            self.assets.borrow().get(object).cloned().ok_or_else(|| {
+                self.hidden.set(self.hide_after_asset.get());
+                SyncError::AssetMissing(object.into())
+            })
         }
     }
 }

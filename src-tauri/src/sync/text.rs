@@ -15,7 +15,7 @@
 //! history takes a new Loro peer id, so its later operations cannot clash
 //! with ids it used in the dropped history.
 
-use loro::{ExportMode, LoroDoc, PeerID, UpdateOptions};
+use loro::{ExportMode, LoroDoc, LoroError, PeerID, UpdateOptions};
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -166,6 +166,13 @@ pub fn apply_remote(
     save(conn, wiki_root, title, &text)?;
     let after = text.text();
     Ok((after != before).then_some(after))
+}
+
+/// Whether [`apply_remote`] can read the update. It imports it into an empty
+/// document, where operations that depend on missing ones only wait.
+pub fn check_update(update: &[u8]) -> Result<(), LoroError> {
+    LoroDoc::decode_import_blob_meta(update, true)?;
+    LoroDoc::new().import(update).map(|_| ())
 }
 
 /// Whether the local history has no operations from the update's peers.
