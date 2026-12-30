@@ -81,12 +81,15 @@ export const formatOutput = (response: BabelRunResponse): string => {
   return out;
 };
 
+const blocksOf = (deps: RunnerDeps, title: string) =>
+  findCodeBlocks(deps.getText(title) ?? "", deps.getField(title, "type"));
+
 const blockAt = (deps: RunnerDeps, title: string, index: number) =>
-  findCodeBlocks(deps.getText(title) ?? "").find((block) => block.index === index);
+  blocksOf(deps, title).find((block) => block.index === index);
 
 export const runBlock = async (title: string, index: number, deps: RunnerDeps): Promise<RunOutcome> => {
   try {
-    const blocks = findCodeBlocks(deps.getText(title) ?? "");
+    const blocks = blocksOf(deps, title);
     const block = blocks.find((candidate) => candidate.index === index);
     if (!block) return { status: "error", message: "Code block not found" };
     const args = parseHeaderArgs(block.headerArgs);

@@ -1,9 +1,12 @@
-// Org-babel style code blocks in Markdown/wikitext tiddlers. Pure text helpers: find fenced
+// Org-babel style code blocks in Markdown, wikitext and Org tiddlers. Pure text helpers: find fenced
 // blocks (```lang :header args), parse header args, expand :var values and write results
-// back as a ```results block right after the code block. Running is the caller's job.
+// back as a ```results block right after the code block. babel-org.ts has the Org forms of both.
+// Running is the caller's job.
 //
 // `:results value` (the value of the last expression) is not supported: only `output`
 // (stdout) and `silent`. Filter `:var` values are the result titles joined by newlines.
+
+import { findOrgBlocks, writeOrgResults } from "./babel-org";
 
 export const BABEL_LANGUAGES = ["sh", "bash", "python", "node", "filter"] as const;
 export type BabelLanguage = (typeof BABEL_LANGUAGES)[number];
@@ -35,6 +38,8 @@ export type CodeBlock = {
   end: number;
   /** What a new line of the same list item or quote starts with. */
   prefix: string;
+  /** In an Org note only: the block's `#+NAME:`, or "". */
+  orgName?: string;
   results?: ResultsBlock;
 };
 
@@ -191,7 +196,12 @@ const follows = (text: string, fence: Fence, next: Fence) =>
     .slice(1, -1)
     .every((line) => /^[\s>]*$/.test(line) && line.split(">").length <= fence.prefix.split(">").length);
 
-export const findCodeBlocks = (text: string): CodeBlock[] => {
+/** The blocks that can run. `type` is the tiddler's type, which says how its text marks them. */
+export const findCodeBlocks = (text: string, type?: unknown): CodeBlock[] => {
+  if (type === "text/x-org")
+    return findOrgBlocks(text)
+      .flatMap(({ lang, name, ...block }) => (isBabelLanguage(lang) ? [{ ...block, lang, orgName: name }] : []))
+      .map((block, index) => ({ ...block, index }));
   const fences = scanFences(text);
   const blocks: CodeBlock[] = [];
   fences.forEach((fence, i) => {
@@ -297,7 +307,7 @@ export const resolveVars = (vars: HeaderArgs["vars"], blocks: CodeBlock[], ctx: 
       if (value === undefined) throw new Error(`:var ${name}: ${ref.title}!${ref.field} not found`);
       resolved[name] = value;
     } else {
-      const source = blocks.find((block) => safeArgs(block.headerArgs)?.name === ref.name);
+      const source = blocks.find((block) => (safeArgs(block.headerArgs)?.name ?? block.orgName) === ref.name);
       if (!source?.results) throw new Error(`:var ${name}: no results for block #${ref.name} (missing)`);
       resolved[name] = source.results.text;
     }
@@ -344,8 +354,9 @@ export const writeResults = (
   insert: HeaderArgs["results"]["insert"],
 ): string => {
   let body = output.replace(/\n$/, "");
+  if (insert === "append" && block.results?.text) body = body ? `${block.results.text}\n${body}` : block.results.text;
+  if (block.orgName !== undefined) return writeOrgResults(text, { ...block, name: block.orgName }, body);
   if (block.results) {
-    if (insert === "append" && block.results.text) body = body ? `${block.results.text}\n${body}` : block.results.text;
     return text.slice(0, block.results.start) + resultsFence(body, block.prefix) + text.slice(block.results.end);
   }
   const blank = block.prefix.trimEnd();

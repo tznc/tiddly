@@ -54,7 +54,7 @@ const addRunButton = (widget: CodeBlockWidget) => {
   const tiddler = $tw.wiki.getTiddler(title);
   if (!tiddler || tiddler.fields["draft.of"]) return;
   const code = widget.getAttribute("code").replace(/\r?\n$/, "");
-  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "").filter(
+  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "", tiddler.fields.type).filter(
     (block) => block.lang === lang && block.code === code,
   );
   const pre = widget.domNodes[0];
