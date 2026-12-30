@@ -2174,6 +2174,41 @@
         "The progress pill left out subheadings (from #1345)"
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-run-blocks",
+      "pullRequest": 1377,
+      "findings": [
+        "#+BEGIN_SRC blocks in .org notes have no Run button and nothing says so"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-task-labels",
+      "pullRequest": 1378,
+      "findings": [
+        "The language and options boxes of a code block show no focus",
+        "A bare '[1/3]' box appears beside the title of a checklist note",
+        "The same task actions have different names in '/', Ctrl+K, the note menu and the date box"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-edit-keys",
+      "pullRequest": 1379,
+      "findings": [
+        "Nothing tells the user the keys that fold and move headings",
+        "An .org note's menu has both 'Edit' and 'Edit Org source' for the same action"
+      ],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-draft-title",
+      "pullRequest": 1380,
+      "findings": [
+        "While editing, the top bar names the note \"Draft of 'Trip plan' by local\""
+      ],
+      "state": "merged"
     }
   ],
   "pullRequests": [
@@ -2249,7 +2284,11 @@
     1344,
     1345,
     1346,
-    1356
+    1356,
+    1377,
+    1378,
+    1379,
+    1380
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
