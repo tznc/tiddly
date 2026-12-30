@@ -20,8 +20,8 @@ Finding ids are area plus position in `results.json`.
 | palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | after the high ones |
 | tag-index | hunt3 refresh7 | startup patch of the TiddlyWiki tag index and keyboard manager | after the high ones |
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | #1405; views1 done by #1131 |
-| inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | in review |
-| bulk-save | hunt4 | tauri-syncadaptor.ts, leave-wiki.ts | next free slot, after the autosave protection |
+| inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | #1416 |
+| bulk-save | hunt4 | tauri-syncadaptor.ts, leave-wiki.ts | in progress |
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
 | zettelkasten | views11 | tiddly-zettelkasten/index.ts | later; meets #837 |

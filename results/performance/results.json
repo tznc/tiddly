@@ -302,6 +302,40 @@
         "The review count reads every note after a text edit when Flashcards is on"
       ],
       "state": "draft"
+    },
+    "inbox": {
+      "findings": [
+        "refresh2",
+        "views3",
+        "views4"
+      ],
+      "confirmed": true,
+      "pullRequest": 1416,
+      "gallery": "see the session",
+      "review": "pass in round 1; the focus lost on the last line of a longer list was fixed afterwards with a test",
+      "numbers": [
+        {
+          "what": "Open the Inbox, 10,000 items",
+          "before": "5.4 s",
+          "after": "0.14 s"
+        },
+        {
+          "what": "Done, 10,000 items",
+          "before": "11.7 to 18 s",
+          "after": "0.16 to 0.19 s"
+        },
+        {
+          "what": "An unrelated change, 10,000 items",
+          "before": "6.1 to 7.1 s",
+          "after": "0.06 to 0.08 s"
+        }
+      ],
+      "left": [
+        "After 100 captures with the page open the list goes back to 100 lines",
+        "A snooze time without milliseconds, written by hand, shows only at the next change",
+        "The Inbox tile on Home rebuilds on each change"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
