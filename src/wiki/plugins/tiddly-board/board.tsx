@@ -555,6 +555,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     id: "",
     part: "new",
     name: "New column",
+    className: "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2 motion-safe:duration-150",
     droppable: false,
     title: <ColumnName onDone={nameColumn} others={otherNames()} value="" />,
     actions: (
