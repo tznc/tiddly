@@ -86,7 +86,7 @@ export const dateOptions = (query: string, now: string, current: string): Option
     const date = shiftDate(today, days as number, "d");
     return { label: `${label} (${date})`, value: moveTo(date, current) };
   });
-  return current ? [...quick, { label: "Remove", value: "" }] : quick;
+  return current ? [...quick, { label: "Clear", value: "" }] : quick;
 };
 
 /** Keywords for "Set task state…", plus "None" to drop the keyword. */

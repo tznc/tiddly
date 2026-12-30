@@ -99,10 +99,10 @@ type OrgSlashId = (typeof ORG_SLASH_IDS)[number];
 
 export const orgSlashItems = (title: string) => {
   const titles: Record<OrgSlashId, string> = {
-    todo: "TODO",
-    schedule: "Schedule",
-    deadline: "Deadline",
-    priority: "Priority",
+    todo: "Make this note a TODO",
+    schedule: "Schedule…",
+    deadline: "Set deadline…",
+    priority: "Cycle priority",
   };
   const icons = { todo: SquareCheck, schedule: CalendarDays, deadline: CalendarClock, priority: Flag };
   return ORG_SLASH_IDS.map((id) => ({

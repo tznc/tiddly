@@ -48,16 +48,16 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
   await user.keyboard("/dead");
   const menu = await waitFor(() => {
     const items = Array.from(iframeDoc.querySelectorAll("body > div.fixed button")).map((b) => b.textContent);
-    expect(items).toContain("Deadline");
+    expect(items).toContain("Set deadline…");
     return items;
   });
-  expect(menu).toEqual(["Deadline"]);
+  expect(menu).toEqual(["Set deadline…"]);
 
   await captureDocument(iframeDoc, {
     name: "org-slash-01-menu",
     expectations: [
       "The toolbar of 'Renew passport' shows a 'TODO' chip and a '#A' priority chip.",
-      "A slash menu lists only 'Deadline' for the typed '/dead' (jsdom has no layout, so the menu sits at the top-left corner).",
+      "A slash menu lists only 'Set deadline…' for the typed '/dead' (jsdom has no layout, so the menu sits at the top-left corner).",
     ],
   });
 

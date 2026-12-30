@@ -4,4 +4,4 @@ toolbar-when: [!is[system]]
 caption: Task progress
 description: Shows how many tasks in this note are done
 
-<$org-cookie class="tiddly-org-chip"/>
+<$org-cookie class="tiddly-org-chip" words="yes"/>

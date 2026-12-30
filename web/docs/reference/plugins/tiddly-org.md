@@ -74,7 +74,7 @@ An Org note shows as plain text, with a message above it. **Turn on in Settings*
 
 ## org-cookie
 
-`<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.
+`<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes. `words="yes"` shows `2/5 done` in place of `[2/5]`.
 
 `[/]` or `[%]` typed in a wikitext or Markdown note shows the same progress when the note is rendered. The note editor shows them, and macros, as typed.
 
