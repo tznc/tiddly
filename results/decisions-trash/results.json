@@ -187,5 +187,14 @@
   "openProblems": [
    "Merged."
   ]
+ },
+ "trash-late-window-save": {
+  "pr": 1376,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": [
+   "No page: nothing visible changes. Not tried with two real devices."
+  ]
  }
 }
