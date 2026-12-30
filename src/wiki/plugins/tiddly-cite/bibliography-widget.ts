@@ -25,7 +25,6 @@ interface TwWiki {
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class BibliographyWidget extends BaseWidget {
-  declare document: Document & { isTiddlyWikiFakeDom?: boolean };
   private titles: string[] = [];
 
   render(parent: Element, nextSibling: Element | null): void {
@@ -55,10 +54,7 @@ class BibliographyWidget extends BaseWidget {
     const reference = this.getAttribute("entry", "");
     if (reference) {
       this.titles = [reference];
-      if (this.document.isTiddlyWikiFakeDom) {
-        container.setAttribute("data-groups", JSON.stringify([[{ key: reference.replace(/^@/, "") }]]));
-        return;
-      }
+      container.setAttribute("data-groups", JSON.stringify([[{ key: reference.replace(/^@/, "") }]]));
       const html = cached(reference);
       if (html) show([html]);
       return;
@@ -68,7 +64,7 @@ class BibliographyWidget extends BaseWidget {
     const groups = bibliographyGroups(this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""));
     // Exports read a filtered list here (tiddly-docs/citations.ts).
     if (filter) container.setAttribute("data-groups", JSON.stringify(groups));
-    if (groups.length === 0 || this.document.isTiddlyWikiFakeDom) return;
+    if (groups.length === 0) return;
 
     const showCached = () => {
       const keys = groups.flat().map((item) => item.key);

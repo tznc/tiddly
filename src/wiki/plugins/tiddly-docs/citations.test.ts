@@ -57,3 +57,10 @@ describe("withCitations", () => {
     expect(out.sections.at(-1)?.source).toContain('<div id="refs" class="references"><div class="csl-entry">');
   });
 });
+
+it("keeps the key in Markdown for a widget that shows its cached citation", async () => {
+  const source = `<span class="tiddly-cite" data-source="[@a]" data-items='[{"key":"a"}]'>(Lee)</span>`;
+  const docs_render = vi.fn(async (request: DocRequest) => request.sections[0].source);
+  const out = await withCitations(wiki(true), { cite_render, docs_render }, request(["html", source]), "markdown");
+  expect(out.sections[0].source).toBe("[@a]");
+});

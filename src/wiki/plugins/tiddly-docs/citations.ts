@@ -88,7 +88,7 @@ const parseHtml = (section: DocSection): Parsed => {
     const items = element.getAttribute("data-items");
     if (items)
       return {
-        source: element.textContent ?? "",
+        source: element.getAttribute("data-source") ?? element.textContent ?? "",
         items: JSON.parse(items) as CiteItem[],
       };
     const groups = element.getAttribute("data-groups");
