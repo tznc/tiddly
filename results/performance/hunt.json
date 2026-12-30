@@ -34,5 +34,17 @@
     "cause": "TiddlyWiki drops the whole tag index when any tiddler changes, and startup listeners ask for a tag on each change.",
     "where": "TiddlyWiki core indexers/tag-indexer.js, keyboard.js, filter-tracker.js; patch from a startup module in src/wiki/template-src",
     "fix": "Keep the index when the tags, title and list fields of the changed tiddler are the same as before and it is not a tag tiddler with a list or order; return early in handleShortcutChanges for titles that cannot hold a shortcut."
+  },
+  "hunt4": {
+    "id": "hunt4",
+    "title": "A change of many notes reaches the disk at about one note per second",
+    "severity": "high",
+    "plugin": "core",
+    "growth": "linear in changed notes",
+    "measure": "main b026ec6f harness build of 80fd469a, 200 of 300 notes changed at once: 6 saved after 5 s, 12 after 10 s, 36 after 30 s. Script /tmp/qa-kit/hunt/bulk.mjs. Seen first with Mark all done in the Inbox: 48 of 230 after 40 s.",
+    "effect": "The page shows the change as done, but 1,000 notes take about 14 minutes to be saved; a crash or force quit in that time loses the rest. Leaving the wiki saves faster but gives up after 10 s with an error.",
+    "cause": "saveTiddler puts each save behind an 800 ms debounce and calls back only after the write. The syncer runs one task at a time, so the queue never holds more than one note and each waits the full debounce.",
+    "where": "src/wiki/template-src/tauri-syncadaptor.ts saveTiddler, scheduleDebouncedFlush, flushPendingSaves; leave-wiki.ts saveAll",
+    "fix": "Keep the pause for the first save after quiet, and send the next notes at once while more are waiting (the syncer already spaces saves of the same note by 1 s). Target: 200 notes in under 3 s, typing in one note writes no more often than now, order and conflict checks unchanged."
   }
 }
