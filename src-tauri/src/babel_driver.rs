@@ -1,8 +1,9 @@
 //! Runs a code block in a process that stays open and says where each run ends, so that the
-//! run can also give back a value.
+//! run can also give back a value, and a `:session` can keep what earlier blocks set.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Mutex};
@@ -183,6 +184,7 @@ impl Driver {
             value: result
                 .filter(|_| request.value)
                 .map(|(status, value)| if is_shell { status } else { value }.to_string()),
+            session_ended: false,
             timed_out,
             stopped,
             truncated: out.truncated || err.truncated,
@@ -212,5 +214,165 @@ impl Driver {
 
     fn is_shell(&self) -> bool {
         matches!(self.lang.as_str(), "sh" | "bash")
+    }
+}
+
+/// Wiki folder, language and session name.
+type Key = (PathBuf, String, String);
+
+/// The open sessions. One without a driver runs a block now.
+pub(crate) struct Sessions(Mutex<BTreeMap<Key, Option<Driver>>>);
+
+pub(crate) static SESSIONS: Sessions = Sessions::new();
+
+impl Sessions {
+    const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
+    }
+
+    fn open(&self) -> std::sync::MutexGuard<'_, BTreeMap<Key, Option<Driver>>> {
+        self.0.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Runs the code in the named session, which starts in `cwd` when it is not open yet.
+    pub fn run(
+        &self,
+        root: &Path,
+        name: &str,
+        cwd: &Path,
+        request: &BabelRequest,
+        timeout: Duration,
+    ) -> Result<BabelResponse, String> {
+        let key = (root.to_path_buf(), request.lang.clone(), name.to_string());
+        let kept = match self.open().insert(key.clone(), None) {
+            Some(None) => return Err(format!("Session {name} is still running another block.")),
+            kept => kept.flatten(),
+        };
+        // Its process can have ended since the last block.
+        let kept = kept.and_then(|mut driver| match driver.child.try_wait() {
+            Ok(None) => Some(driver),
+            _ => None,
+        });
+        let driver = match kept.map_or_else(|| Driver::start(&request.lang, cwd), Ok) {
+            Ok(driver) => driver,
+            Err(error) => {
+                self.open().remove(&key);
+                return Err(error);
+            }
+        };
+        let (mut response, driver) = driver.run(request, timeout);
+        response.session_ended = driver.is_none();
+        let mut open = self.open();
+        // `end_all` can come while the block runs.
+        let wanted = open.remove(&key).is_some();
+        match driver {
+            Some(driver) if wanted => {
+                open.insert(key, Some(driver));
+            }
+            Some(driver) => driver.stop(),
+            None => {}
+        }
+        Ok(response)
+    }
+
+    /// Ends every session and the programs it started.
+    pub fn end_all(&self) {
+        let sessions = std::mem::take(&mut *self.open());
+        sessions.into_values().flatten().for_each(Driver::stop);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(sessions: &Sessions, name: &str, lang: &str, code: &str) -> BabelResponse {
+        run_for(sessions, name, lang, code, 20_000).unwrap()
+    }
+
+    fn run_for(
+        sessions: &Sessions,
+        name: &str,
+        lang: &str,
+        code: &str,
+        timeout: u64,
+    ) -> Result<BabelResponse, String> {
+        let request = BabelRequest {
+            title: String::new(),
+            lang: lang.into(),
+            header_args: String::new(),
+            code: code.into(),
+            dir: None,
+            timeout_ms: None,
+            value: false,
+            session: Some(name.into()),
+            run_id: String::new(),
+        };
+        let root = std::env::temp_dir();
+        sessions.run(&root, name, &root, &request, Duration::from_millis(timeout))
+    }
+
+    #[test]
+    fn a_session_keeps_what_its_blocks_set() {
+        let sessions = Sessions::new();
+        for (lang, set, show) in [
+            ("sh", "x=5; cd /", "echo $x$PWD"),
+            ("bash", "x=(5 /)", "echo ${x[0]}${x[1]}"),
+            ("python", "x = 5", "print(x, '/', sep='')"),
+            ("node", "const x = 5;", "console.log(x + '/')"),
+        ] {
+            let bin = if lang == "python" { "python3" } else { lang };
+            if std::process::Command::new(bin)
+                .arg("-c")
+                .arg("")
+                .output()
+                .is_err()
+            {
+                eprintln!("skipping {lang}: {bin} not found");
+                continue;
+            }
+            assert_eq!(run(&sessions, "a", lang, set).stdout, "", "{lang}");
+            // The block can run again, also after one that fails.
+            run(&sessions, "a", lang, set);
+            assert_ne!(run(&sessions, "a", lang, "if (").stderr, "", "{lang}");
+            let out = run(&sessions, "a", lang, show);
+            assert_eq!((out.stdout.as_str(), out.session_ended), ("5/\n", false));
+            assert!(!run(&sessions, "b", lang, show).stdout.contains('5'));
+        }
+        sessions.end_all();
+    }
+
+    #[test]
+    fn a_session_ends_with_exit_a_timeout_or_end_all() {
+        let sessions = Sessions::new();
+        run(&sessions, "a", "sh", "x=5");
+        let out = run(&sessions, "a", "sh", "echo bye; exit 2");
+        assert_eq!((out.stdout.as_str(), out.exit_code), ("bye\n", Some(2)));
+        assert!(out.session_ended);
+
+        run(&sessions, "a", "sh", "x=5");
+        let out = run_for(&sessions, "a", "sh", "echo $x; sleep 20", 300).unwrap();
+        assert!(out.timed_out && out.session_ended);
+        assert_eq!(out.stdout, "5\n");
+
+        run(&sessions, "a", "sh", "x=5");
+        sessions.end_all();
+        assert_eq!(run(&sessions, "a", "sh", "echo $x").stdout, "\n");
+        sessions.end_all();
+    }
+
+    #[test]
+    fn a_session_runs_one_block_at_a_time_and_end_all_reaches_it() {
+        let sessions = Sessions::new();
+        thread::scope(|scope| {
+            scope.spawn(|| run(&sessions, "a", "sh", "x=5; sleep 1"));
+            while sessions.open().is_empty() {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let busy = run_for(&sessions, "a", "sh", "echo", 1000).unwrap_err();
+            assert!(busy.contains("still running"), "{busy}");
+            sessions.end_all();
+        });
+        assert!(sessions.open().is_empty());
     }
 }

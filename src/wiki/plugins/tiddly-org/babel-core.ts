@@ -3,8 +3,8 @@
 // back as a ```results block right after the code block. babel-org.ts has the Org forms of both.
 // Running is the caller's job.
 //
-// `:results value` (the value of the last expression) is not supported: only `output`
-// (stdout) and `silent`. Filter `:var` values are the result titles joined by newlines.
+// Results are the output (stdout) unless the block has `:results value` or `:results silent`.
+// Filter `:var` values are the result titles joined by newlines.
 
 import { findOrgBlocks, writeOrgResults } from "./babel-org";
 
@@ -18,9 +18,11 @@ export type VarRef =
   | { kind: "block"; name: string };
 
 export type HeaderArgs = {
-  results: { mode: "output" | "silent"; insert: "replace" | "append" };
+  results: { mode: "output" | "value" | "silent"; insert: "replace" | "append" };
   vars: { name: string; ref: VarRef }[];
   dir?: string;
+  /** Blocks of one session and language run in one process, which stays open. */
+  session?: string;
   timeoutMs?: number;
   name?: string;
 };
@@ -273,9 +275,9 @@ export const parseHeaderArgs = (raw: string): HeaderArgs => {
     while (i + 1 < tokens.length && !tokens[i + 1].startsWith(":")) values.push(tokens[++i]);
     if (key === ":results") {
       for (const value of values) {
-        if (value === "output" || value === "silent") args.results.mode = value;
+        if (value === "output" || value === "value" || value === "silent") args.results.mode = value;
         else if (value === "replace" || value === "append") args.results.insert = value;
-        else throw new Error(`:results ${value} is not supported (use output, silent, replace or append)`);
+        else throw new Error(`:results ${value} is not supported (use output, value, silent, replace or append)`);
       }
     } else if (key === ":var") {
       for (const value of values) {
@@ -285,6 +287,7 @@ export const parseHeaderArgs = (raw: string): HeaderArgs => {
       }
       if (values.length === 0) throw new Error(":var needs name=value");
     } else if (key === ":dir") args.dir = values.join(" ");
+    else if (key === ":session") args.session = values[0] === "none" ? undefined : (values[0] ?? "default");
     else if (key === ":timeout") args.timeoutMs = Number(values[0]) * 1000;
     else if (key === ":name") args.name = values[0];
   }

@@ -86,7 +86,11 @@ In the desktop app, a `sh`, `bash`, `python`, `node` or `filter` code fence in a
 
 While a block runs, **Stop** ends it and leaves the old results as they were. **Forget trusted code blocks** in Settings makes every block ask again.
 
-In an `.org` note the output goes into the file below the block, as `#+RESULTS:` and lines that start with `: `. The next run replaces it, and also replaces results that Emacs wrote as an example block, a table, a drawer or a link. `:results value`, `:session` and header arguments from `#+PROPERTY:` or `#+HEADER:` lines are not supported.
+A block's results are what it prints. With `:results value` they are the value of its last expression, or of a `return` outside a function, in Python and Node, and the exit status in a shell. What such a block prints is shown only when it fails.
+
+Blocks with the same `:session name` and language run in one process, so a later block can use what an earlier one set. `:dir` counts only for the block that opens the session. A session runs one block at a time. It ends when a block calls `exit`, is stopped or takes too long, when you turn off code blocks in Settings, and when you quit Tiddly. A session belongs to one wiki.
+
+In an `.org` note the output goes into the file below the block, as `#+RESULTS:` and lines that start with `: `. The next run replaces it, and also replaces results that Emacs wrote as an example block, a table, a drawer or a link. Header arguments from `#+PROPERTY:` or `#+HEADER:` lines are not supported.
 
 ## Links in Org notes
 
