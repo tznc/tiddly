@@ -302,6 +302,7 @@
    "conflicts with #1103 in bibliography-widget.ts",
    "#1135 failed CI once on tiddly-editor-keep-typing, an unstable test from #1357"
   ],
-  "base": "claude/cite-export"
+  "base": "claude/cite-export",
+  "artifact": "https://claude.ai/artifact/R7AbJeoUKBJC1LiS9sstTm"
  }
 }
