@@ -2164,6 +2164,16 @@
         "Org-mode docs: dates, code blocks, renaming, plain-text view"
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-board-markup",
+      "pullRequest": 1356,
+      "findings": [
+        "Task board cards are formatted like the Today tile",
+        "Labels sit below the task name on the board, the Today tile and the Agenda",
+        "The progress pill left out subheadings (from #1345)"
+      ],
+      "state": "merged"
     }
   ],
   "pullRequests": [
@@ -2238,7 +2248,8 @@
     1327,
     1344,
     1345,
-    1346
+    1346,
+    1356
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
