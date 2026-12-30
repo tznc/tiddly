@@ -4,6 +4,13 @@ import { listenForDrawerSwipe } from "./drawer-swipe";
 const setOpen = vi.fn();
 let stop: () => void;
 
+const stubTouchActionMissingFromJsdom = () => {
+  const computed = window.getComputedStyle;
+  vi.spyOn(window, "getComputedStyle").mockImplementation((el) =>
+    el.matches("[data-handle]") ? ({ overflowX: "visible", touchAction: "none" } as CSSStyleDeclaration) : computed(el),
+  );
+};
+
 beforeEach(() => {
   document.body.innerHTML = `
     <main><p>note</p><input /><div contenteditable="true"><b>draft</b></div>
@@ -14,11 +21,7 @@ beforeEach(() => {
   for (const wide of document.querySelectorAll("pre, ul")) {
     Object.defineProperties(wide, { scrollWidth: { value: 900 }, clientWidth: { value: 300 } });
   }
-  // jsdom does not know touch-action.
-  const computed = window.getComputedStyle;
-  vi.spyOn(window, "getComputedStyle").mockImplementation((el) =>
-    el.matches("[data-handle]") ? ({ overflowX: "visible", touchAction: "none" } as CSSStyleDeclaration) : computed(el),
-  );
+  stubTouchActionMissingFromJsdom();
   stop = listenForDrawerSwipe(setOpen);
 });
 afterEach(() => {
