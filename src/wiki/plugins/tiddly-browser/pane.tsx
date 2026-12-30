@@ -30,7 +30,7 @@ import { type BrowserState, closeBrowser, openBrowser } from "./browser-state";
 import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
-import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer, takesText } from "./notes";
+import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer, onRename, takesText } from "./notes";
 import { buildRef, pageKey, pageUrl, parseRef, routeUrl, typedAddress, withoutUser } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
@@ -126,6 +126,13 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const offers = notesToOffer(url);
   const note = choice !== null && (choice === NEW_NOTE || offers.includes(choice)) ? choice : (offers[0] ?? NEW_NOTE);
   const pageName = title || (pageUrl(url) && new URL(url).hostname);
+  const shownNote = useRef(note);
+  shownNote.current = note;
+  // The shown note stays picked under its new title, or the next quote goes to another note.
+  useEffect(
+    () => onRename((from, to) => setChoice((now) => (from === now || from === shownNote.current ? to : now))),
+    [],
+  );
 
   const send = useCallback((message: ToPage) => void bridge?.browser_send(message).catch(() => {}), [bridge]);
   const choose = (next: PageMode) => {

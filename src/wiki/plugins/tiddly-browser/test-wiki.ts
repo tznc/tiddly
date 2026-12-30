@@ -30,6 +30,20 @@ export const installWiki = (): Map<string, FakeTiddler> => {
     removeEventListener: () => {},
   };
   const syncer = { tiddlerInfo: { "$:/StoryList": {} } };
-  (globalThis as unknown as { $tw: unknown }).$tw = { Tiddler: FakeTiddler, wiki, syncer };
+  type Hook = (...args: unknown[]) => unknown;
+  const added = new Map<string, Hook[]>();
+  const named = (name: string) => added.get(name) ?? [];
+  const hooks = {
+    addHook: (name: string, hook: Hook) => added.set(name, [...named(name), hook]),
+    removeHook: (name: string, hook: Hook) =>
+      added.set(
+        name,
+        named(name).filter((other) => other !== hook),
+      ),
+    // As TiddlyWiki does: each hook gets what the one before returned.
+    invokeHook: (name: string, value: unknown, ...rest: unknown[]) =>
+      named(name).reduce((next, hook) => hook(next, ...rest), value),
+  };
+  (globalThis as unknown as { $tw: unknown }).$tw = { Tiddler: FakeTiddler, wiki, syncer, hooks };
   return store;
 };
