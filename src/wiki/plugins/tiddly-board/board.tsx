@@ -363,7 +363,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     if (edit((current) => moveColumn(current, column.key, to))) {
       kanban.current?.say(`Column ${column.name} moved to ${to + 1} of ${board.columns.length}`);
     }
-    requestAnimationFrame(() => columnMenuButton(to)?.focus());
+    rescueFocus(() => columnMenuButton(to));
   };
 
   const add = (column: BoardColumn, name: string): string | null => {
@@ -549,6 +549,27 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     }));
   }, [board, version, naming, describing, title]);
 
+  const adding = naming === "";
+  /** Drawn as a column at once, but only saved when it has a name. */
+  const newColumn = {
+    id: "",
+    part: "new",
+    name: "New column",
+    droppable: false,
+    title: <ColumnName onDone={nameColumn} others={otherNames()} value="" />,
+    actions: (
+      <Button aria-label="Column actions" disabled size="icon" type="button" variant="ghost">
+        <Ellipsis aria-hidden />
+      </Button>
+    ),
+    cards: [],
+  };
+  const isEmpty = !board.columns.length && !adding;
+  useLayoutEffect(() => {
+    // The focused field scrolls only itself into view, which can leave the end of its column cut off.
+    if (adding) addColumnButton.current?.scrollIntoView?.({ behavior: "instant", block: "nearest", inline: "nearest" });
+  }, [adding]);
+
   return (
     <div
       className="tiddly-board tiddly-wide space-y-2"
@@ -577,28 +598,28 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
           Undo
         </Button>
       </div>
-      {!board.columns.length && (
+      {isEmpty && (
         <p className="px-1 text-[12px] text-muted-foreground">
           No columns yet. Add a column, then add notes to it as cards.
         </p>
       )}
-      <Kanban columns={columns} handle={kanban} onMove={move}>
-        <div className={cn("shrink-0", !board.columns.length ? "w-64" : naming === "" && "w-48")}>
-          {naming === "" ? (
-            <ColumnName onDone={nameColumn} others={otherNames()} value="" />
-          ) : (
-            <Button
-              className="w-full justify-start gap-1 px-2 py-1.5 pointer-coarse:min-h-(--control-h)"
-              data-title-next={board.columns.length ? undefined : title}
-              onClick={() => setNaming("")}
-              ref={addColumnButton}
-              type="button"
-              variant="ghost"
-            >
-              <Plus aria-hidden />
-              Add column
-            </Button>
-          )}
+      <Kanban columns={adding ? [...columns, newColumn] : columns} handle={kanban} onMove={move}>
+        <div className="shrink-0">
+          <Button
+            aria-label="Add column"
+            // In line with the menu buttons of the columns.
+            className={isEmpty ? "gap-1 px-2 py-1.5 pointer-coarse:min-h-(--control-h)" : "mt-2"}
+            data-title-next={isEmpty ? title : undefined}
+            onClick={() => setNaming("")}
+            ref={addColumnButton}
+            size={isEmpty ? "default" : "icon"}
+            title="Add column"
+            type="button"
+            variant="ghost"
+          >
+            <Plus aria-hidden />
+            {isEmpty && "Add column"}
+          </Button>
         </div>
       </Kanban>
     </div>
