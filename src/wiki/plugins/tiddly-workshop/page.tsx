@@ -291,6 +291,9 @@ export const wikiStore = (
 /** Quiet time after the last change before a draft is saved. */
 export const SAVE_DELAY_MS = 500;
 
+/** Time between two saves. Each one writes the plugin's files too: this keeps it to about 1 MB a second. */
+const saveGap = ({ assets }: Draft) => assets.reduce((sum, { text }) => sum + text.length, 0) / 1000;
+
 const TABS = [
   ["code", "Code"],
   ["files", "Files"],
@@ -311,8 +314,10 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
   const unsaved = useRef<Draft | null>(null);
   const seen = useRef(store.saved(initial.slug));
   const latest = useRef(draft);
+  const savedAt = useRef(-Infinity);
   const save = (next: Draft) => {
     store.save(next);
+    savedAt.current = Date.now();
     seen.current = store.saved(next.slug);
     unsaved.current = null;
   };
@@ -347,7 +352,8 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
   // Every render: the page renders again when a draft changes in the wiki.
   useEffect(() => void follow());
   useEffect(() => {
-    const timer = window.setTimeout(() => flush.current(), SAVE_DELAY_MS);
+    const wait = Math.max(SAVE_DELAY_MS, savedAt.current + saveGap(draft) - Date.now());
+    const timer = window.setTimeout(() => flush.current(), wait);
     return () => window.clearTimeout(timer);
   }, [draft]);
   /** The unsaved draft that is already kept as a second one, so that leaving twice keeps it once. */
