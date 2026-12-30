@@ -15,7 +15,7 @@ use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiC
 #[cfg(test)]
 use crate::sync::engine::{run_round, Remote, SyncReport};
 use crate::sync::local::{self, Merge};
-use crate::sync::store;
+use crate::sync::{store, trash};
 use crate::{graph, history, rag, TwFields};
 use uuid::Uuid;
 
@@ -524,6 +524,9 @@ impl WikiStore {
         conn: &Connection,
         change: &Change,
     ) -> AppResult<Merge> {
+        if change.title == trash::TITLE {
+            self.remember_trash();
+        }
         // Before the merge, which records the change as applied.
         self.check_folder()?;
         let wiki_root = self.wiki_root().display().to_string();

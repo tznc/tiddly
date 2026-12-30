@@ -4,7 +4,8 @@
 //! ignore `entries`. The whole text of a change from such a version replaces the entries that
 //! did not change after it.
 
-use std::collections::BTreeMap;
+use std::collections::{hash_map::DefaultHasher, BTreeMap};
+use std::hash::{Hash, Hasher};
 
 use serde_json::{json, Map, Value};
 
@@ -46,6 +47,43 @@ fn by_id(items: &Map<String, Value>) -> BTreeMap<String, String> {
         .iter()
         .map(|(key, entry)| (id(key, entry), entry.to_string()))
         .collect()
+}
+
+/// The entries of one version of the Trash: id to a hash of the content.
+pub type Seen = BTreeMap<String, u64>;
+
+/// `None` when the text is damaged.
+pub fn seen(text: &str) -> Option<Seen> {
+    let hash = |entry: &String| {
+        let mut hasher = DefaultHasher::new();
+        entry.hash(&mut hasher);
+        hasher.finish()
+    };
+    let entries = by_id(&read(text)?);
+    Some(
+        entries
+            .iter()
+            .map(|(id, entry)| (id.clone(), hash(entry)))
+            .collect(),
+    )
+}
+
+/// `sent`, which was made from `base`, with what changed between `base` and `current`. `None`
+/// when that adds nothing or a text is damaged.
+pub fn rebase(sent: &str, base: &Seen, current: &str) -> Option<String> {
+    let now = seen(current)?;
+    let mut entries: Entries = base
+        .keys()
+        .filter(|id| !now.contains_key(*id))
+        .map(|id| (id.clone(), None))
+        .collect();
+    entries.extend(
+        by_id(&read(current)?)
+            .into_iter()
+            .filter(|(id, _)| base.get(id) != now.get(id))
+            .map(|(id, entry)| (id, Some(entry))),
+    );
+    apply(sent, &entries)
 }
 
 /// What a local save of the Trash sends.
