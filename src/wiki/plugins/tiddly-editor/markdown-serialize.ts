@@ -152,6 +152,19 @@ const nodes = (note: Note): Record<string, Serialize> => {
       state.write(fence);
       state.closeBlock(node);
     },
+    paragraph(state, node, parent, index) {
+      // One to three spaces after the marker move the item's text column, and a list below is no longer in the item.
+      // Markdown drops them on the page. From four on they are written as `&nbsp;`.
+      // Inside a code span or a link, a space is after the backtick or the bracket, and stays.
+      const inside = node.firstChild?.marks.some((mark) => mark.type.name === "code" || mark.type.name === "link");
+      const start =
+        index === 0 && !inside && /Item$/.test(parent.type.name)
+          ? node.textBetween(0, node.content.size, "", "\ufffc")
+          : "";
+      const spaces = /^ {1,3}(?![ \t])/.exec(start)?.[0].length;
+      state.renderInline(spaces ? node.cut(spaces) : node);
+      state.closeBlock(node);
+    },
     heading(state, node) {
       const { level } = node.attrs;
       const isBreak = (part?: Node) => part?.type.name === "hardBreak";
