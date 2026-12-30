@@ -642,7 +642,7 @@ impl AppCore {
 
     /// The database, once the search index and graph of each opened wiki are in place.
     /// Every command that reads the graph takes its connection from here.
-    pub(crate) fn indexed_connection(&mut self) -> AppResult<Connection> {
+    pub fn indexed_connection(&mut self) -> AppResult<Connection> {
         let connection = self.connection()?;
         for wiki_id in std::mem::take(&mut self.unindexed) {
             let Ok(store) = self.wiki_store_by_id(&wiki_id) else {
