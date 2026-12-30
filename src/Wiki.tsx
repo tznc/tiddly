@@ -22,9 +22,10 @@ import { isFeatureEnabled, previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import { NoteLinksHost } from "./NoteLinks";
 import { NotesLoading } from "./NotesLoading";
+import { chooseThemeMode } from "./choose-theme-mode";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
-import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
+import { STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
@@ -36,7 +37,7 @@ import { openedWiki } from "./web/open-wiki";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
-import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
+import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 import { workshopAt } from "./workshop-at";
 import { installLinkClicks } from "./wiki/plugins/lib/link-clicks";
@@ -54,8 +55,6 @@ const openWebLink = (url: string) => {
   if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener,noreferrer");
   else void openUrl(url);
 };
-
-type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => string | undefined } } };
 
 interface WikiProps {
   wikiId: string;
@@ -265,16 +264,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     const unlisten = listen<boolean>("toggle-theme", (event) => {
-      // A theme with a single color scheme has no light/dark toggle.
-      const tw = (iframeRef.current?.contentWindow as IframeTw | null | undefined)?.$tw;
-      const scheme = tw?.wiki?.getTiddlerText(COLOR_SCHEME_TITLE);
-      if (scheme && scheme !== "both") return;
-      const isDark = !event.payload;
-      localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
-      applyThemeModeClass(isDark);
-      if (iframeRef.current?.contentDocument) {
-        applyThemeModeClass(isDark, iframeRef.current.contentDocument);
-      }
+      chooseThemeMode(event.payload ? "light" : "dark");
     });
     return () => {
       unlisten.then((fn) => fn());
