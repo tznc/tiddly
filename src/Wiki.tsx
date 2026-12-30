@@ -283,17 +283,25 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     // Files that share a title can arrive at any time, from a cloud folder for example.
-    const shown = new Set<string>();
+    let shown = new Set<string>();
+    let left = false;
     const check = async () => {
-      for (const warning of await wikiFileWarnings()) {
+      const warnings = new Set(await wikiFileWarnings());
+      if (left) return;
+      for (const warning of shown) if (!warnings.has(warning)) toast.dismiss(warning);
+      for (const warning of warnings) {
         if (shown.has(warning)) continue;
-        shown.add(warning);
         toast.warning(warning, { id: warning, duration: Number.POSITIVE_INFINITY, closeButton: true });
       }
+      shown = warnings;
     };
     void check().catch(console.warn);
     const timer = window.setInterval(() => void check().catch(console.warn), 15_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      left = true;
+      window.clearInterval(timer);
+      for (const warning of shown) toast.dismiss(warning);
+    };
   }, [wikiId]);
 
   useEffect(() => {

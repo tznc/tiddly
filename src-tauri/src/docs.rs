@@ -233,6 +233,12 @@ pub fn assemble(
                 show_image(inline, &images);
             });
         }
+        // A .md file keeps the sizes of the note, and the LaTeX files have their own.
+        if matches!(spec.name.as_str(), "markdown" | "org")
+            && !matches!(target, "markdown" | "latex")
+        {
+            fit_pictures(&mut blocks);
+        }
         // The pictures of a LaTeX note stay: its author looks after those files.
         if target == "latex" && spec.name != "latex" {
             latex_pictures(&mut blocks, folder)?;
@@ -379,6 +385,91 @@ fn render_beside(
         .map_err(|error| format!("{target}: {error}"))
 }
 
+/// The most of a page that a picture takes, in CSS pixels, as in drawings.ts.
+const PAGE: (f64, f64) = (560.0, 800.0);
+
+/// Gives each picture of a Markdown or Org note a width that fits the page or its table cell, as
+/// drawings.ts does for wikitext. A width that the note asks for stays if it fits.
+fn fit_pictures(blocks: &mut Vec<Block>) {
+    walk_blocks_mut(blocks, |block| {
+        if let Block::Table(table) = block {
+            mark_cells(table);
+        }
+    });
+    walk_inlines_mut(blocks, |inline| {
+        let Inline::Image(image) = inline else {
+            return;
+        };
+        let attributes = &mut image.0.attributes;
+        let cell = attributes.iter().position(|(key, _)| key == CELL);
+        let cell = cell.and_then(|at| attributes.remove(at).1.parse::<f64>().ok());
+        let Some((w, h)) = picture_size(&image.2.url) else {
+            return;
+        };
+        // Word clips a wider picture: in one of two columns it has 240 pixels.
+        let limit = cell.map_or(PAGE.0, |room| (room + GAP) / COLUMN * PAGE.0 - 40.0);
+        let limit = limit.min(PAGE.1 * w / h);
+        let value = |name: &str| attributes.iter().find(|(key, _)| key == name);
+        let asked = match value("width") {
+            // `shown_width` takes a percentage of the LaTeX column.
+            Some((_, width)) if width.ends_with('%') => {
+                Some(shown_width(attributes, w) * PAGE.0 / COLUMN)
+            }
+            Some(_) => Some(shown_width(attributes, w)),
+            None => value("height")
+                .and_then(|(_, height)| height.trim_end_matches("px").parse::<f64>().ok())
+                .map(|height| height * w / h),
+        };
+        if asked.is_some_and(|width| width <= limit) {
+            return;
+        }
+        attributes.retain(|(key, _)| key != "width" && key != "height");
+        let width = asked.unwrap_or(w).min(limit).floor().to_string();
+        attributes.push(("width".into(), width.into()));
+    });
+}
+
+/// The width and height in pixels of a PNG, JPEG, GIF or SVG data URI. The wiki redraws other
+/// kinds as PNG.
+fn picture_size(url: &str) -> Option<(f64, f64)> {
+    let size = if let Some(svg) = url.strip_prefix("data:image/svg+xml,") {
+        svg_size(svg)
+    } else if let Some(data) = url.strip_prefix("data:image/gif;base64,") {
+        let bytes = STANDARD.decode(data).ok()?;
+        let number = |at| Some(u16::from_le_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
+        Some((f64::from(number(6)?), f64::from(number(8)?)))
+    } else {
+        read_picture(url).map(|(_, _, width, height)| (width, height))
+    };
+    size.filter(|&(w, h)| w > 0.0 && h > 0.0)
+}
+
+/// The size of a percent-encoded SVG: its width and height, or else those of its view box.
+fn svg_size(encoded: &str) -> Option<(f64, f64)> {
+    let mut parts = encoded.split('%');
+    let mut svg = parts.next()?.to_string();
+    for part in parts {
+        let code = part
+            .get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        svg.push(char::from(code?));
+        svg.push_str(&part[2..]);
+    }
+    let tag = &svg[svg.find("<svg")?..];
+    let tag = &tag[..tag.find('>')?];
+    let value = |name: &str| {
+        let pattern = format!("\\s{name}\\s*=\\s*[\"']([^\"']*)");
+        let found = regex_lite::Regex::new(&pattern).ok()?.captures(tag)?;
+        Some(found.get(1)?.as_str().to_string())
+    };
+    let pixels = |name| value(name)?.trim_end_matches("px").parse::<f64>().ok();
+    pixels("width").zip(pixels("height")).or_else(|| {
+        let view = value("viewBox")?;
+        let mut sides = view.split([' ', ',']).filter(|side| !side.is_empty());
+        Some((sides.nth(2)?.parse().ok()?, sides.next()?.parse().ok()?))
+    })
+}
+
 /// The text column of the `.tex` that Weavon writes (`article` at 10pt: 345pt), in CSS pixels.
 const COLUMN: f64 = 458.0;
 /// The space between two table columns, in CSS pixels.
@@ -406,7 +497,7 @@ fn latex_pictures(blocks: &mut Vec<Block>, folder: Option<&Path>) -> Result<(), 
             return;
         };
         let picture = folder.zip(read_picture(&image.2.url));
-        let Some((folder, (ext, bytes, natural))) = picture else {
+        let Some((folder, (ext, bytes, natural, _))) = picture else {
             *inline = picture_words(&image.1, &image.2);
             return;
         };
@@ -452,27 +543,27 @@ fn latex_pictures(blocks: &mut Vec<Block>, folder: Option<&Path>) -> Result<(), 
     failed.map_or(Ok(()), Err)
 }
 
-/// The extension, bytes and width in pixels of a PNG or JPEG data URI.
-fn read_picture(url: &str) -> Option<(&'static str, Vec<u8>, f64)> {
+/// The extension, bytes and size in pixels of a PNG or JPEG data URI.
+fn read_picture(url: &str) -> Option<(&'static str, Vec<u8>, f64, f64)> {
     let (kind, data) = url.strip_prefix("data:image/")?.split_once(";base64,")?;
     let bytes = STANDARD.decode(data).ok()?;
     let number = |at: usize, length: usize| -> Option<usize> {
         let digits = bytes.get(at..at + length)?;
         Some(digits.iter().fold(0, |sum, &b| sum << 8 | usize::from(b)))
     };
-    let (ext, width) = match kind {
-        "png" => ("png", number(16, 4)?),
+    let (ext, width, height) = match kind {
+        "png" => ("png", number(16, 4)?, number(20, 4)?),
         "jpeg" | "jpg" => {
             // Each segment has a marker and a length. A "start of frame" one holds the size.
             let mut at = 2;
             while !matches!(bytes.get(at + 1)?, 0xc0..=0xc3) {
                 at += 2 + number(at + 2, 2)?;
             }
-            ("jpg", number(at + 7, 2)?)
+            ("jpg", number(at + 7, 2)?, number(at + 5, 2)?)
         }
         _ => return None,
     };
-    Some((ext, bytes, width as f64))
+    Some((ext, bytes, width as f64, height as f64))
 }
 
 /// The width that the note asks for, in CSS pixels, or else the picture's own.
@@ -541,7 +632,7 @@ fn break_before_wide(inlines: &mut Vec<Inline>) {
             if let Inline::Image(image) = inner {
                 let in_cell = image.0.attributes.iter().any(|(key, _)| key == CELL);
                 found |= !in_cell
-                    && read_picture(&image.2.url).is_some_and(|(_, _, natural)| {
+                    && read_picture(&image.2.url).is_some_and(|(_, _, natural, _)| {
                         shown_width(&image.0.attributes, natural) > COLUMN / 2.0
                     });
             }
@@ -781,6 +872,61 @@ mod tests {
         }
         let markdown = format!("| a | b |\n|---|---|\n| ![]({wide}) | c |");
         assert!(latex("markdown", &markdown).0.contains("[width=2.21875in,"));
+    }
+
+    /// The `width` of each picture in the HTML export of these notes.
+    fn widths(format: &str, source: String) -> Vec<String> {
+        let html = render_text(&request(vec![section(format, &source)]), "html");
+        let images = html.split("<img").skip(1);
+        images
+            .map(|image| {
+                let tag = image.split('>').next().unwrap_or_default();
+                let width = tag
+                    .split("width=\"")
+                    .nth(1)
+                    .or_else(|| tag.split("width:").nth(1));
+                let width = width.and_then(|rest| rest.split(['"', ';']).next());
+                width.unwrap_or("none").trim().to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fits_each_markdown_and_org_picture_to_the_page_or_its_table_cell() {
+        let (wide, small) = (picture("png", 1000), picture("jpeg", 229));
+        let gif = format!(
+            "data:image/gif;base64,{}",
+            STANDARD.encode(b"GIF89a\xb0\x04\x09\0")
+        );
+        let svg = "data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%20900%2030%22%2F%3E";
+        for (markdown, width) in [
+            (format!("![]({wide})"), "560"),
+            (format!("![]({small})"), "229"),
+            (format!("![]({gif})"), "560"),
+            (format!("![]({svg})"), "560"),
+            (format!("- item ![]({wide})"), "560"),
+            (format!("![a][ref]\n\n[ref]: {wide}"), "560"),
+            (format!("![]({wide}){{width=200}}"), "200"),
+            (format!("![]({wide}){{width=50%}}"), "50.0%"),
+            (format!("![]({wide}){{width=900px}}"), "560"),
+            (format!("| a | b |\n|---|---|\n| ![]({wide}) | c |"), "240"),
+            (format!("| a | b |\n|---|---|\n| ![]({small}) | c |"), "229"),
+        ] {
+            assert_eq!(widths("markdown", markdown.clone()), [width], "{markdown}");
+        }
+        let mut clips = section("org", "[[Wide.png]]");
+        clips.images = [("Wide.png".into(), wide)].into();
+        let html = render_text(&request(vec![clips]), "html");
+        assert!(html.contains("width=\"560\""), "{html}");
+    }
+
+    #[test]
+    fn leaves_the_pictures_of_a_markdown_export_as_the_note_has_them() {
+        let note = request(vec![section(
+            "markdown",
+            &format!("![]({})", picture("png", 1000)),
+        )]);
+        assert!(!render_text(&note, "markdown").contains("width"));
     }
 
     #[test]
@@ -1098,6 +1244,109 @@ mod tests {
     fn renders_pdf_with_embedded_engine() {
         let pdf = render(&request(vec![section("markdown", "# Hi\n\nText")]), "pdf").expect("pdf");
         assert!(pdf.starts_with(b"%PDF-"));
+    }
+
+    /// The page and the left, bottom, right and top edges, in points, of each picture in a PDF.
+    fn drawn(request: &DocRequest) -> Vec<(u32, [f64; 4])> {
+        let bytes = render(request, "pdf").expect("pdf");
+        let pdf = lopdf::Document::load_mem(&bytes).expect("load");
+        let mut drawn = Vec::new();
+        for (number, page) in pdf.get_pages() {
+            let content = lopdf::content::Content::decode(&pdf.get_page_content(page));
+            let mut last = [0.0; 4];
+            for operation in content.expect("content").operations {
+                let n: Vec<f64> = operation
+                    .operands
+                    .iter()
+                    .filter_map(|operand| operand.as_float().ok().map(f64::from))
+                    .collect();
+                match (operation.operator.as_str(), &n[..]) {
+                    ("cm", &[width, _, _, height, x, y]) => {
+                        // A negative height draws downwards from `y`.
+                        let bottom = y + height.min(0.0);
+                        last = [x, bottom, x + width, bottom + height.abs()];
+                    }
+                    ("Do", _) => drawn.push((number, last)),
+                    _ => {}
+                }
+            }
+        }
+        drawn
+    }
+
+    #[test]
+    fn draws_a_picture_in_a_pdf_table_cell_at_its_share_of_the_row_not_at_the_height_of_a_line() {
+        let small = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAAAAAB7tgMBAAAAGElEQVR42mNoIBIwjCocVTiqcFThYFYIAME9WB8e3PU7AAAAAElFTkSuQmCC";
+        let wide = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABLAAAAAeCAAAAAAZE7ieAAAAY0lEQVR42u3UQREAAAzCMKQjHR27JRL6aApwRCQADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLOC7ATlEVBuQ4YqBAAAAAElFTkSuQmCC";
+        let row = |cell: String| {
+            format!("<table><tbody><tr><td>{cell}</td><td>Words</td></tr></tbody></table>")
+        };
+        // Narrower once Markdown pictures get the width that drawings.ts gives them.
+        let (icon, share) = (30.0..=40.0, 180.0..=226.0);
+        let markdown = |image: String| format!("| a | b |\n|---|---|\n| {image} | c |");
+        for (format, source, expected) in [
+            (
+                "html",
+                row(format!("<img src=\"{small}\" width=\"240\">")),
+                180.0..=180.0,
+            ),
+            ("html", row(format!("<img src=\"{wide}\">")), share.clone()),
+            ("markdown", markdown(format!("![]({small})")), icon),
+            ("markdown", markdown(format!("![]({wide})")), share.clone()),
+            (
+                "markdown",
+                markdown(format!("![]({small}){{width=90%}}")),
+                share,
+            ),
+        ] {
+            let drawn = drawn(&request(vec![section(format, &source)]));
+            let widths: Vec<f64> = drawn
+                .iter()
+                .map(|(_, at)| (at[2] - at[0]).round())
+                .collect();
+            assert!(
+                matches!(widths[..], [width] if expected.contains(&width)),
+                "{source}: {widths:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_table_pictures_large_apart_and_inside_the_margins_on_every_page() {
+        let small = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAAAAAB7tgMBAAAAGElEQVR42mNoIBIwjCocVTiqcFThYFYIAME9WB8e3PU7AAAAAElFTkSuQmCC";
+        let svg = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2240%22%20height%3D%2230%22%3E%3Crect%20width%3D%2240%22%20height%3D%2230%22%2F%3E%3C%2Fsvg%3E";
+        let upright = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASwAAAGQCAAAAAAxHgKnAAACJ0lEQVR42u3QMQEAAAwCIKMb3Qr79kAEUs6iQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAlS5YsWbIUyJIlS5YsWQpkyZIlS5YsBbJkyZIlS5YCWbJkyZIlS4EsWbJkyZKlQJYsWbJkyVIgS5YsWbJkKZAl69sA9NJtt/LFYdAAAAAASUVORK5CYII=";
+        let tall = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAfQCAAAAAARdaVlAAACyElEQVR42u3NQREAAAwCIKMb3Ra7PaAA6YFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUQikUgkEolEIpFIJBKJRCKRSCQSiUTyKxlBALbb0kqrHAAAAABJRU5ErkJggg==";
+        let image = |url: &str| format!("<img src=\"{url}\" width=\"240\">");
+        let table = |row: String, rows: usize| format!("<table>{}</table>", row.repeat(rows));
+        let captioned = format!("<td><img src=\"{upright}\"><p>A caption</p></td>");
+        let text = "<p>Some words before the table.</p>".repeat(18);
+        for (name, html, count, narrowest) in [
+            ("rows over two pages", table(format!("<tr><td>{}</td><td>Words</td></tr>", image(small)), 6), 6, 180.0),
+            ("drawings", table(format!("<tr><td>{}</td><td>Words</td></tr>", image(svg)), 6), 6, 180.0),
+            ("captioned photos", table(format!("<tr>{captioned}{captioned}</tr>"), 4), 8, 180.0),
+            ("photo grid", table(format!("<tr>{0}{0}{0}</tr>", format!("<td><img src=\"{upright}\"></td>")), 6), 18, 120.0),
+            ("one column", table(format!("<tr><td>{}</td></tr>", image(small)), 4), 4, 180.0),
+            ("foot of a page", text + &table(format!("<tr><td><img src=\"{upright}\"></td><td>Words</td></tr>"), 1), 1, 180.0),
+            ("taller than the page", table(format!("<tr><td><img src=\"{tall}\"></td><td>Words</td></tr>"), 1), 1, 20.0),
+            ("spans", table(format!("<tr><td rowspan=\"2\">{0}</td><td>{0}</td><td>{0}</td></tr><tr><td colspan=\"2\">{0}</td></tr>", image(small)), 4), 16, 120.0),
+        ] {
+            let drawn = drawn(&request(vec![section("html", &html)]));
+            assert_eq!(drawn.len(), count, "{name}: {drawn:?}");
+            for (at, &(page, [left, bottom, right, top])) in drawn.iter().enumerate() {
+                assert!(right - left >= narrowest, "{name} is small: {drawn:?}");
+                assert!(
+                    left >= 71.0 && bottom >= 71.0 && right <= 541.0 && top <= 721.0,
+                    "{name} leaves the margins: {drawn:?}"
+                );
+                for &(other, [x0, y0, x1, y1]) in &drawn[at + 1..] {
+                    assert!(
+                        page != other || right <= x0 + 1.0 || x1 <= left + 1.0 || top <= y0 + 1.0 || y1 <= bottom + 1.0,
+                        "{name} overlaps: {drawn:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::sync::trash;
 use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
@@ -25,6 +26,9 @@ mod excalidraw;
 mod exports;
 #[cfg(test)]
 mod file_name_tests;
+mod late_trash;
+#[cfg(test)]
+mod late_trash_tests;
 #[cfg(test)]
 mod line_break_tests;
 mod line_breaks;
@@ -207,6 +211,7 @@ pub(crate) struct WikiStore {
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
     held: outside_copies::Held,
+    trash_versions: late_trash::Versions,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -1075,6 +1080,7 @@ impl WikiStore {
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
             held: Default::default(),
+            trash_versions: Default::default(),
         };
         store.reload()?;
         // A file that cannot be read may hold one of the defaults.
@@ -1093,6 +1099,7 @@ impl WikiStore {
     /// so the next reload reads every file and reports what changed.
     fn reload(&mut self) -> AppResult<Reloaded> {
         self.check_folder()?;
+        self.remember_trash();
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
         self.unreadable.clear();
@@ -1608,6 +1615,16 @@ impl WikiStore {
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
         let window_revision = incoming_fields.get("revision").cloned();
+        // The Trash as the window sent it, when it lacks changes that the store has.
+        let mut sent_trash = None;
+        if title == trash::TITLE {
+            self.remember_trash();
+            let sent = incoming_fields.get("text").cloned().unwrap_or_default();
+            if let Some(merged) = self.late_trash(window_revision.as_deref(), &sent) {
+                incoming_fields.insert("text".to_string(), merged);
+                sent_trash = Some(sent);
+            }
+        }
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
         let default_type = match self.format {
             WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
@@ -1696,9 +1713,10 @@ impl WikiStore {
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
             // The `.md` notes of a vault or graph read back as Markdown, whatever type was sent.
-            kept_as_sent = self.format == WikiFormat::Native
-                || !markdown::is_markdown_path(&path)
-                || sent_type.as_deref() == Some(default_type);
+            kept_as_sent = sent_trash.is_none()
+                && (self.format == WikiFormat::Native
+                    || !markdown::is_markdown_path(&path)
+                    || sent_type.as_deref() == Some(default_type));
         }
         if let Some(old) = replaced_path {
             remove_note_files(self.fs.as_ref(), &old)?;
@@ -1726,6 +1744,9 @@ impl WikiStore {
             next_revision.to_string()
         };
         self.tiddlers.insert(title.to_string(), stored);
+        if let Some(sent) = sent_trash {
+            self.remember_sent_trash(&revision, &sent);
+        }
 
         Ok(TwPutTiddlerResult {
             bag: DEFAULT_BAG.to_string(),
