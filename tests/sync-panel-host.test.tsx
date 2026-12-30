@@ -1,6 +1,25 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const status = vi.hoisted(() => ({
+  signedIn: false,
+  keysReady: false,
+  linkedWikiId: null,
+  pending: 0,
+  nextRoundAt: null,
+  queuePosition: null,
+}));
+vi.mock("../src/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/api")>()),
+  collabMyInvites: vi.fn(async () => [
+    { id: "i-1", wikiId: "w-9", role: "editor", invitedByEmail: "olive@example.com", accepted: false },
+  ]),
+  collabAcceptInvite: vi.fn(async () => {
+    throw "refused: This invite is for another address.";
+  }),
+  syncListDevices: vi.fn(async () => []),
+}));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/plugin-deep-link", () => ({
   getCurrent: vi.fn(async () => null),
@@ -11,14 +30,7 @@ vi.mock("../src/sync/auth", () => ({ supabase: {} }));
 vi.mock("../src/sync/SyncProvider", () => ({
   useSync: () => ({
     state: {
-      status: {
-        signedIn: false,
-        keysReady: false,
-        linkedWikiId: null,
-        pending: 0,
-        nextRoundAt: null,
-        queuePosition: null,
-      },
+      status,
       syncing: false,
       lastError: null,
       lastReport: null,
@@ -35,7 +47,10 @@ const askForPanel = (source: Window | null = window) =>
   });
 
 describe("SyncPanelHost", () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    Object.assign(status, { signedIn: false, keysReady: false });
+  });
 
   it("opens when the wiki iframe asks for it (the AI upgrade prompt)", async () => {
     render(
@@ -50,6 +65,14 @@ describe("SyncPanelHost", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await askForPanel(frame("TiddlyWiki"));
     expect(await screen.findByRole("dialog", { name: "Sync" })).toBeTruthy();
+  });
+
+  it("says why an invite could not be accepted", async () => {
+    Object.assign(status, { signedIn: true, keysReady: true });
+    render(<SyncPanelHost />);
+    await askForPanel();
+    await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This invite is for another address.");
   });
 
   it("is named after the button that opens it on the web", async () => {

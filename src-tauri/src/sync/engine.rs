@@ -184,6 +184,8 @@ pub enum SyncError {
     Network(String),
     /// A unique value, such as a wiki slug, is already taken (errcode 23505).
     Conflict,
+    /// The server refused an invite call; the message says why.
+    Refused(String),
     /// A pulled row failed authentication.
     Corrupt(String),
     /// A pulled row is authentic but in a format from a newer app version.

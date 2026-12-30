@@ -108,7 +108,10 @@ export const SyncPanelHost = () => {
     listDevices: syncListDevices,
     unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
     listInvites: collabMyInvites,
-    acceptInvite: collabAcceptInvite,
+    acceptInvite: (id) =>
+      collabAcceptInvite(id).catch((error: unknown) => {
+        throw readable(error);
+      }),
     enable: async () => {
       const saved: unknown = await command(syncEnable);
       // On the web the browser wiki becomes the account wiki: reopen on its address.

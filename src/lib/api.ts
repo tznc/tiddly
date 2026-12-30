@@ -701,6 +701,7 @@ export type SyncErrorCode =
   | "keys_exist"
   | "not_linked"
   | "network"
+  | "refused"
   | "corrupt"
   | "update_required"
   | "identity_changed"
@@ -718,6 +719,7 @@ const SYNC_ERROR_CODES = new Set<string>([
   "keys_exist",
   "not_linked",
   "network",
+  "refused",
   "corrupt",
   "update_required",
   "identity_changed",

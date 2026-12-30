@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use uuid::Uuid;
 
+use super::command_error::SyncCommandError;
 use super::engine::{Remote, SyncError};
 use super::http::{Http, HttpRequest, HttpResponse, MAX_BODY_BYTES};
 use super::supabase::SupabaseRemote;
@@ -128,6 +129,63 @@ fn is_viewer_reads_the_signed_in_members_role() {
     assert_eq!(
         only_request(&http).0.url,
         format!("https://x.supabase.co/rest/v1/wiki_members?select=role&wiki_id=eq.{wiki}&user_id=eq.{user}")
+    );
+}
+
+fn server_error(status: u16, code: &str, message: &str) -> Result<HttpResponse, String> {
+    let body = serde_json::json!({ "code": code, "message": message, "details": null });
+    reply(status, &body.to_string())
+}
+
+fn shown<T: std::fmt::Debug>(result: Result<T, SyncError>) -> String {
+    let text = SyncCommandError::from(result.unwrap_err()).to_string();
+    text.split_once(": ").unwrap().1.to_string()
+}
+
+#[test]
+fn refused_invites_say_why() {
+    let invite = |status, code, message| {
+        let http = Arc::new(FakeHttp {
+            requests: Mutex::default(),
+            responses: Mutex::new(vec![server_error(status, code, message), reply(200, "10")]),
+        });
+        let remote = SupabaseRemote::with_http("https://x.supabase.co", "anon", "tok", http);
+        shown(remote.invite_member(Uuid::nil(), "a@b.co", "editor"))
+    };
+    assert_eq!(
+        invite(403, "PT403", "this wiki has reached its member limit"),
+        "This wiki already has 10 invited people."
+    );
+    assert_eq!(
+        invite(
+            409,
+            "23505",
+            "duplicate key value violates unique constraint"
+        ),
+        "This address is already invited."
+    );
+    assert_eq!(
+        invite(400, "22023", "you cannot invite yourself"),
+        "You cannot invite yourself."
+    );
+    assert_eq!(
+        invite(403, "42501", "only owners can invite"),
+        "Only owners can invite."
+    );
+    assert_eq!(invite(401, "PGRST301", "JWT expired"), "Sign in to sync.");
+    let (remote, _) = fake_remote(reply(502, "<html>Bad gateway</html>"));
+    assert_eq!(
+        shown(remote.cancel_invite(Uuid::nil())),
+        "The server refused this request (HTTP 502)."
+    );
+    let (remote, _) = fake_remote(server_error(
+        403,
+        "42501",
+        "this invite is for another address",
+    ));
+    assert_eq!(
+        shown(remote.accept_invite(Uuid::nil())),
+        "This invite is for another address."
     );
 }
 
