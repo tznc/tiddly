@@ -86,7 +86,9 @@ In the desktop app, a `sh`, `bash`, `python`, `node` or `filter` code fence in a
 
 While a block runs, **Stop** ends it and leaves the old results as they were. **Forget trusted code blocks** in Settings makes every block ask again.
 
-In an `.org` note the output goes into the file below the block, as `#+RESULTS:` and lines that start with `: `. The next run replaces it, and also replaces results that Emacs wrote as an example block, a table, a drawer or a link. `:results value`, `:session` and header arguments from `#+PROPERTY:` or `#+HEADER:` lines are not supported.
+In an `.org` note the output goes into the file below the block, as `#+RESULTS:` and lines that start with `: `. The next run replaces it, and also replaces results that Emacs wrote as an example block, a table, a drawer or a link. `:results value` and `:session` are not supported.
+
+An `.org` block also runs with the language names `js`, `javascript` and `shell`. Its header arguments can come from `#+HEADER:` lines above it, or from `#+PROPERTY: header-args` and `#+PROPERTY: header-args:sh` lines anywhere in the file. An argument on the block itself wins over one for the file. `header-args` in a heading's property drawer is not read.
 
 ## Links in Org notes
 

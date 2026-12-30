@@ -347,12 +347,41 @@ describe("a character that a note holds as a code", () => {
     ["! &lt;later>", "<later>"],
     ["a &lt;b&gt; &amp;lt; ''&lt;i>''", "a <b> &lt; <i>"],
     ["&#123;&#123;Secret&#125;&#125;", "{{Secret}}"],
+    ["&nbsp;", "\u00a0"],
+    ["! a&nbsp;&nbsp;b&#160;c", "a\u00a0\u00a0b\u00a0c"],
+    ["&copy; 2026 &mdash; ''&eacute;''&#x1F600;&quot;", '© 2026 — é😀"'],
+    ["&hearts;&hearts;&copy;&lt;", "♥♥©<"],
   ])("shows as the character and is saved as it was: %s", (text, shown) => {
     expect(keeps(text)).toBe(true);
     const editor = open(text);
     expect(editor.getText()).toBe(shown);
     expect(serializeDocToWikitext(editor.getJSON())).toBe(text);
     editor.destroy();
+  });
+
+  it.each(["AT&T; &nosuch; &#1;", "a&shy;b&zwnj;c&#8203;d", "a&#10;b &#xD800; &#99999999;"])(
+    "stays as typed when TiddlyWiki has no such character or it cannot be seen: %s",
+    (text) => {
+      const editor = open(text);
+      expect(editor.getText()).toBe(text);
+      expect(serializeDocToWikitext(editor.getJSON())).toBe(text);
+      editor.destroy();
+    },
+  );
+
+  it("keeps its code through a copy, and gives it to nothing typed inside a run of them", () => {
+    const editor = open("a&nbsp;&nbsp;b");
+    const copied = new Editor({
+      element: document.createElement("div"),
+      extensions: noteExtensions("Note", false),
+      content: editor.getHTML(),
+    });
+    expect(serializeDocToWikitext(copied.getJSON())).toBe("a&nbsp;&nbsp;b");
+    editor.view.dispatch(editor.state.tr.insertText("x\u00a0", 3));
+    expect(editor.getText()).toBe("a\u00a0x\u00a0\u00a0b");
+    expect(serializeDocToWikitext(editor.getJSON()).startsWith("a&nbsp;x")).toBe(true);
+    editor.destroy();
+    copied.destroy();
   });
 
   it("leaves what is typed next to it as typed", () => {
@@ -365,6 +394,7 @@ describe("a character that a note holds as a code", () => {
 
   it("stays a code in Markdown storage", () => {
     expect(wikitextToMarkdown("a &lt;b")).toBe("a &lt;b");
+    expect(wikitextToMarkdown("a&nbsp;b &copy;")).toBe("a&nbsp;b &copy;");
   });
 
   it("stays as written in code and links, where TiddlyWiki shows the code", () => {

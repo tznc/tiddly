@@ -1153,9 +1153,13 @@ impl WikiStore {
             }
         }
         let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
+        // A file that was not read again can still get another title, from its folder or config.
+        let is_retitled = |title: &String, stored: &StoredTiddler| {
+            title_by_path.get(stored.path.as_os_str()) != Some(title)
+        };
         let reread = loaded
             .iter()
-            .filter(|(_, stored)| is_fresh(stored))
+            .filter(|(title, stored)| is_fresh(stored) || is_retitled(title, stored))
             .map(|(title, _)| title)
             .chain(previous.keys())
             .cloned()
