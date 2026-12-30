@@ -17,6 +17,7 @@ import { ChevronRight } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { notePreview } from "../lib/snippet";
 import { cardsOf, savedCardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { fromBoard, toBoard } from "./card-text";
@@ -636,7 +637,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const describeCard = (title: string): string => {
     const column = cardColumns.find((cards) => cards.includes(title)) ?? [];
     const count = childrenOf(nodes, title).length;
-    const text = boardText(title) || "Empty card";
+    const text = plain(title, boardText(title)) || firstLine(title);
     return `${text}, card ${column.indexOf(title) + 1} of ${column.length}, ${count} child card${count === 1 ? "" : "s"}`;
   };
 
@@ -775,8 +776,19 @@ interface ColumnProps {
   handlersRef: RefObject<CardHandlers>;
 }
 
-/** The first line with text, to name a card by. */
-const firstLine = (title: string): string => boardText(title).trim().split("\n")[0] || "Empty card";
+/** Text in the card's format, without its marks. */
+const plain = (title: string, text: string): string =>
+  notePreview({ type: $tw.wiki.getTiddler(title)?.fields.type, text });
+
+/** The first line with words, to name a card by. A card that is only an embed keeps its marks. */
+const firstLine = (title: string): string => {
+  const lines = boardText(title).trim().split("\n");
+  for (const line of lines) {
+    const words = plain(title, line);
+    if (words) return words;
+  }
+  return lines[0] || "Empty card";
+};
 
 /** A card's text as the board shows it, without the marks of a line break. */
 const boardText = (title: string): string =>

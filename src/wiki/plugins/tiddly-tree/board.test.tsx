@@ -216,6 +216,20 @@ describe("Board: every column shows every card", () => {
   const focused = () => (document.activeElement as HTMLElement).dataset.card;
   const label = () => document.querySelector('[data-card][aria-current="true"]')?.getAttribute("aria-label");
 
+  it("names a card by its words, without the marks of its format", async () => {
+    const { store, user, rerender } = setup();
+    seedCard(store, "Root/Card 1", "\n## Book the **ferry**, see [[Shop]]\nsoon", "Root", 1000);
+    rerender(<Board rootTitle="Root" />);
+    await user.tab();
+    expect(label()).toBe("Book the ferry, see Shop soon, card 1 of 3, 2 child cards");
+    expect(screen.getByRole("button", { name: "Parent card: Book the ferry, see Shop" }).textContent).toBe(
+      "‹ Book the ferry, see Shop",
+    );
+    seedCard(store, "Root/Card 1", "{{Diagram}}", "Root", 1000);
+    rerender(<Board rootTitle="Root" />);
+    expect(label()).toMatch(/^{{Diagram}}, card 1/);
+  });
+
   it("puts the focus on the cards, never on the board, and describes the focused card", async () => {
     const { user } = setup();
     const board = screen.getByRole("group", { name: "Cards of Root" });
@@ -715,6 +729,8 @@ describe("Board: typing", () => {
     const user = userEvent.setup();
     await user.dblClick(screen.getByText("Alpha"));
     const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
+    const letTheHoverDrawTheBoard = () => act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    await letTheHoverDrawTheBoard();
     const { wiki } = (globalThis as unknown as { $tw: { wiki: { filterTiddlers: () => string[] } } }).$tw;
     const reads = vi.spyOn(wiki, "filterTiddlers");
     await user.keyboard(" one");
