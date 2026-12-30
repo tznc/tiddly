@@ -185,10 +185,24 @@ describe("Board: every column shows every card", () => {
     expect(dates("Root/Card 1")).toEqual([undefined, undefined]);
   });
 
+  it("names the card that each add button adds under", async () => {
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const names = [...document.querySelectorAll("[data-group] > button:last-child")].map(
+      (button) => button.getAttribute("aria-label") ?? button.firstChild?.textContent,
+    );
+    expect(names).toEqual([
+      "+ Add card",
+      "+ Add card under “Alpha”",
+      "+ Add child card under “Beta”",
+      "+ Add card under “Gamma”",
+    ]);
+  });
+
   it("adds a card at the end of its own group", async () => {
     const { store, user } = setup();
     const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
-    await user.click(within(group).getByRole("button", { name: "+ Add card" }));
+    await user.click(within(group).getByRole("button", { name: "+ Add card under “Alpha”" }));
     const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
     expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
     expect([...group.querySelectorAll<HTMLElement>("[data-card]")].at(-1)?.dataset.card).toBe(added);
@@ -197,7 +211,7 @@ describe("Board: every column shows every card", () => {
   it("adds to the group whose button has focus when Enter is pressed", async () => {
     const { store, user } = setup();
     const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
-    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    within(group).getByRole("button", { name: "+ Add card under “Alpha”" }).focus();
     await user.keyboard("{Enter}");
     const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
     expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
@@ -207,7 +221,7 @@ describe("Board: every column shows every card", () => {
     const { store, user } = setup();
     await user.click(screen.getByText("Beta"));
     const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
-    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    within(group).getByRole("button", { name: "+ Add card under “Alpha”" }).focus();
     await user.keyboard(key);
     expect(store.size).toBe(7);
     expect(screen.getByRole("textbox", { name: "Card text" })).toBeTruthy();
