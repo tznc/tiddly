@@ -39,9 +39,7 @@ type DocsBridge = CiteBridge & {
   open_directory: (path: string) => Promise<void>;
 };
 
-type FieldStrings = {
-  getFieldStrings(options: { exclude: string[] }): Record<string, string>;
-};
+type FieldStrings = { getFieldStrings(options: { exclude: string[] }): Record<string, string> };
 
 declare const $tw: { wiki: DocWiki };
 

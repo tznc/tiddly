@@ -107,7 +107,8 @@ const parseHtml = (section: DocSection): Parsed => {
 
 /** Weavon's citation HTML as Pandoc Markdown, so a Markdown section keeps italics, links and so on. */
 const toMarkdown = (node: Node): string => {
-  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? "").replace(/[\\`*_[\]<>^~$@|]/g, "\\$&");
+  // Library text must not become markup: braces are attributes, "!" before a link is a picture.
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? "").replace(/[\\`*_[\]<>^~$@|&{}!]/g, "\\$&");
   const inner = [...node.childNodes].map(toMarkdown).join("");
   if (!(node instanceof Element)) return inner;
   const tag = node.tagName.toLowerCase();
@@ -115,7 +116,8 @@ const toMarkdown = (node: Node): string => {
   if (tag === "strong" || tag === "b") return `**${inner}**`;
   if (tag === "sup") return `^${inner.replace(/ /g, "\\ ")}^`;
   if (tag === "sub") return `~${inner.replace(/ /g, "\\ ")}~`;
-  if (tag === "a") return `[${inner}](<${node.getAttribute("href") ?? ""}>)`;
+  const href = () => (node.getAttribute("href") ?? "").replace(/[<>\\\s`|]/g, encodeURIComponent);
+  if (tag === "a") return `[${inner}](<${href()}>)`;
   if (node.classList.contains("smallcaps")) return `[${inner}]{.smallcaps}`;
   return inner;
 };

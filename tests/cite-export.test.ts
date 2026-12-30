@@ -7,9 +7,10 @@ import { createElement } from "react";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { citeAddSource, citeRemoveSource, openDesktopPath, twPutTiddler } from "../src/lib/api";
+import { citeAddSource, citeRemoveSource, citeRender, docsRender, openDesktopPath, twPutTiddler } from "../src/lib/api";
 import type { TwFields } from "../src/lib/types";
 import App from "../src/App";
+import { withCitations } from "../src/wiki/plugins/tiddly-docs/citations";
 import { openNote, TestWiki, waitForTiddlerSynced, type WikiOpenSession } from "./test-utils";
 
 const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, date = {2020}}
@@ -124,4 +125,25 @@ describe("export with citations", () => {
     }
     expect(markdown).toContain("[@lee2020]");
   }, 90000);
+
+  it("lets library text add no element or handler to the HTML, and links a DOI with <>", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    bib = join(wiki.rootPath, "library.bib");
+    writeFileSync(
+      bib,
+      "@book{a, title = {A}, url = {https://x.test/><svg onload=alert(1)>}}@book{b, doi = {10.1/<1>}}",
+    );
+    await citeAddSource(bib);
+    const request = { sections: [{ title: null, format: "markdown", source: "[@a; @b]\n\n<<bibliography>>" }] };
+    const render = async (...args: Parameters<typeof citeRender>) => {
+      const out = await citeRender(...args);
+      const html = '<a href="https://y.test">y</a>{onclick=alert(2)} !<a href="https://t.test/p">p</a>';
+      return { ...out, bibliography: [...out.bibliography, { key: "c", html }] };
+    };
+    const cited = await withCitations({ getTiddler: () => ({ fields: {} }) }, { cite_render: render }, request, "html");
+    const { body } = new DOMParser().parseFromString(await docsRender(cited, "html"), "text/html");
+    expect(body.querySelectorAll("svg, img, [onload], [onclick]")).toHaveLength(0);
+    expect(body.querySelector('a[href="https://doi.org/10.1/%3C1%3E"]')).not.toBeNull();
+  });
 });
