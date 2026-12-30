@@ -344,18 +344,15 @@ struct HistoryVersionSummary {
 
 #[tauri::command]
 fn get_shared_app_state(
-    app: AppHandle,
     host: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<SharedAppState> {
     let label = window_label_from_invoke(window_label);
-    let state = host.snapshot_for_window(&label)?;
-    index_after_start(app);
-    Ok(state)
+    host.snapshot_for_window(&label)
 }
 
 /// Long enough for the wiki page to load, since indexing holds the lock that its commands need.
-const INDEX_AFTER: StdDuration = StdDuration::from_secs(3);
+const INDEX_AFTER: StdDuration = StdDuration::from_secs(5);
 
 /// Indexes the wiki that the app started on. A search or a look at the graph before then does it.
 fn index_after_start(app: AppHandle) {
@@ -2955,6 +2952,7 @@ pub fn run() {
                 app.set_menu(menu)?;
             }
             spawn_workflow_scheduler(app.handle().clone());
+            index_after_start(app.handle().clone());
             #[cfg(desktop)]
             spawn_wiki_watcher(app.handle().clone());
             Ok(())
