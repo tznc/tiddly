@@ -205,6 +205,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       setUrl(message.url);
       setStatus("");
       setSelection(null);
+      // A link to it would name the new page, which may not show it.
+      setAsset(null);
       stopTool();
       send({ type: "marks", refs: citing.flatMap(({ refs }) => refs) });
       shownUrl.current = message.url;

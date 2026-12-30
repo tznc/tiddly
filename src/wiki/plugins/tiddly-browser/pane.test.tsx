@@ -277,6 +277,14 @@ describe("notes", () => {
     expect(textOf("A page")).toContain("asset=https%3A%2F%2Fcdn.test%2Fcat.png");
   });
 
+  it("forgets a picked image when the page changes its route without loading", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://cdn.test/cat.png", name: "Cat", kind: "image" } });
+    say({ type: "ready", url: "https://example.com/b" });
+    expect(screen.queryByRole("button", { name: "Add image" })).toBeNull();
+  });
+
   const rect = { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 };
   const asset = { src: "https://cdn.test/cat.png", name: "Cat", kind: "image" };
 
