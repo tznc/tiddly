@@ -85,7 +85,10 @@ export const runAndReport = async (
         return deps.run({ ...request, runId });
       },
     });
-    if (outcome.status === "stopped") showNotice({ text: "Run stopped. The old results are unchanged." });
+    if (outcome.status === "stopped")
+      showNotice({
+        text: `Run stopped${outcome.sessionEnded ? " and its session ended" : ""}. The old results are unchanged.`,
+      });
     if (outcome.status === "disabled") await showMessage("Code blocks are off", OFF_MESSAGE);
     // A notice, not a dialog: the user may still be typing in the block.
     if (outcome.status === "changed") showNotice({ text: outcome.message });

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::babel_driver::Driver;
+use crate::babel_driver::{Driver, SESSIONS};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +30,8 @@ pub struct BabelRequest {
     /// Also give the value of the last expression, or of a top-level `return`.
     #[serde(default)]
     pub value: bool,
+    /// Name of the session to run in. The working directory counts only when it starts.
+    pub session: Option<String>,
     /// Caller's name for this run, for `stop`.
     #[serde(default)]
     pub run_id: String,
@@ -43,6 +45,8 @@ pub struct BabelResponse {
     pub exit_code: Option<i32>,
     /// Set when the request asked for it and the code ran to its end. For a shell, the exit status.
     pub value: Option<String>,
+    /// The run ended the session it was in.
+    pub session_ended: bool,
     pub timed_out: bool,
     pub stopped: bool,
     pub truncated: bool,
@@ -207,6 +211,7 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
             stderr: String::new(),
             exit_code: None,
             value: None,
+            session_ended: false,
             timed_out: false,
             stopped: true,
             truncated: false,
@@ -214,6 +219,9 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         });
     }
 
+    if let Some(name) = &request.session {
+        return SESSIONS.run(root, name, &cwd, &request, timeout);
+    }
     if request.value {
         let (response, driver) = Driver::start(&request.lang, &cwd)?.run(&request, timeout);
         if let Some(driver) = driver {
@@ -264,6 +272,7 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         stderr,
         exit_code: status.and_then(|status| status.code()),
         value: None,
+        session_ended: false,
         timed_out,
         stopped,
         truncated: out_cut || err_cut,
@@ -285,6 +294,7 @@ mod tests {
             dir: None,
             timeout_ms: None,
             value: false,
+            session: None,
             run_id: String::new(),
         }
     }

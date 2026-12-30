@@ -17,6 +17,7 @@ import { Progress } from "../components/ui/progress";
 import { showNotice } from "../lib/notice";
 import { noteMenuMore } from "../lib/note-menu-more";
 import type { DocWiki } from "./assemble";
+import { withCitations, type CiteBridge } from "./citations";
 import { drawPicture, redrawForLatex, requestWithDrawings } from "./drawings";
 import {
   defaultTargets,
@@ -29,7 +30,7 @@ import {
 } from "./export-core";
 import { DATA_TARGETS, tiddlerData } from "./tiddler-data";
 
-type DocsBridge = {
+type DocsBridge = CiteBridge & {
   docs_formats: () => Promise<DocTarget[]>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
   docs_save_data: (target: string, data: string, folder: string, fileStem: string) => Promise<DocExportResult>;
@@ -211,7 +212,8 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             } else {
               pictured ??= await requestWithDrawings($tw.wiki, title, drawPicture);
               const request = id === "latex" ? await redrawForLatex(pictured) : pictured;
-              add(title, await bridge().docs_export(request, [id], target, documentStem));
+              const cited = await withCitations($tw.wiki, bridge(), request, id);
+              add(title, await bridge().docs_export(cited, [id], target, documentStem));
             }
           }
         } catch (e) {

@@ -202,6 +202,8 @@ export type BabelRunRequest = {
   timeoutMs?: number;
   /** Also give the value of the last expression, or of a top-level `return`. */
   value?: boolean;
+  /** Name of the session to run in: one process per wiki, language and name, which stays open. */
+  session?: string;
   /** Names this run for `babelStop`. */
   runId?: string;
 };
@@ -214,6 +216,8 @@ export type BabelRunResponse = {
   value: string | null;
   timedOut: boolean;
   stopped: boolean;
+  /** The run ended the session it was in. */
+  sessionEnded: boolean;
   truncated: boolean;
   durationMs: number;
 };
