@@ -125,6 +125,7 @@ describe("markdown storage setting", () => {
     ['<$tiddler tiddler="Essay"><$tiddly-bullets-outline/></$tiddler>', "Outline line"],
     ['<$excalidraw tiddler="Sketch"/>', "Drawing: Sketch"],
     ['<$tiddly-bibliography filter="Essay"/>', "Lee, A. (2020)"],
+    ["[@lee2020]", "(Lee)"],
   ])(
     "renders %s in the fake DOM",
     async (source, words) => {
@@ -134,7 +135,7 @@ describe("markdown storage setting", () => {
       const tw = (iframeWin as unknown as IframeTw).$tw;
       tw.wiki.addTiddler({ title: "Essay", text: "See [@lee2020].", list: "[[Outline line]]" });
       tw.wiki.addTiddler({ title: "Outline line", text: "" });
-      tw.wiki.addTiddler({ title: "@lee2020", "cite-entry": "Lee, A. (2020)" });
+      tw.wiki.addTiddler({ title: "@lee2020", "cite-entry": "Lee, A. (2020)", "cite-intext": "(Lee)" });
 
       const html = tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", source);
 
