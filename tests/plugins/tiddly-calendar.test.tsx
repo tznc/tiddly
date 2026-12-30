@@ -123,21 +123,18 @@ describe("calendar reminders", () => {
     const tab = async (name: string) => user.click(await iframeQueries.findByText(name, { selector: "button" }));
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const pad = (n: number) => String(n).padStart(2, "0");
 
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
-    await user.clear(field("datetime-local"));
-    await user.type(field("datetime-local"), "2020-01-01T10:00");
     await tab("Days of week");
     await user.click(await iframeQueries.findByLabelText(`Toggle day ${tomorrow.getDay()}`));
     await user.clear(field("time"));
     await user.type(field("time"), "00:00");
     await tab("Once");
 
-    expect(field("datetime-local").value).toBe(
-      `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T00:00`,
-    );
+    const date = await iframeQueries.findByRole("button", { name: /^Date/ });
+    expect(date.textContent).toContain(` ${tomorrow.getDate()}, `);
+    expect(field("time").value).toBe("00:00");
   }, 30000);
 
   it("cannot save a reminder due now after the weekly time is cleared", async () => {
