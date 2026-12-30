@@ -217,6 +217,8 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
           type: "graph",
           layout: "none",
           roam: true,
+          // Else only the box around the notes reacts, which is a dot in a wiki of one note.
+          roamTrigger: "global",
           nodeScaleRatio: NODE_SCALE_RATIO,
           label: {
             position: "bottom",
@@ -284,5 +286,6 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     [positions],
   );
 
-  return <div ref={containerRef} role="img" aria-label={label} className="absolute inset-0" />;
+  // Without touch-none the browser takes a pinch and zooms the whole app.
+  return <div ref={containerRef} role="img" aria-label={label} className="absolute inset-0 touch-none" />;
 });
