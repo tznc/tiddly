@@ -46,6 +46,12 @@ interface Tiddler {
   fields: Record<string, unknown>;
 }
 
+type FilterOperator = (
+  source: (each: (tiddler: Tiddler | undefined, title: string) => void) => void,
+  operator: { operand: string },
+  options: unknown,
+) => string[];
+
 interface Wiki {
   getTiddler(title: string): Tiddler | undefined;
   /** False for a shadow tiddler that nothing overrides. */
@@ -53,6 +59,8 @@ interface Wiki {
   /** Goes up each time the tiddler is changed or deleted in this window. */
   getChangeCount(title: string): number;
   getTiddlerList(title: string): string[];
+  getTiddlerText(title: string): string | null | undefined;
+  getFilterOperators(): Record<string, FilterOperator>;
   filterTiddlers(filter: string): string[];
   addTiddler(tiddler: Tiddler): void;
 }
@@ -172,6 +180,8 @@ type TauriWindow = Window & {
 };
 
 type TauriLogger = {
+  /** Shows the message in the wiki. */
+  alert(message: string): void;
   setSaveBuffer(buffer: unknown): void;
   log(message: string, ...args: unknown[]): void;
 };
@@ -192,7 +202,7 @@ type LocalAdaptorInstance = SyncAdaptor & {
   loading: boolean;
   /** The last status or list request failed. */
   loadFailed: boolean;
-  exportGuarded?: boolean;
+  guarded?: boolean;
 };
 
 type PrefetchedTiddler = {
@@ -246,10 +256,9 @@ type PendingSaveEntry = {
   const isBinary = (fields: TwFields) =>
     !fields.title.startsWith("$:/") && $tw.config?.contentTypeInfo[fields.type]?.encoding === "base64";
 
+  /** An empty note reads as "". A note that cannot be read throws. */
   async function readData(source: unknown): Promise<string> {
-    const { text } = await getBridge().tw_get_tiddler(String(source));
-    if (!text) throw new Error(`"${String(source)}" has no data`);
-    return text;
+    return (await getBridge().tw_get_tiddler(String(source))).text ?? "";
   }
 
   /** Gives a note without data its `text`. `savedCount` is the change count that is already on disk. */
@@ -272,8 +281,13 @@ type PendingSaveEntry = {
     );
   }
 
-  /** The trash took a note without its data. Its file is about to go, so the trash gets the data first. */
-  async function keepTrashData(instance: LocalAdaptorInstance, title: string): Promise<void> {
+  /** The file of `title` is about to go, so a draft or trashed copy still waiting for its data gets it first. */
+  async function keepData(instance: LocalAdaptorInstance, title: string): Promise<void> {
+    const copies = instance.wiki.filterTiddlers("[has[_is_skinny]]");
+    await loadData(
+      instance,
+      copies.filter((copy) => instance.wiki.getTiddler(copy)?.fields._is_skinny === title),
+    );
     const trash = instance.wiki.getTiddler(TRASH_TITLE);
     if (!String(trash?.fields.text ?? "").includes("_is_skinny")) return;
     type Item = { fields: Partial<TwFields>; cards?: Partial<TwFields>[] };
@@ -292,12 +306,30 @@ type PendingSaveEntry = {
     await getBridge().tw_put_tiddler(TRASH_TITLE, normalizeFields(next.fields));
   }
 
-  /** TiddlyWiki's exporters read the window, so the data has to be there before they run. */
-  function loadBeforeExport(instance: LocalAdaptorInstance): void {
+  /**
+   * `get[text]`, which `<<datauri>>` also uses, reads the field and so never asks for the data.
+   * The caller redraws when the data arrives.
+   */
+  function loadOnGetText(wiki: Wiki): void {
+    const operators = wiki.getFilterOperators();
+    const get = operators.get;
+    operators.get = (source, operator, options) => {
+      if (operator.operand === "text") {
+        source((tiddler, title) => {
+          if (tiddler?.fields._is_skinny !== undefined) wiki.getTiddlerText(title);
+        });
+      }
+      return get(source, operator, options);
+    };
+  }
+
+  /** Set up once: TiddlyWiki's exporters and `get[text]` read the window without asking for the data. */
+  function guardReaders(instance: LocalAdaptorInstance): void {
     const root = $tw.rootWidget;
     const handlers = root?.eventListeners["tm-download-file"];
-    if (!root || !handlers || instance.exportGuarded) return;
-    instance.exportGuarded = true;
+    if (!root || !handlers || instance.guarded) return;
+    instance.guarded = true;
+    loadOnGetText(instance.wiki);
     root.eventListeners["tm-download-file"] = [
       (event) => {
         const run = () => handlers.forEach((handler) => handler.call(root, event));
@@ -305,7 +337,11 @@ type PendingSaveEntry = {
           .filterTiddlers(event.paramObject?.exportFilter || "[all[tiddlers]]")
           .filter((title) => instance.wiki.getTiddler(title)?.fields._is_skinny !== undefined);
         if (titles.length === 0) run();
-        else loadData(instance, titles).then(run, (error) => instance.logger.log("export: no data", error));
+        else {
+          loadData(instance, titles).then(run, (error) =>
+            instance.logger.alert(`Export failed: ${toError(error).message}`),
+          );
+        }
       },
     ];
   }
@@ -340,7 +376,9 @@ type PendingSaveEntry = {
             prefetched.set(title, { fields, changeCount: changeCounts.get(title)! });
           };
           // A note whose data the window has stays whole. Any other binary note waits for a reader.
-          if (isBinary(listed[title]) && !(sameWiki && instance.wiki.getTiddler(title)?.fields.text)) {
+          // One with `_canonical_uri` has its data elsewhere, so there is nothing to wait for.
+          const waits = isBinary(listed[title]) && !listed[title]._canonical_uri;
+          if (waits && !(sameWiki && instance.wiki.getTiddler(title)?.fields.text)) {
             return keep({ ...listed[title], _is_skinny: title });
           }
           return bridge.tw_get_tiddler(title).then(keep, () => undefined);
@@ -748,7 +786,7 @@ type PendingSaveEntry = {
         });
         // The syncer loads each modification as its own task, and each task looks at every
         // tiddler, so start-up time grows with the square of the note count. Store them here.
-        loadBeforeExport(this);
+        guardReaders(this);
         return prefetchTiddlers(this, syncer, modifications, sameWiki, incomingByTitle).then((unstored) => {
           this.loadFailed = false;
           // At the end of a sync the syncer forgets a request made during it, such as a window
@@ -830,7 +868,16 @@ type PendingSaveEntry = {
         outgoing.text = text;
         save();
       },
-      (error) => callback(toError(error)),
+      async (error) => {
+        // With the file gone, a retry never succeeds and would hold back every later save and delete.
+        const onDisk = await getBridge().tw_get_skinny_tiddlers();
+        if (onDisk.some((note) => note.title === source)) {
+          callback(toError(error));
+          return;
+        }
+        this.logger.alert(`"${title}" was not saved: the file with its data is gone.`);
+        callback(null, { bag }, null);
+      },
     );
   };
 
@@ -912,7 +959,7 @@ type PendingSaveEntry = {
     }
     this.logger.log("deleteTiddler: flushing before delete", title);
     flushPendingSaves(this, "before-delete")
-      .then(() => keepTrashData(this, title))
+      .then(() => keepData(this, title))
       .then(() => getBridge().tw_delete_tiddler(title))
       .then(() => {
         this.logger.log("deleteTiddler: ok", title);
