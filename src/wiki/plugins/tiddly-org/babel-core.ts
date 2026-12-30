@@ -57,6 +57,14 @@ type Fence = {
 
 const isBabelLanguage = (lang: string): lang is BabelLanguage => (BABEL_LANGUAGES as readonly string[]).includes(lang);
 
+const ORG_NAMES: Record<string, string> = { js: "node", javascript: "node", shell: "sh" };
+
+/** What runs a block marked `lang`, or undefined. Org has more names for a language than a Markdown fence. */
+export const babelLanguage = (lang: string, type?: unknown): BabelLanguage | undefined => {
+  const name = (type === "text/x-org" && ORG_NAMES[lang]) || lang;
+  return isBabelLanguage(name) ? name : undefined;
+};
+
 /** An open quote, or a list item whose text starts `width` columns into its parent. */
 type Container = { id: number; width?: number };
 
@@ -202,7 +210,10 @@ const follows = (text: string, fence: Fence, next: Fence) =>
 export const findCodeBlocks = (text: string, type?: unknown): CodeBlock[] => {
   if (type === "text/x-org")
     return findOrgBlocks(text)
-      .flatMap(({ lang, name, ...block }) => (isBabelLanguage(lang) ? [{ ...block, lang, orgName: name }] : []))
+      .flatMap(({ name, ...block }) => {
+        const lang = babelLanguage(block.lang, type);
+        return lang ? [{ ...block, lang, orgName: name }] : [];
+      })
       .map((block, index) => ({ ...block, index }));
   const fences = scanFences(text);
   const blocks: CodeBlock[] = [];
