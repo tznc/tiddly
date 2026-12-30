@@ -1228,5 +1228,11 @@
    "pictures": "results/tree/html/1158-tree-child-hint.html"
   }
  ],
- "unfinishedBranches": []
+ "unfinishedBranches": [
+  "claude/tree-keys: draft #1399, Delete, Space, held arrows and blank columns.",
+  "claude/tree-wording: draft #1400, empty tree, Settings and delete wording.",
+  "claude/tree-card-look: draft #1401, card border and hover, add buttons, tooltip motion.",
+  "claude/tree-intro: draft #1402, intro text box, board default.",
+  "claude/tree-plain-names: draft #1403, no Markdown marks in card names, flaky test."
+ ]
 }
