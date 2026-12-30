@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.tiddly" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- --color-bg in design/tokens.css: shows behind the system bars. -->
+        <item name="android:windowBackground">@color/page</item>
     </style>
 </resources>

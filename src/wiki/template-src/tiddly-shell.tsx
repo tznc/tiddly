@@ -35,6 +35,7 @@ import { installTreeClone } from "./tree-clone";
 import { installDraftMerge } from "./draft-merge";
 import { installOrgTitle } from "./org-title";
 import { installOrgPlainText, OrgOffNotice } from "../plugins/components/org-off-notice";
+import { listenForDrawerSwipe } from "./drawer-swipe";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
@@ -1591,6 +1592,7 @@ function SidebarDrawerListener(): null {
   // Else unfolding with the drawer open would bring it back on the next fold.
   useEffect(() => {
     if (!isMobile) setOpenMobile(false);
+    else return listenForDrawerSwipe(setOpenMobile);
   }, [isMobile, setOpenMobile]);
   useEffect(() => {
     const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
