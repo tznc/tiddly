@@ -261,7 +261,7 @@ export function ScheduleEditorDialog({
         if (!next) onCancel();
       }}
     >
-      <DialogContent>
+      <DialogContent data-tiddly-part="reminders:form">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Schedule a one-off reminder, or make it repeat.</DialogDescription>
