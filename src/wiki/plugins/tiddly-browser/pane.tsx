@@ -160,6 +160,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   useEffect(() => {
     setView("page");
     setStatus("");
+    // Half typed text in the box would name another page than the one that opens.
+    setTyped(null);
   }, [state.asked]);
 
   useEffect(() => {

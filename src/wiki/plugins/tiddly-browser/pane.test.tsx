@@ -135,6 +135,18 @@ describe("the native view", () => {
     expect(readBrowser()?.href).toBe("https://example.com/");
   });
 
+  it("drops a half typed address when a page is asked for", async () => {
+    openBrowser();
+    const { rerender } = render(pane());
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Web address" });
+    await userEvent.type(input, "my-bank.exampl");
+    input.blur();
+    expect(input.value).toBe("my-bank.exampl");
+    openBrowser(PAGE);
+    rerender(pane());
+    expect(input.value).toBe(PAGE);
+  });
+
   it("leaves the address box on Enter, so the site of the next page is named", async () => {
     openBrowser();
     render(pane());
