@@ -9,20 +9,20 @@ Finding ids are area plus position in `results.json`.
 | search-binary, then search-write (stacked) | core2 core5 core7 type4 core6 | rag.rs, lib.rs (save and import commands), bench.rs, web.rs | search-binary #925, search-write #1098 |
 | load-guard, then load-batch (stacked) | start1 start7 start3 start2 | template-src/tauri-syncadaptor.ts, Journal | load-guard #909, load-batch #1097; meets #817 |
 | flashcards | type3 start4 refresh3 | template-src/tiddly-shell.tsx (reviewCount), tiddly-srs/wiki-cards.ts | #1078; meets claude/srs-* |
-| lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | paused |
-| launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | paused; meets #812, #814 |
-| watcher (on #814) | core3 | app_core/sync.rs | paused |
-| history-size | core4 | history.rs | paused |
-| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | later, after claude/fix-web-pdf-saves, which session_012MZ5afyfiZUtY913c2R8KH has taken back |
-| autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | later |
-| source-editor | type5 | SourceNote.tid | paused |
+| lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | next, after the high ones |
+| launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | done by #1360 |
+| watcher (on #814) | core3 | app_core/sync.rs | in review |
+| history-size | core4 | history.rs | #1391 |
+| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | next, after the high ones; #1270 is merged |
+| autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | autosave-delay in progress; others later |
+| source-editor | type5 | SourceNote.tid | next, after the high ones |
 | shell-scans (on flashcards) | type6 refresh4 | tiddly-shell.tsx (sidebar, river header, inspector) | later |
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | later; meets #837, #838 |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | later |
-| dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | later |
+| dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
 | zettelkasten | views11 | tiddly-zettelkasten/index.ts | later; meets #837 |
 | outline | views12 | tiddly-bullets/OutlineView.tsx | later; meets #839 to #848 |
 | trash | views13 | tiddly-trash/index.ts | later |
 | history-diff | views14 | tiddly-history/diff.ts | later |
-| release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | later |
+| release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react later |
