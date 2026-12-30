@@ -78,7 +78,7 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
             })
           }
           placeholder="language"
-          className="w-20 bg-transparent text-foreground outline-none"
+          className="w-20 rounded-sm bg-transparent text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
         {org ? (
           <Field
@@ -90,7 +90,7 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
               })
             }
             placeholder={index >= 0 ? ":results output" : ""}
-            className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
+            className="min-w-0 flex-1 rounded-sm bg-transparent text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
         ) : null}
         {canRun ? (

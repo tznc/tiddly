@@ -22,8 +22,10 @@ type: text/css
 .tc-tiddler-controls .tiddly-org-chip.tiddly-org-cookie {
   display: inline-flex;
   align-items: center;
-  border-style: dashed;
-  opacity: 0.75;
+  border-color: transparent;
+  border-radius: 9999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
 }
 /* A finger gets a taller target while the chip keeps its size. */
 @media (pointer: coarse) {

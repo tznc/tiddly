@@ -29,7 +29,7 @@ describe("dateOptions", () => {
       { label: "Today (2026-12-18)", value: "2026-12-18" },
       { label: "Tomorrow (2026-12-19)", value: "2026-12-19" },
       { label: "Next week (2026-12-25)", value: "2026-12-25" },
-      { label: "Remove", value: "" },
+      { label: "Clear", value: "" },
     ]);
     expect(dateOptions("", today, "").map((o) => o.value)).not.toContain("");
   });

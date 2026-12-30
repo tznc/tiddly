@@ -226,7 +226,11 @@ OrgCookieWidget.prototype.render = function (parent: Node, next: Node) {
   const kind = this.getAttribute("kind") ?? cookieKind(title, text);
   const span = this.document.createElement("span");
   span.className = ["tiddly-org-cookie", this.getAttribute("class")].filter(Boolean).join(" ");
-  span.textContent = formatCookie(progress, kind === "%" ? "%" : "/");
+  const cookie = formatCookie(progress, kind === "%" ? "%" : "/");
+  if (this.getAttribute("words") === "yes") {
+    span.setAttribute("title", `${progress.done} of ${progress.total} tasks done`);
+    span.textContent = `${cookie.slice(1, -1)} done`;
+  } else span.textContent = cookie;
   parent.insertBefore(span, next);
   this.domNodes.push(span);
 };
