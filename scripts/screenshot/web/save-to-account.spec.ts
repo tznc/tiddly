@@ -24,6 +24,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   colorScheme,
   viewport,
 }, info) => {
+  test.setTimeout(60_000);
   const email = `qa-${crypto.randomUUID()}@test.local`;
   const password = crypto.randomUUID();
   const { id: userId } = await admin("/auth/v1/admin/users", {
@@ -115,8 +116,13 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   await panel(other).getByRole("button", { name: "Use my recovery key instead" }).click();
   await panel(other).getByLabel("Recovery key").fill(recoveryKey);
   await panel(other).getByRole("button", { name: "Restore keys" }).click();
-  await expect(panel(other).getByText("Sync is on")).toBeVisible({ timeout: 30_000 });
-  await other.keyboard.press("Escape");
+  // The first browser's save was this hour's free sync, so this one waits for the next.
+  await expect(panel(other).getByText("Waiting for the next free sync")).toBeVisible({ timeout: 30_000 });
+  await admin(`/rest/v1/sync_rounds?user_id=eq.${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ started_at: new Date(Date.now() - 61 * 60_000).toISOString() }),
+  });
+  await other.reload();
   await expect(wiki(other).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
   await expect(connect).toBeHidden();
   await capture(other, {
