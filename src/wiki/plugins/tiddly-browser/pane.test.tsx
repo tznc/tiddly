@@ -118,6 +118,20 @@ describe("the native view", () => {
     expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "goto", ref });
   });
 
+  it("loads the page of a reference again when another page did not load", () => {
+    const { rerender } = openPage();
+    openBrowser("https://gone.test/");
+    rerender(pane());
+    emit({ type: "loading", url: "https://gone.test/" });
+    emit({ type: "loaded", url: "https://gone.test/" });
+    openBrowser(REF);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenLastCalledWith(REF, expect.anything(), "S");
+    bridge.browser_send.mockClear();
+    say({ type: "ready" });
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
+  });
+
   it("goes to the place once a new page is there", () => {
     openPage(REF);
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
@@ -423,6 +437,19 @@ describe("notes", () => {
     say({ type: "ready", url: "https://example.com/b" });
     say({ type: "ready" });
     expect(list().value).toBe("Research");
+  });
+
+  it("keeps the picked note when the page is loaded again", async () => {
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    wiki.addTiddler({ title: "Old", type: "text/x-markdown", text: `[old](${REF})` });
+    wiki.addTiddler({ title: "Research", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "$:/StoryList", list: ["Research"] });
+    openPage();
+    const list = screen.getByRole<HTMLSelectElement>("combobox", { name: "Add to note" });
+    await userEvent.selectOptions(list, "New note");
+    emit({ type: "loading", url: PAGE });
+    say({ type: "ready" });
+    expect(list.value).toBe("");
   });
 
   it("keeps the picked note on a page that only a drawing cites", async () => {
