@@ -23,7 +23,7 @@ export const PREVIEW_FEATURES = [
   {
     id: "tree",
     name: "Trees",
-    description: "Tree view of tiddler hierarchies.",
+    description: "Plan a long text as cards that branch out column by column.",
     plugins: ["tiddly-tree"],
   },
   {
