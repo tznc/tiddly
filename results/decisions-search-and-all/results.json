@@ -300,7 +300,7 @@
    "note-style citation styles export badly: a stray note paragraph",
    "a filtered list in a numbered style numbers its entries on its own",
    "conflicts with #1103 in bibliography-widget.ts",
-   "#1135 failed CI once on tiddly-editor-keep-typing, an unstable test from #1357"
+   "#1135: CI fails only on tiddly-editor-keep-typing, which also fails on main; #1389 fixes that test"
   ],
   "base": "claude/cite-export",
   "artifact": "https://claude.ai/artifact/R7AbJeoUKBJC1LiS9sstTm"
