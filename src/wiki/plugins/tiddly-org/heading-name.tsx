@@ -1,7 +1,10 @@
-/** The name of an `.org` heading for a task row: formatted by the note's own parser. */
+/** The name of an `.org` heading for a task row or card: formatted by the note's own parser. */
 import { Fragment, type ReactNode, useMemo } from "react";
 
 import type { OrgItem } from "../../../lib/types";
+import { Badge } from "../components/ui/badge";
+import { orgSnippet } from "../lib/snippet";
+import { TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 type TwNode = {
   tag?: string;
@@ -18,6 +21,8 @@ declare const $tw: {
 };
 
 const STYLES = ["strong", "em", "u", "s", "code"] as const;
+// No character that starts Org markup: the name reads as it is.
+const PLAIN = /^[^*/_=~+[{<\\]*$/;
 const COOKIE = /\[(\d+%|\d+\/\d+)\]/g;
 // Lines of the file that change how its headings read.
 const SETTINGS = /^[ \t]*#\+(?:(?:SEQ_|TYP_)?TODO|MACRO|AUTHOR):.*$/gim;
@@ -38,15 +43,11 @@ const draw = (nodes: TwNode[] = []): ReactNode =>
     return <Style key={index}>{node.text ?? draw(node.children)}</Style>;
   });
 
-const read = (text: string, { path, start, end }: OrgItem): { name: ReactNode; progress: string[] } => {
-  const listed = path[path.length - 1];
-  // The list has UTF-8 offsets.
-  const section = new TextDecoder().decode(new TextEncoder().encode(text).slice(start, end));
-  if (!section.split("\n", 1)[0].includes(listed)) return { name: listed, progress: [] };
-  const source = [...(text.match(SETTINGS) ?? []), section].join("\n");
-  const children = findHeading($tw.wiki.parseText("text/x-org", source).tree)?.children;
-  if (!children) return { name: listed, progress: [] };
+type Name = { name: ReactNode; progress: string[] };
 
+const parse = (source: string): Name | undefined => {
+  const children = findHeading($tw.wiki.parseText("text/x-org", source).tree)?.children;
+  if (!children) return;
   const progress: string[] = [];
   const isChip = (node: TwNode | undefined) => hasClass(node, "tiddly-org-chip");
   const words = children
@@ -62,6 +63,35 @@ const read = (text: string, { path, start, end }: OrgItem): { name: ReactNode; p
   return { name: draw(words), progress };
 };
 
+type File = { text: string; bytes: Uint8Array; settings: string[]; names: Map<string, Name | undefined> };
+// A board asks for every heading of a file, and again after each edit.
+const files = new Map<string, File>();
+const fileOf = (title: string, text: string): File => {
+  const last = files.get(title);
+  if (last?.text === text) return last;
+  const names: File["names"] = last && last.names.size < 5000 ? last.names : new Map();
+  const file = { text, bytes: new TextEncoder().encode(text), settings: text.match(SETTINGS) ?? [], names };
+  files.set(title, file);
+  return file;
+};
+
+const read = (text: string, { file: title, path, start, end, level }: OrgItem): Name => {
+  const listed = path[path.length - 1];
+  const asListed = { name: listed, progress: [] };
+  if (PLAIN.test(listed)) return asListed;
+  const { bytes, settings, names } = fileOf(title, text);
+  // The list has UTF-8 offsets, and its `end` is the next heading of any level.
+  const decode = (to?: number) => new TextDecoder().decode(bytes.subarray(start, to));
+  const line = decode(end).split("\n", 1)[0];
+  if (!line.includes(listed)) return asListed;
+  // Only a count needs the lines below, subheadings too.
+  const section = /[%/]\d*\]/.test(listed) ? decode().split(new RegExp(`\\n(?=\\*{1,${level}}[ \\t])`), 1)[0] : line;
+  const source = [...settings, section].join("\n");
+  const key = `${$tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG)}\n${source}`;
+  if (!names.has(key)) names.set(key, parse(source));
+  return names.get(key) ?? asListed;
+};
+
 /** The formatted name, and the counts of its `[1/3]` and `[50%]` cookies. */
 export const useHeadingName = (heading: OrgItem | undefined) => {
   const text = heading && $tw.wiki.getTiddlerText(heading.file);
@@ -70,3 +100,15 @@ export const useHeadingName = (heading: OrgItem | undefined) => {
     [heading, text],
   );
 };
+
+/** The counts of a heading, one pill each. */
+export const ProgressPills = ({ progress }: { progress: string[] }) =>
+  progress.map((count, index) => (
+    <Badge className="tabular-nums" key={index} title="Subtasks done">
+      {count}
+    </Badge>
+  ));
+
+/** The tooltip of a task: its note, then the headings that lead to it. */
+export const taskTitle = (title: string, heading: OrgItem | undefined): string =>
+  heading ? `${title}: ${heading.path.map((part) => orgSnippet(part)).join(" / ")}` : title;
