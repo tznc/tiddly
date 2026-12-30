@@ -175,7 +175,7 @@ export const newDraft = (wiki: DraftWiki, name: string, tag = ""): Draft => {
   };
 };
 
-export type DraftStatus = "draft" | "edited" | "review" | "off" | "on";
+export type DraftStatus = "draft" | "edited" | "review" | "off" | "on" | "kit";
 
 /** Where a plugin stands. `running` is the text of the pack the wiki booted with, if any. */
 export const draftStatus = (
