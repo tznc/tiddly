@@ -2911,10 +2911,6 @@ pub fn run() {
                 sync: Mutex::default(),
                 secrets,
             });
-            #[cfg(desktop)]
-            for window in app.webview_windows().values() {
-                zoom::restore(window.as_ref());
-            }
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
             let handle = app.handle().clone();
@@ -2928,6 +2924,10 @@ pub fn run() {
                     app.manage(ToolChannelState(channel));
                 }
                 Err(error) => eprintln!("[tiddly] agent tool channel unavailable: {error}"),
+            }
+            // Only now, because a page can call commands as soon as it loads.
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             }
             #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
@@ -3495,6 +3495,21 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    /// Tauri opens a window with `create: true` before `setup` runs. On Android its page
+    /// then calls commands from another thread, before `AppHost` exists.
+    #[test]
+    fn setup_opens_the_windows_itself() {
+        for config in [
+            include_str!("../tauri.conf.json"),
+            include_str!("../tauri.macos.conf.json"),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(config).unwrap();
+            for window in config["app"]["windows"].as_array().unwrap() {
+                assert_eq!(window["create"], false);
+            }
+        }
+    }
 
     #[test]
     fn an_import_records_all_its_notes_in_one_transaction() {
