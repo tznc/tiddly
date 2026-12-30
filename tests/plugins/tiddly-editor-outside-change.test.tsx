@@ -76,6 +76,16 @@ describe("A change to the open note from outside the editor", () => {
     await waitFor(() => expect(saved()).toBe("First\n\nSecond\n\nResult"));
   });
 
+  it("leaves a definition list that the change adds to a Markdown note", async () => {
+    const { user, element, saved, outside } = await openHost("text/x-markdown", "Ext note\n\nsecond");
+    const added = "E = mc^^2^^ now\n\nTerm\n\n: meaning";
+    outside(`Ext note\n\nsecond\n\n${added}`);
+    await waitFor(() => expect(element.textContent).toContain("meaning"));
+    await user.keyboard("Q");
+    await waitFor(() => expect(saved()).toContain("Q"));
+    expect(saved()).toContain(added);
+  });
+
   it("undoes my typing in a paragraph the change also touched", async () => {
     const { user, element, saved, outside } = await openHost();
     await user.keyboard("X");
@@ -91,7 +101,7 @@ describe("A change to the open note from outside the editor", () => {
   it.each([
     ["after", 6, "First\n\nSecond\n\nResult", "FirstX\n\nSecond\n\nResult"],
     ["before", 14, "Zero\n\nFirst\n\nSecond", "Zero\n\nFirst\n\nSecondX"],
-    ["over", 3, "Changed\n\nSecond", "Changed\n\nSecond"],
+    ["over", 3, "Changed\n\nSecond", "FiXrst\n\nChanged\n\nSecond"],
   ])("handles a change %s text I have typed and not yet saved", async (_where, at, incoming, result) => {
     const { element, saved, outside } = await openHost();
     element.editor.commands.setTextSelection(at);

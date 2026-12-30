@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from "react";
 import { Ellipsis } from "lucide-react";
 
+import { DateField } from "../components/date-field";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -100,11 +101,11 @@ function CardMenu({
           placeholder="Labels, comma separated"
           value={labels}
         />
-        <Input
-          aria-label="Due date"
+        <DateField
           className="h-7 text-xs"
-          onChange={(e) => onFields({ "agent-due": e.target.value })}
-          type="date"
+          clearable
+          label="Due date"
+          onChange={(day) => onFields({ "agent-due": day })}
           value={task.due}
         />
         {COLUMNS.filter((column) => column.dropStatus && !column.statuses.includes(task.status)).map((column) => (

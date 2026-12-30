@@ -5,7 +5,7 @@
  * Zotero is not yet a source of this wiki, a way to turn it on.
  */
 import { type Editor as TiptapEditor, Extension, type Range } from "@tiptap/core";
-import { PluginKey } from "@tiptap/pm/state";
+import { type NodeSelection, PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
@@ -79,8 +79,9 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
-    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\]/g,
-    (_match, inner: string) => `[${inner.replace(/\\_/g, "_")}]`,
+    // Code is matched first and left alone: a `\[` there was typed.
+    /\\`|(`+)[^]+?\1|\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]/g,
+    (match, _ticks, inner?: string) => (inner === undefined ? match : `[${inner.replace(/\\_/g, "_")}]`),
   );
 
 /** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */
@@ -146,7 +147,13 @@ export const createCitationExtension = () =>
   Extension.create({
     name: "citationPicker",
     addKeyboardShortcuts() {
-      return { "Mod-Shift-c": () => this.editor.commands.insertContent("[@") };
+      return {
+        "Mod-Shift-c": () => {
+          // The trigger would take a selected outline's place, and all its lines with it.
+          const { node } = this.editor.state.selection as NodeSelection;
+          return node?.type.name === "outlineBlock" || this.editor.commands.insertContent("[@");
+        },
+      };
     },
     addProseMirrorPlugins() {
       return [

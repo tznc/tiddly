@@ -176,17 +176,25 @@ describe.each(["wikitext", "Markdown"])("lists in a %s note", (kind) => {
   const table = (...cells: JSONContent[]) => node("table", [node("tableRow", cells)]);
   const para = (text: string) => node("paragraph", [{ type: "text", text }]);
 
-  it.each([
-    ["a list in a cell", () => table(cell(ul("a", "b")), cell(para("d"))), "b", false, "d"],
-    ["a table in a list item", () => ul("a", ["b", table(cell(para("c")), cell(para("d")))]), "c", false, "d"],
-    ["a nested list in a cell", () => table(cell(para("z")), cell(ul(["a", ul("b")]))), "b", true, "z"],
-  ])("leaves Tab to the table for %s", (_name, content, from, shiftKey, to) => {
-    const editor = open(content());
+  it("leaves Tab to the table for a table in a list item", () => {
+    const editor = open(ul("a", ["b", table(cell(para("c")), cell(para("d")))]));
     const before = outline(editor.getJSON());
-    cursor(editor, from);
-    expect(press(editor, "Tab", { shiftKey })).toBe(true);
+    cursor(editor, "c");
+    expect(press(editor, "Tab")).toBe(true);
     expect(outline(editor.getJSON())).toBe(before);
-    expect(editor.state.selection.$from.parent.textContent).toBe(to);
+    expect(editor.state.selection.$from.parent.textContent).toBe("d");
+  });
+
+  it.each([
+    ["a list in a cell", () => table(cell(ul("a", "b")), cell(para("d"))), false],
+    ["a nested list in a cell", () => table(cell(para("z")), cell(ul(["a", ul("b")]))), true],
+  ])("indents and outdents %s", (_name, content, shiftKey) => {
+    const editor = open(content());
+    cursor(editor, "b");
+    const before = outline(editor.getJSON());
+    expect(press(editor, "Tab", { shiftKey })).toBe(true);
+    expect(outline(editor.getJSON())).not.toBe(before);
+    expect(editor.state.selection.$from.parent.textContent).toBe("b");
   });
 
   it.each([

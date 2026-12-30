@@ -5,7 +5,9 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 
 import type { OrgItem } from "../../../lib/types";
+import { showNotice } from "../lib/notice";
 import { cycleTodo, DEADLINE_FIELD, parseTodoSequence, SCHEDULED_FIELD, type TodoSequence } from "./org-core";
+import { doneText } from "./task-notice";
 import { toFloating } from "./todo-actions";
 
 declare const $tw: {
@@ -53,7 +55,7 @@ export const headingItems = (headings: OrgItem[]) =>
 
 /** One list for the Agenda and the Today tile. Home rebuilds its tiles on any change, so it outlives them. */
 const createStore = () => {
-  let state = { headings: [] as OrgItem[], loadError: "" };
+  let state = { headings: [] as OrgItem[], loadError: "", loaded: false };
   let notes = new Set<string>();
   let stale = true;
   let latest = 0;
@@ -62,8 +64,8 @@ const createStore = () => {
   const busy = new Set<string>();
   let loading = Promise.resolve();
 
-  const publish = (next: typeof state) => {
-    state = next;
+  const publish = (next: Omit<typeof state, "loaded">) => {
+    state = { ...next, loaded: true };
     for (const view of views) view();
   };
 
@@ -120,14 +122,27 @@ const storeFor = (wiki: object) => {
   return store;
 };
 
+const sayFailed = (e: unknown) => showNotice({ text: `The task was not changed: ${String(e)}` });
+
+/** Puts the text from before the change back, unless something else has changed the file since. */
+const undoHeading = async (file: string, before: string, written: string | undefined): Promise<void> => {
+  await saved();
+  const bridge = window.__TW_TAURI_BRIDGE__!;
+  const note = await bridge.tw_get_tiddler(file);
+  if (note.text !== written || $tw.wiki.findDraft(file))
+    return showNotice({ text: `“${file}” has changed since, so nothing was undone.` });
+  await bridge.tw_put_tiddler(file, { ...note, text: before });
+  $tw.syncer?.syncFromServer();
+};
+
 export const useOrgHeadings = () => {
   const store = storeFor($tw.wiki);
-  const { headings, loadError } = useSyncExternalStore(store.subscribe, store.get);
+  const { headings, loadError, loaded } = useSyncExternalStore(store.subscribe, store.get);
   const [writeError, setWriteError] = useState("");
 
-  /** Moves a heading to its file's next state and writes it to the file. */
+  /** Moves a heading to `target`, or to its file's next state, and writes it to the file. */
   const cycle = useCallback(
-    async (item: OrgItem) => {
+    async (item: OrgItem, target?: string) => {
       // Until the list is loaded again, `item` still has the state it had before the first click.
       const key = `${item.file}\n${item.start}`;
       if (store.busy.has(key)) return;
@@ -141,14 +156,24 @@ export const useOrgHeadings = () => {
           await saved();
           const bridge = window.__TW_TAURI_BRIDGE__!;
           const { text = "" } = await bridge.tw_get_tiddler(item.file);
-          await bridge.org_item_update({
+          const seq = fileTodoSequence(text);
+          if (target && ![...seq.active, ...seq.done].includes(target))
+            return setWriteError(`“${item.file}” has no ${target} state.`);
+          const goal = target ?? cycleTodo(item.todo ?? "", seq);
+          const now = await bridge.org_item_update({
             file: item.file,
             start: item.start,
             heading: item.path[item.path.length - 1],
-            todo: cycleTodo(item.todo ?? "", fileTodoSequence(text)),
+            todo: goal,
             now: toFloating(new Date()),
           });
           $tw.syncer?.syncFromServer();
+          if (!item.done && seq.done.includes(goal)) {
+            const { text: written } = await bridge.tw_get_tiddler(item.file);
+            const moved = (["scheduled", "deadline"] as const).filter((name) => now[name] !== item[name]);
+            const undo = () => void undoHeading(item.file, text, written).catch(sayFailed);
+            showNotice({ text: doneText(moved.map((name) => now[name])), action: { label: "Undo", run: undo } });
+          }
         } catch (e) {
           setWriteError(`The task was not changed: ${String(e)}`);
         }
@@ -160,5 +185,5 @@ export const useOrgHeadings = () => {
     [store],
   );
 
-  return { headings, error: writeError || loadError, cycle };
+  return { headings, loaded, error: writeError || loadError, cycle };
 };

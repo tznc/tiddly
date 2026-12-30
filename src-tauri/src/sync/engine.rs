@@ -416,6 +416,7 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
         text,
         asset: None,
         text_asset: None,
+        entries,
     } = &change.op
     else {
         return (change.clone(), None);
@@ -448,6 +449,7 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
                 bytes: bytes.len() as u64,
             }),
             text_asset: None,
+            entries: entries.clone(),
         },
     };
     (moved, Some((object, ciphertext)))
@@ -464,6 +466,7 @@ fn move_large_text_to_asset(
         text,
         asset: None,
         text_asset: None,
+        entries,
     } = &change.op
     else {
         return None;
@@ -494,6 +497,7 @@ fn move_large_text_to_asset(
                 object: object.clone(),
                 bytes: whole_text.len() as u64,
             }),
+            entries: entries.clone(),
         },
     };
     Some((moved, (object, ciphertext)))
@@ -511,6 +515,7 @@ fn fetch_asset(
         text,
         asset,
         text_asset,
+        entries,
     } = change.op
     else {
         return Ok(change);
@@ -527,6 +532,7 @@ fn fetch_asset(
                     text,
                     asset: None,
                     text_asset: None,
+                    entries,
                 },
             })
         }
@@ -557,6 +563,7 @@ fn fetch_asset(
             text,
             asset: None,
             text_asset: None,
+            entries,
         },
     })
 }

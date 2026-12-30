@@ -346,6 +346,13 @@ describe("marks inside a line of text", () => {
   });
 });
 
+it("keeps a cloze alone on its line as text, not a transclusion card", () => {
+  const source = "Capital?\n\n{{c1::Paris::a city}}";
+  const doc = parseWikitextToDoc(source);
+  expect(doc.content.map((node) => node.type)).toEqual(["paragraph", "paragraph"]);
+  expect(serializeDocToWikitext(doc)).toBe(source);
+});
+
 describe("an empty macro call", () => {
   it.each(["<<>>", "Before\n\n<<>>\n\nAfter", "<<>>\n\n<<>>"])(
     "is a block on a line of its own and round-trips %j",

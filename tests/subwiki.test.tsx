@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import { openDesktopPath, subwikiAdd, subwikiDelete, subwikiList, subwikiSwitch, twPutTiddler } from "../src/lib/api";
@@ -142,13 +142,18 @@ describe("subwiki", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Delete wiki…" }));
     await expect(remove).resolves.toEqual({ type: "tiddly:delete-wiki" });
 
-    iframeWin.postMessage(
-      { type: "tiddly:wiki-list", activeId: "6f1c2a8e", wikis: [{ id: local, name: "Recipes" }] },
-      "*",
-    );
+    const wikis = [
+      { id: local, name: "Recipes" },
+      { id: "6f1c2a8e", name: "Garden", account: true },
+      { id: "7a1c2a8e", name: "Trips", account: true },
+    ];
+    iframeWin.postMessage({ type: "tiddly:wiki-list", activeId: "6f1c2a8e", wikis }, "*");
     await user.click(menuButton);
     await iframeQueries.findByRole("button", { name: "New wiki…" });
     await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Delete wiki…" })).toBeNull());
+    const openedTrips = fromShell("tiddly:open-wiki");
+    await user.click(await iframeQueries.findByRole("button", { name: "Trips" }));
+    await expect(openedTrips).resolves.toEqual({ type: "tiddly:open-wiki", id: "7a1c2a8e" });
   });
 
   it("shows where a browser wiki is saved, and the save button, at the end of the top bar", async () => {
@@ -177,6 +182,23 @@ describe("subwiki", () => {
 
     iframeWin.postMessage({ type: "tiddly:save-state", state: null }, "*");
     await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Save to account" })).toBeNull());
+  });
+
+  it("shows the sync status of an account wiki, which opens the sync panel", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    iframeWin.postMessage({ type: "tiddly:save-state", state: { status: "Synced", icon: "synced" } }, "*");
+    const button = await iframeQueries.findByRole("button", { name: "Sync: Synced" });
+    expect(button.textContent).toBe("Synced");
+    expect(iframeBody.querySelector(".tb-save")).toBeNull();
+
+    const opened = vi.fn();
+    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-sync" && opened();
+    window.addEventListener("message", onMessage);
+    await user.click(button);
+    await waitFor(() => expect(opened).toHaveBeenCalledOnce());
+    window.removeEventListener("message", onMessage);
   });
 
   it("creates subwiki from UI and updates configure/delete lifecycle on disk", async () => {

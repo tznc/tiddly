@@ -2,12 +2,14 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import type { ComponentPropsWithoutRef, ElementRef, HTMLAttributes } from "react";
 import { forwardRef } from "react";
 
+import { returnFocus } from "../../lib/return-focus";
 import { cn } from "../../lib/utils";
 
 const Dialog = DialogPrimitive.Root;
 const DialogTrigger = DialogPrimitive.Trigger;
 const DialogPortal = DialogPrimitive.Portal;
 const DialogClose = DialogPrimitive.Close;
+const Content = returnFocus(DialogPrimitive.Content);
 
 const DialogOverlay = forwardRef<
   ElementRef<typeof DialogPrimitive.Overlay>,
@@ -16,7 +18,7 @@ const DialogOverlay = forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-[999] bg-black/25 [backdrop-filter:blur(2px)] transition-opacity duration-150 data-[state=closed]:opacity-0 data-[state=open]:opacity-100",
+      "fixed inset-0 z-[1000] bg-black/25 [backdrop-filter:blur(2px)] transition-opacity duration-150 data-[state=closed]:opacity-0 data-[state=open]:opacity-100",
       className,
     )}
     {...props}
@@ -30,7 +32,7 @@ const DialogContent = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
-    <DialogPrimitive.Content
+    <Content
       ref={ref}
       className={cn(
         // The scroll padding keeps a field reached with Tab above the sticky footer.

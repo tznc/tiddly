@@ -64,6 +64,32 @@ describe("buildGraphModel", () => {
   });
 });
 
+describe("cards of a tree", () => {
+  const tree = network(
+    ["Trip", "Trip/Card 1", "Trip/Card 2", "Ferry"],
+    [
+      ["Trip/Card 1", "Trip", "card"],
+      ["Trip/Card 2", "Trip/Card 1", "card"],
+      ["Trip/Card 2", "Ferry"],
+    ],
+  );
+
+  it("are joined to their parent while links are shown", () => {
+    expect(buildGraphModel(tree, everything).nodes.map((node) => node.degree)).toEqual([1, 2, 2, 1]);
+    expect(buildGraphModel(tree, { links: false, tags: true }).edges).toEqual([]);
+  });
+
+  it("are named apart from links", () => {
+    expect(describeCounts(tree)).toBe("4 notes, 1 link");
+    expect(["Trip", "Trip/Card 1", "Trip/Card 2", "Ferry"].map((id) => describeNode(tree, id))).toEqual([
+      "1 child card",
+      "Card in a tree, 1 child card",
+      "1 link, card in a tree",
+      "1 link",
+    ]);
+  });
+});
+
 describe("describeCounts", () => {
   it.each([
     [network([]), "No notes yet"],

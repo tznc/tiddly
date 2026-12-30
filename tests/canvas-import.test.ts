@@ -34,18 +34,34 @@ beforeEach(() => {
 describe("importCanvasFile", () => {
   it("writes the canvas named after the file, and links into existing notes", async () => {
     disk.set("A", { title: "A", text: "Body of A.", tags: "Idea" });
-    const titles = await importCanvasFile("/vault/Thesis map.canvas");
+    const { titles } = await importCanvasFile("/vault/Thesis map.canvas");
     expect(titles).toEqual(["Thesis map", "A"]);
     expect(disk.get("Thesis map")).toMatchObject({ tags: "$:/tags/Canvas", type: "application/json" });
     expect(disk.get("A")?.tags).toBe("Idea");
     expect(readCanvasLinks(disk.get("A")?.text ?? "", "Thesis map")).toEqual(["B"]);
   });
 
+  it("leaves an existing PDF as it is when an edge starts at it", async () => {
+    disk.set("A", { title: "A", text: "JVBERi0=", type: "application/pdf" });
+    await importCanvasFile("/vault/Thesis map.canvas");
+    expect(disk.get("A")?.text).toBe("JVBERi0=");
+  });
+
   it("does not overwrite an existing tiddler with the canvas", async () => {
     disk.set("Thesis map", { title: "Thesis map", text: "My note" });
-    const titles = await importCanvasFile("/vault/Thesis map.canvas");
+    const { titles } = await importCanvasFile("/vault/Thesis map.canvas");
     expect(titles[0]).toBe("Thesis map (2)");
     expect(disk.get("Thesis map")?.text).toBe("My note");
+  });
+
+  it("trims the canvas name and cuts it at a line break", async () => {
+    const { titles } = await importCanvasFile("/vault/ Map \ntags: x.canvas");
+    expect(titles[0]).toBe("Map");
+  });
+
+  it("names a canvas Untitled when the file name is only white space", async () => {
+    const { titles } = await importCanvasFile("/vault/ .canvas");
+    expect(titles[0]).toBe("Untitled");
   });
 });
 

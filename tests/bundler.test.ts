@@ -56,7 +56,13 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-shell/widgets",
-    browserExportKeys: ["tiddly-header", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
+    browserExportKeys: [
+      "tiddly-header",
+      "tiddly-ai-actions",
+      "tiddly-agent-board",
+      "tiddly-agent-dock",
+      "tiddly-org-off-notice",
+    ],
   },
   {
     moduleTitle: "$:/plugins/tiddly-board/board.js",
@@ -84,7 +90,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-reminders/reminders.js",
-    browserExportKeys: ["tiddly-reminders-manager", "action-createreminder"],
+    browserExportKeys: ["tiddly-reminders-manager", "action-createreminder", "action-new-reminder"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-history/history.js",
@@ -145,6 +151,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
       "tiddly-org-agenda",
       "tiddly-org-today",
       "org-cookie",
+      "org-link",
     ],
   },
   {
@@ -153,7 +160,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",
-    browserExportKeys: ["tiddly-tree-page", "tiddly-tree-board"],
+    browserExportKeys: ["tiddly-tree-board"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-browser/browser.js",
@@ -195,6 +202,7 @@ function evalWidgetBundle(
     rootWidget: { dispatchEvent: () => void };
     modules: { execute: () => unknown };
     hooks: { addHook: () => void };
+    Wiki: { parsers: object };
     wiki: {
       addTiddler: () => void;
       addEventListener: () => void;
@@ -232,6 +240,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
         rootWidget: { dispatchEvent: () => {} },
         modules: { execute: () => ({ navigator: { prototype: {} }, "action-confirm": { prototype: {} } }) },
         hooks: { addHook: () => {} },
+        Wiki: { parsers: {} },
         wiki: {
           addTiddler: () => {},
           addEventListener: () => {},
@@ -267,6 +276,14 @@ describe("bundler: tiddly-pdf", () => {
   });
 });
 
+describe("bundler: tiddly-org note type", () => {
+  it("is packed in the plugin, so New offers it only with Org-mode on", async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-org.plugin.tid"), "utf8");
+    const { tiddlers } = JSON.parse(stripTidHeader(raw)) as { tiddlers: Record<string, Record<string, string>> };
+    expect(tiddlers["$:/plugins/tiddly-org/note-types/org"]?.tags).toBe("$:/tags/tiddly/note-type");
+  });
+});
+
 describe("bundler: tiddly-org macro library pack", () => {
   it("ships the built-in Org macros as shadow tiddlers", async () => {
     const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-org-macros.plugin.tid"), "utf8");
@@ -294,6 +311,18 @@ describe("bundler: tiddly-editor plugin pack", () => {
 
   it("ships the relinker that keeps links to a renamed note", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/link-relinker.js"]["module-type"]).toBe("relinker");
+  });
+
+  it("ships the relinker that keeps a renamed note's tree cards", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/tree-relinker.js"]["module-type"]).toBe("relinker");
+  });
+
+  it("ships the startup module that shows ![[Title]] in the read view", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/markdown-read-embed.js"]["module-type"]).toBe("startup");
+  });
+
+  it("ships the module that reads old Markdown links to notes", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/note-links.js"]["module-type"]).toBe("startup");
   });
 
   it("ships the Markdown storage save transform", () => {
@@ -460,16 +489,31 @@ describe("bundler: Tiddly palette", () => {
 
 describe("bundler: tiddly-srs cloze wikirule", () => {
   it("renders {{c1::text}} as a span holding the text", async () => {
-    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-srs/cloze-rule.js");
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tauri-shim/cloze-rule.js");
     const rule: Record<string, unknown> = {};
-    new Function("exports", source)(rule);
+    const tw = { utils: { entityDecode: (entity: string) => (entity === "&lt;" ? "<" : entity) } };
+    new Function("exports", "$tw", source)(rule, tw);
     expect(rule.name).toBe("tiddlycloze");
-    expect(rule.types).toEqual({ inline: true });
+    expect(rule.types).toEqual({ inline: true, block: true });
 
-    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    const self = {
+      is: { inline: true },
+      parser: {
+        pos: 0,
+        source: "The {{c1::mitochondria::organelle}} works",
+        sourceLength: 41,
+        inlineRules: [],
+        blockRules: [],
+        parseInlineRun() {
+          return [{ type: "text", text: this.source.slice(this.pos) }];
+        },
+      },
+      matchRegExp: /x/,
+      match: [] as unknown as RegExpExecArray,
+    };
     (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
     self.matchRegExp.lastIndex = 0;
-    self.match = self.matchRegExp.exec("The {{c1::mitochondria::organelle}} works")!;
+    self.match = self.matchRegExp.exec(self.parser.source)!;
     const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
     expect(self.parser.pos).toBe("The {{c1::mitochondria::organelle}}".length);
     expect(node).toMatchObject({
@@ -477,6 +521,11 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
       attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
       children: [{ type: "text", text: "mitochondria" }],
     });
+
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec("{{c1::a::b &lt; c}}")!;
+    const [encoded] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(encoded).toMatchObject({ attributes: { title: { value: "b < c" } } });
   });
 });
 
@@ -592,6 +641,28 @@ describe("bundler: tiddly-org babel", () => {
       attributes: { code: { value: "echo hi" }, language: { value: "sh" } },
     });
     expect(text.slice(self.parser.pos)).toBe("\nafter");
+  });
+
+  it.each([
+    ["````results\n<$button>x</$button>\n```\nls\n```\n````", "<$button>x</$button>\n```\nls\n```"],
+    ["`````results\r\n````\r\n`````", "````"],
+    ["````results\n````", ""],
+  ])("keeps results in a longer fence as code %#", async (fence, code) => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const text = `${fence}\nafter`;
+    const self = {
+      parser: { pos: 0, source: text, sourceLength: text.length },
+      matchRegExp: /x/,
+      match: [] as unknown as RegExpExecArray,
+    };
+    (rule.init as (parser: unknown) => void).call(self, self.parser);
+    self.match = self.matchRegExp.exec(text)!;
+    expect(self.match.index).toBe(0);
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(node).toMatchObject({ attributes: { code: { value: code }, language: { value: "results" } } });
+    expect(text.slice(self.parser.pos).trim()).toBe("after");
   });
 });
 
@@ -718,6 +789,7 @@ describe("bundler: tiddly-cite text from a library", () => {
     const Widget = exports[name] as { prototype: object };
     const parent = document.createElement("div");
     const widget = Object.assign(Object.create(Widget.prototype), {
+      document,
       domNodes: [],
       getAttribute: (key: string, fallback?: string) => attributes[key] ?? fallback,
       getVariable: () => "Note",

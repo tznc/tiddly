@@ -20,7 +20,9 @@ const NOW = new Date(2026, 11, 23, 9, 5);
 type Tw = NoteTypeTw &
   UnwrittenNoteTw & {
     boot: { argv: string[]; boot(done: () => void): void };
-    rootWidget: NoteTypeWidget;
+    rootWidget: NoteTypeWidget & {
+      addEventListener(type: string, listener: (event: Record<string, unknown>) => void): void;
+    };
     wiki: { addTiddler(fields: Record<string, unknown>): void; deleteTiddler(title: string): void };
   };
 
@@ -192,13 +194,24 @@ describe("built-in note types", () => {
     }
   });
 
+  it("gives a new canvas no title that Trash or drawn links still use", () => {
+    const text = '<div class="tiddly-canvas-links" data-canvas="Untitled">[[A]]</div>';
+    tw.wiki.addTiddler({ title: "Plan", text });
+    const items = { "Untitled 2": { fields: { title: "Untitled 2" }, trashedAt: "2026-01-01" } };
+    tw.wiki.addTiddler({ title: "$:/TiddlyTrash", text: JSON.stringify({ version: 1, items }) });
+    expect(create("Canvas")).toBe("Untitled 3");
+    expect(create("Tree")).not.toBe("Untitled 3");
+  });
+
   it("offers each kind with a description and an icon", () => {
     const types = listNoteTypes(tw.wiki);
     expect(types.map((type) => type.name)).toEqual([
       "Note",
       "Journal entry",
       "Event",
+      "Reminder",
       "Zettel",
+      "Org note",
       "Drawing",
       "Tree",
       "Canvas",
@@ -229,6 +242,20 @@ describe("built-in note types", () => {
     create("Journal entry");
     expect(fields(today)?.text).toBe("dear diary");
     expect(fields(`${today} 1`)).toBeUndefined();
+  });
+
+  it("creates an empty Org note and opens its source editor", () => {
+    const events: [string, unknown][] = [];
+    tw.rootWidget.addEventListener("tm-navigate", (event) => events.push(["navigate", event.navigateTo]));
+    tw.rootWidget.addEventListener("tm-edit-tiddler", (event) => events.push(["edit", event.param]));
+    expect(named("Org note").focus).toBe("text");
+    expect(create("Org note")).toBeNull();
+    expect(fields("Untitled")).toMatchObject({ type: "text/x-org", text: "" });
+    expect(fields("Untitled")?.created).toBeDefined();
+    expect(events).toEqual([
+      ["navigate", "Untitled"],
+      ["edit", "Untitled"],
+    ]);
   });
 
   it("creates an empty drawing and an empty canvas", () => {

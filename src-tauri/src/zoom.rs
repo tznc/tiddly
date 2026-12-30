@@ -85,9 +85,8 @@ pub fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
-/// Tauri opens the first window before `setup` creates `AppHost`, so `setup` calls this again.
 #[cfg(desktop)]
-pub fn restore(webview: &tauri::Webview) {
+fn restore(webview: &tauri::Webview) {
     let Some(host) = webview.try_state::<AppHost>() else {
         return;
     };

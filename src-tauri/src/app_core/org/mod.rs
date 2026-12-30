@@ -8,16 +8,24 @@ use std::ops::Range;
 
 mod ids;
 mod items;
+mod moves;
 mod patch;
 mod store;
 mod timestamp;
+mod words;
 pub(crate) use ids::link_aliases;
 pub(crate) use items::{OrgItem, OrgItemUpdate};
+pub(crate) use moves::{PATH_FIELD, RENAMED_FROM};
 pub(crate) use patch::{
-    set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo,
+    add_date, set_file_property, set_heading_property, set_keyword, set_planning, set_priority,
+    set_todo,
 };
-pub(crate) use store::{is_org_path, is_side_file, wants_org_file, FileStamp, EXTENSION, ORG_TYPE};
+pub(crate) use store::{
+    is_org_path, is_side_file, keep_copy, wants_org_file, FileStamp, OrgConflict, EXTENSION,
+    ORG_TYPE,
+};
 pub(crate) use timestamp::Timestamp;
+pub(crate) use words::org_words;
 
 /// TODO keywords: the not-done states, then the done states.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -317,6 +325,21 @@ fn parse_property(line: &Line) -> Option<Property> {
     })
 }
 
+/// A line Org allows before the file-level property drawer. Keywords are accepted too.
+fn may_precede_drawer(line: &Line) -> bool {
+    let text = line.text.trim();
+    text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some()
+}
+
+/// Where a new line at the top of the file goes: after a byte-order mark, and after an
+/// Emacs `-*- … -*-` cookie, which Emacs reads only on the first line.
+fn top_of_file(src: &str) -> usize {
+    split_lines(src)
+        .first()
+        .filter(|line| may_precede_drawer(line) && line.text.matches("-*-").count() >= 2)
+        .map_or(text_start(src), |line| line.end)
+}
+
 /// A property drawer starting at `lines[at]`, ending before the next headline.
 fn parse_drawer(lines: &[Line], at: usize) -> Option<Drawer> {
     if !lines
@@ -481,10 +504,9 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
         .take_while(|line| line.start < first_heading_at)
         .filter_map(parse_keyword)
         .collect();
-    let drawer_at = lines[..first_heading].iter().position(|line| {
-        let text = line.text.trim();
-        !(text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some())
-    });
+    let drawer_at = lines[..first_heading]
+        .iter()
+        .position(|line| !may_precede_drawer(line));
     let drawer = drawer_at.and_then(|at| parse_drawer(&lines[..first_heading], at));
 
     let mut headings: Vec<Heading> = Vec::new();

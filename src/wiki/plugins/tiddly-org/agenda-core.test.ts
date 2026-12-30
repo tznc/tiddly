@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type AgendaEntry, buildAgenda, deadlineLabel, deadlineWarnings, entryLabel, startOfWeek } from "./agenda-core";
-import { DEFAULT_TODO_SEQUENCE, type Fields } from "./org-core";
+import { DEFAULT_TODO_SEQUENCE, type Fields, type RepeatUnit, shiftDate } from "./org-core";
 
 const today = "2026-12-18";
 const item = (title: string, fields: Fields) => ({ title, fields });
@@ -147,13 +147,16 @@ describe("entryLabel", () => {
     time,
   });
 
-  it("uses short Org-style labels", () => {
+  it("says in full what each entry is due for", () => {
     expect(entryLabel(e("scheduled", 0, "09:30"))).toBe("09:30");
     expect(entryLabel(e("scheduled"))).toBe("Scheduled");
     expect(entryLabel(e("deadline"))).toBe("Deadline");
-    expect(entryLabel(e("scheduled-overdue", -8))).toBe("Sched. 8 d. ago");
-    expect(entryLabel(e("deadline-overdue", -3))).toBe("3 d. ago");
-    expect(entryLabel(e("deadline-upcoming", 2))).toBe("In 2 d.");
+    expect(entryLabel(e("scheduled-overdue", -8))).toBe("Scheduled 8 days ago");
+    expect(entryLabel(e("scheduled-overdue", -1))).toBe("Scheduled 1 day ago");
+    expect(entryLabel(e("deadline-overdue", -3))).toBe("Overdue by 3 days");
+    expect(entryLabel(e("deadline-overdue", -1))).toBe("Overdue by 1 day");
+    expect(entryLabel(e("deadline-upcoming", 2))).toBe("Due in 2 days");
+    expect(entryLabel(e("deadline-upcoming", 1))).toBe("Due tomorrow");
   });
 });
 
@@ -192,6 +195,57 @@ describe("deadlineWarnings", () => {
   });
 });
 
+describe("old repeats", () => {
+  const range = (start: string, days: number) => ({ start, days, today: "1900-01-01", seq: DEFAULT_TODO_SEQUENCE });
+  const hits = (scheduled: string, start: string, days = 7) =>
+    buildAgenda([item("x", { scheduled })], range(start, days))
+      .filter((d) => d.entries.length > 0)
+      .map((d) => d.date);
+  const stepped = (first: string, value: number, unit: RepeatUnit, from: string, to: string) => {
+    const out: string[] = [];
+    let date = first;
+    for (let n = 1; date <= to; n++) {
+      if (date >= from) out.push(date);
+      date = shiftDate(first, n * value, unit);
+    }
+    return out;
+  };
+
+  it("reaches today from a daily task older than 5000 days", () => {
+    expect(hits("2000-01-01 +1d", "2026-12-21", 2)).toEqual(["2026-12-21", "2026-12-22"]);
+  });
+
+  it("shows an hourly repeat on its first date only", () => {
+    expect(hits("2026-12-22 +1h", "2026-12-21")).toEqual(["2026-12-22"]);
+    expect(hits("2000-01-01 +1h", "2026-12-21")).toEqual([]);
+  });
+
+  it("gives the same dates as stepping from the first one", () => {
+    const starts = [
+      "1999-12-31",
+      "2000-01-29",
+      "2000-01-31",
+      "2000-02-29",
+      "2023-03-31",
+      "2024-02-29",
+      "2026-12-24",
+      "2028-07-15",
+    ];
+    const windows = ["1999-12-27", "2000-03-01", "2001-02-26", "2024-02-26", "2026-12-28", "2027-03-01", "2028-02-28"];
+    const wrong: string[] = [];
+    for (const unit of ["d", "w", "m", "y"] as const)
+      for (const value of [1, 2, 3, 5, 11, 12, 13, 48, 400])
+        for (const first of starts)
+          for (const from of windows) {
+            const to = shiftDate(from, 34, "d");
+            const rule = `${first} +${value}${unit}`;
+            if (`${hits(rule, from, 35)}` !== `${stepped(first, value, unit, from, to)}`)
+              wrong.push(`${rule} @ ${from}`);
+          }
+    expect(wrong).toEqual([]);
+  });
+});
+
 describe("deadlineLabel", () => {
   const entry = (daysDelta: number): AgendaEntry => ({
     title: "x",
@@ -201,11 +255,12 @@ describe("deadlineLabel", () => {
     daysDelta,
   });
   it("says how far the deadline is from today", () => {
-    expect([-2, 0, 1, 5].map((d) => deadlineLabel(entry(d)))).toEqual([
-      "Overdue by 2 d.",
+    expect([-2, -1, 0, 1, 5].map((d) => deadlineLabel(entry(d)))).toEqual([
+      "Overdue by 2 days",
+      "Overdue by 1 day",
       "Due today",
       "Due tomorrow",
-      "Due in 5 d.",
+      "Due in 5 days",
     ]);
   });
 });

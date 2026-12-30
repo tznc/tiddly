@@ -25,12 +25,26 @@ declare const require: (path: string) => {
 };
 declare const exports: Record<string, unknown>;
 
+const stops = new WeakMap<HTMLButtonElement, () => void>();
+
+const show = (button: HTMLButtonElement, label: string) => {
+  button.textContent = label;
+  button.disabled = label === "Running…";
+};
+
 const run = async (button: HTMLButtonElement, title: string, index: number) => {
-  button.disabled = true;
-  button.textContent = "Running…";
-  await runAndReport(title, index);
-  button.disabled = false;
-  button.textContent = "Run";
+  const stop = stops.get(button);
+  show(button, "Running…");
+  if (stop) {
+    stops.delete(button);
+    return stop();
+  }
+  await runAndReport(title, index, (next) => {
+    stops.set(button, next);
+    show(button, "Stop");
+  });
+  stops.delete(button);
+  show(button, "Run");
 };
 
 const addRunButton = (widget: CodeBlockWidget) => {
@@ -40,7 +54,7 @@ const addRunButton = (widget: CodeBlockWidget) => {
   const tiddler = $tw.wiki.getTiddler(title);
   if (!tiddler || tiddler.fields["draft.of"]) return;
   const code = widget.getAttribute("code").replace(/\r?\n$/, "");
-  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "").filter(
+  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "", tiddler.fields.type).filter(
     (block) => block.lang === lang && block.code === code,
   );
   const pre = widget.domNodes[0];
