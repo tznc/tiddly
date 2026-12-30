@@ -11,13 +11,13 @@ Finding ids are area plus position in `results.json`.
 | flashcards | type3 start4 refresh3 | template-src/tiddly-shell.tsx (reviewCount), tiddly-srs/wiki-cards.ts | #1078; meets claude/srs-* |
 | lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | next, after the high ones |
 | launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | done by #1360 |
-| watcher (on #814) | core3 | app_core/sync.rs | in review |
+| watcher (on #814) | core3 | app_core/sync.rs | #1393 |
 | history-size | core4 | history.rs | #1391 |
 | web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | next, after the high ones; #1270 is merged |
 | autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | autosave-delay in progress; others later |
 | source-editor | type5 | SourceNote.tid | next, after the high ones |
 | shell-scans (on flashcards) | type6 refresh4 | tiddly-shell.tsx (sidebar, river header, inspector) | later |
-| all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | later; meets #837, #838 |
+| all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | in progress |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | later |
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |

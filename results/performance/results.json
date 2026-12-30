@@ -208,6 +208,31 @@
         "An older build that restores such a version gives an empty file"
       ],
       "state": "draft"
+    },
+    "watcher": {
+      "findings": [
+        "core3"
+      ],
+      "confirmed": true,
+      "pullRequest": 1393,
+      "gallery": "none: nothing visible changes",
+      "review": "pass in round 1; the swapped-title gap that it found was fixed afterwards with a test",
+      "numbers": [
+        {
+          "what": "Watcher check after one save, 10,000 notes, release build",
+          "before": "91 ms, 66 MB",
+          "after": "57 ms, 13 MB"
+        },
+        {
+          "what": "The same, 500 notes and a 20 MB PDF",
+          "before": "25 ms, 57 MB",
+          "after": "1.7 ms, 0.7 MB"
+        }
+      ],
+      "left": [
+        "About 57 ms remains at 10,000 notes, probably the check of each file"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
