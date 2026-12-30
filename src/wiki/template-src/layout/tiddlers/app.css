@@ -502,6 +502,25 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   }
 }
 
+/* Phones: a taller bar with larger icons. The buttons stay 44px, which leaves room for the wiki's name. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .tb {
+    --icon-size: 22px;
+    height: 56px;
+  }
+
+  .tb-title {
+    --icon-size: 16px;
+    font-size: 16px;
+  }
+
+  .tb-mark {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+}
+
 /* The search box sits in the centre of the window. Both sides get the same width, so long names
    truncate on the left, and wide plugin buttons on the right shrink the search box. */
 @media (min-width: 768px) {
