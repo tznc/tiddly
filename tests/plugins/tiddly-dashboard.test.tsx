@@ -452,7 +452,6 @@ describe("home integration", () => {
     const rows = () => [...reading().getAllByRole("button", { name: "Dune" })];
     await waitFor(() => expect(rows()).toHaveLength(3));
     const drawn = rows();
-    // Whether each of the first `count` rows is still the same element, not one that looks like it.
     const kept = (count: number) =>
       rows()
         .slice(0, count)
@@ -468,12 +467,10 @@ describe("home integration", () => {
     };
     const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
-    // No note tile reads a system tiddler, so the notes are not even listed again.
     addTiddler(iframeWin, { title: "$:/state/sidebar/anything", text: "open" });
     await settle();
     expect([noteScans, kept(3)]).toEqual([0, [true, true, true]]);
 
-    // A change to a note's text reaches its card and leaves the other tiles alone.
     addTiddler(iframeWin, { title: "Dune", tags: "Book", text: "more sand" });
     await waitFor(() => reading().getByText("more sand"));
     expect(noteScans).toBeGreaterThan(0);

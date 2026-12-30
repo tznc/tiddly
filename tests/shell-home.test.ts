@@ -72,7 +72,6 @@ describe("computeHomeSections", () => {
 
   it("orders the Date values that $tw keeps by time, not by weekday name", () => {
     const at = (day: string) => new Date(`${day}T12:00:00Z`);
-    // Their weekdays are Wed, Fri, Mon and Thu.
     const notes = ["2024-01-03", "2025-06-06", "2026-12-21", "2026-12-24"].map((day) => ({
       title: day,
       modified: at(day),
