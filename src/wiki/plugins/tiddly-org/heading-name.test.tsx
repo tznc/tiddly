@@ -119,3 +119,16 @@ it("reads a section only for a name that counts it, and once", () => {
   show(heading("* TODO Buy *milk*"));
   expect(parse.mock.calls.map(([, text]) => text)).toEqual(["* TODO Buy *milk*"]);
 });
+
+it("counts without parsing the prose of the section", () => {
+  const prose = "Some words about it. ".repeat(20);
+  note = `* TODO Paint *it* [/]\nSCHEDULED: <2026-12-29>\n:PROPERTIES:\n:A: b\n:END:\n${prose}\n- [X] a ${prose}\n  ${prose}\n  - [ ] deeper\n\n${prose}\n#+begin_src org\n- [ ] shown\n#+end_src\n1. [ ] b\n- [@3] [-] c\n`;
+  const parse = vi.spyOn(($tw as { wiki: { parseText(type: string, text: string): object } }).wiki, "parseText");
+  show(heading("* TODO Paint *it* [/]"));
+  expect(screen.getByText("1/3")).toBeTruthy();
+  expect(parse.mock.calls[0][1]).not.toContain("words");
+  cleanup();
+  note = note.replaceAll("words", "changes");
+  show(heading("* TODO Paint *it* [/]"));
+  expect(parse).toHaveBeenCalledTimes(1);
+});
