@@ -32,6 +32,7 @@ pub mod ai_turns;
 mod anki;
 mod app_core;
 mod babel;
+mod babel_driver;
 mod babel_trust;
 mod browser;
 pub mod catalog;

@@ -200,6 +200,8 @@ export type BabelRunRequest = {
   code: string;
   dir?: string;
   timeoutMs?: number;
+  /** Also give the value of the last expression, or of a top-level `return`. */
+  value?: boolean;
   /** Names this run for `babelStop`. */
   runId?: string;
 };
@@ -208,6 +210,8 @@ export type BabelRunResponse = {
   stdout: string;
   stderr: string;
   exitCode: number | null;
+  /** Set when the request asked for it and the code ran to its end. For a shell, the exit status. */
+  value: string | null;
   timedOut: boolean;
   stopped: boolean;
   truncated: boolean;
