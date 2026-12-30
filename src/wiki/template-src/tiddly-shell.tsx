@@ -216,6 +216,8 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
 
 /** First-party views and user plugin pages show their `caption`, never the raw system title. */
 function crumbLabel(title: string): string {
+  const editing = $tw.wiki.getTiddler(title)?.fields["draft.title"];
+  if (typeof editing === "string" && editing) return editing;
   const captioned = /^\$:\/plugins\/(tiddly-|user\/[^/]+\/page$)/.test(title);
   const caption = captioned ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
   return VIEW_CRUMB_LABELS[title] ?? (typeof caption === "string" && caption ? caption : title);

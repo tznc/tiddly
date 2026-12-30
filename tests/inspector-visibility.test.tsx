@@ -45,7 +45,7 @@ describe("tiddler inspector visibility", () => {
     };
 
     edit("GettingStarted");
-    await iframeQueries.findByText("Draft of 'GettingStarted'", { selector: ".tb-crumb strong" });
+    await iframeQueries.findByText("GettingStarted", { selector: ".tb-crumb strong" });
     expect((await properties()).getAllByText("GettingStarted")).toHaveLength(2);
 
     edit("Groceries");
