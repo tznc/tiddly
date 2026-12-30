@@ -50,7 +50,7 @@ fn counts(conn: &Connection, wiki_root: &str) -> (usize, usize) {
 }
 
 #[test]
-fn startup_open_runs_full_index_and_filters_system_and_draft_tiddlers() {
+fn first_graph_read_runs_full_index_and_filters_system_and_draft_tiddlers() {
     let temp = tempdir().unwrap();
     let wiki_root = temp.path().join("wiki-a");
     fs::create_dir_all(wiki_root.join("tiddlers")).unwrap();
@@ -70,7 +70,7 @@ fn startup_open_runs_full_index_and_filters_system_and_draft_tiddlers() {
 
     let canonical = fs::canonicalize(wiki_root).unwrap();
     let wiki_root_str = canonical.display().to_string();
-    let conn = open_conn(temp.path());
+    let conn = app.indexed_connection().unwrap();
 
     let status = graph::status(&conn, &wiki_root_str).unwrap();
     assert!(status.ready);
@@ -104,7 +104,7 @@ fn incremental_update_delete_and_rename_keep_index_consistent() {
 
     let canonical = fs::canonicalize(wiki_root).unwrap();
     let wiki_root_str = canonical.display().to_string();
-    let conn = open_conn(temp.path());
+    let conn = app.indexed_connection().unwrap();
 
     let alpha = app.get_tiddler("Alpha").unwrap();
     let beta = app.get_tiddler("Beta").unwrap();
