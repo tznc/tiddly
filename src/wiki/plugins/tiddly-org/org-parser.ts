@@ -141,6 +141,8 @@ const FILE_DRAWER =
 
 // Nodes that orga leaves outside a paragraph, such as a link on its own line.
 const LOOSE_INLINES = new Set(["link", "text", "newline", "footnote.reference"]);
+// orga takes this line for text when it is indented, as below a code block in a list, or has a [hash].
+const RESULTS_LINE = /^[ \t]*#\+results(?:\[[^\]\n]*\])?:.*\n?/gim;
 // Fixed-width lines, the way Emacs writes code results. orga reads them as paragraph text.
 const FIXED_WIDTH = /((?:^[ \t]*:(?: .*)?$\n?)+)/m;
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|svg|webp|avif|bmp)$/i;
@@ -419,7 +421,10 @@ class Converter {
 
   paragraph(node: OrgNode): TwNode[] {
     // Every second part is a run of fixed-width lines.
-    const parts = this.raw(node).split(FIXED_WIDTH);
+    const raw = this.raw(node);
+    const shown = raw.replace(RESULTS_LINE, "");
+    const parts = shown.split(FIXED_WIDTH);
+    if (parts.length === 1 && shown !== raw) return this.nested(shown);
     if (parts.length === 1) return [el("p", this.inlines(node.children))];
     return parts.flatMap((part, index) => {
       if (index % 2 === 0) return this.nested(part);

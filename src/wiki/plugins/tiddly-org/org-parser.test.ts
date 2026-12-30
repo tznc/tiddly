@@ -624,6 +624,15 @@ example text
     expect(html).toContain("Part [1/2] of the story");
   });
 
+  it("shows the output of a code block in a list without its results line", () => {
+    const block = "  #+begin_src sh\n  x\n  #+end_src";
+    const html = render(tw, `- Then\n${block}\n\n  #+RESULTS: foo\n  : one\n\nNext\n\n  #+RESULTS:\n\nEnd`);
+    expect(html).not.toContain("#+");
+    expect(html).toMatch(/<pre class="tiddly-org-example">one<\/pre>\s*<p>Next\s*<\/p>\s*<p>End/);
+    expect(render(tw, "#+begin_src sh\nx\n#+end_src\n\n#+RESULTS[0a1b]: foo\n: one")).not.toContain("#+");
+    expect(render(tw, "Write #+RESULTS: foo below")).toContain("Write #+RESULTS: foo below");
+  });
+
   it("shows the code of a block as it runs", () => {
     const note = [
       "- item\n  #+begin_src sh\n    echo a\n      two\n  #+end_src",
