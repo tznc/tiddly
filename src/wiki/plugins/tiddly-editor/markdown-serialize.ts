@@ -137,6 +137,14 @@ const nodes = (note: Note): Record<string, Serialize> => {
     text,
     bulletList: list,
     taskList: list,
+    listItem(state, node, _parent, index) {
+      // An empty marker that opens a list right under a line of text underlines it as a heading, or is read as more
+      // of that line.
+      const blank = node.firstChild?.content.content.every((part) => part.isText && /^[ \t]*$/.test(part.text!));
+      const bare = !index && blank && /[^>\s].*\n[ \t>]*(?:[-*+]|\d+[.)]) $/.test(state.out);
+      if (bare) state.write("&#32;");
+      state.renderContent(node);
+    },
     taskItem(state, node) {
       state.write(node.attrs.checked ? "[x] " : "[ ] ");
       // Without anything after the box, it is text.
