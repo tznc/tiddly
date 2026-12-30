@@ -1183,6 +1183,18 @@
    "group": "column-entry",
    "pr": 1374,
    "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-editor-codes",
+   "group": "editor-codes",
+   "pr": 1381,
+   "state": "draft"
+  },
+  {
+   "branch": "claude/kanban-smooth-scroll",
+   "group": "smooth-scroll",
+   "pr": 1382,
+   "state": "draft"
   }
  ]
 }
