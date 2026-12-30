@@ -1,0 +1,38 @@
+{
+  "hunt1": {
+    "id": "hunt1",
+    "title": "Every change, even of an interface state, rebuilds the whole sidebar and sorts all notes to show the Inbox number",
+    "severity": "high",
+    "plugin": "tiddly-shell",
+    "growth": "linear in notes",
+    "measure": "main 80fd469a, 10,000 notes, one note open, per change: a $:/state/ tiddler 82 ms, a hidden note 95 ms, the story list 129 ms ($:/temp/ 17 ms). React renders of the shell are 44% of busy time in the CPU profile; the sort by created 20%. 1,000 notes: 18, 23, 50 ms. Script /tmp/qa-kit/hunt/h.mjs N, profiles prof-10000-*.json, readers prof.py and own.py.",
+    "effect": "Opening a panel, a note or a menu drops frames on a big wiki.",
+    "cause": "SidebarWidget.renderReact calls listInboxTitles(wiki).length, which sorts by created although only the count is used; Sidebar then lists and sorts all notes, builds the tag tree, and RiverHeader and Inspector scan again. ReactWidget.refresh re-renders for any title outside $:/temp/ and $:/state/popup/.",
+    "where": "src/wiki/template-src/tiddly-shell.tsx ReactWidget.refresh, SidebarWidget, Sidebar, RiverHeader, Inspector",
+    "fix": "Count without sorting; compute the scans once per change of a note, not for $:/state/ and $:/StoryList; share one list of user notes. Target: a state change under 25 ms at 10,000 notes."
+  },
+  "hunt2": {
+    "id": "hunt2",
+    "title": "The command palette scores every note on the main thread on each key, and again on open and close",
+    "severity": "medium",
+    "plugin": "tiddly-cmdk",
+    "growth": "linear in notes",
+    "measure": "main 80fd469a, script per key 68 ms at 10,000 notes and 16 ms at 1,000 (task 106 and 44 ms with the profiler on, about 23 ms of which is the profiler); opening 158 against 88 ms script, closing 92 against 19 ms. One run. Script /tmp/qa-kit/hunt/u.mjs N, profiles act-10000-palette-*.json.",
+    "effect": "Typing in the palette lags on a big wiki, most on the first letters.",
+    "cause": "The component filters and scores all titles in render for each key, and builds the sorted list of all notes again on open and on close.",
+    "where": "src/wiki/plugins/tiddly-cmdk/index.tsx, search-entries.ts",
+    "fix": "Keep the prepared entries between keys, narrow the previous result when the query only grew, score what is shown, defer the list behind the input, and skip the work on close. Results and their order must stay the same."
+  },
+  "hunt3": {
+    "id": "hunt3",
+    "title": "Each change rebuilds the tag index and rescans it three times, even when no tag changed",
+    "severity": "medium",
+    "plugin": "core",
+    "growth": "linear in notes",
+    "measure": "main 80fd469a, 10,000 notes: filter tracker for BackgroundAction 7 to 8 ms, keyboard manager 6 to 7 ms, systemConfig tag 2 ms per change; also 11 of the 17 ms of a $:/temp/ change. TagSubIndexer.rebuild is 16% of busy time. Replaces refresh7.",
+    "effect": "A fixed cost of about 15 ms on every change.",
+    "cause": "TiddlyWiki drops the whole tag index when any tiddler changes, and startup listeners ask for a tag on each change.",
+    "where": "TiddlyWiki core indexers/tag-indexer.js, keyboard.js, filter-tracker.js; patch from a startup module in src/wiki/template-src",
+    "fix": "Keep the index when the tags, title and list fields of the changed tiddler are the same as before and it is not a tag tiddler with a list or order; return early in handleShortcutChanges for titles that cannot hold a shortcut."
+  }
+}
