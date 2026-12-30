@@ -99,6 +99,21 @@ describe("listInboxTitles", () => {
     expect(listInboxTitles(wiki)).toEqual(["Soup", "Untitled"]);
   });
 
+  it("leaves a web clip's picture out, but not the note that shows it", () => {
+    const clip = (title: string, more = {}) => ({
+      title,
+      type: "image/png",
+      "web-source": "https://a.test/#",
+      ...more,
+    });
+    const wiki = wikiOf({
+      "A page": { title: "A page", text: "> a quote" },
+      "A page clip.png": clip("A page clip.png"),
+      "Kept clip.png": clip("Kept clip.png", { tag: "inbox" }),
+    });
+    expect(listInboxTitles(wiki)).toEqual(["A page", "Kept clip.png"]);
+  });
+
   it("keeps an app-made note that was put in the inbox", () => {
     const wiki = wikiOf({ "2026-12-26": { title: "2026-12-26", tags: "Journal", tag: "inbox" } });
     expect(listInboxTitles(wiki)).toEqual(["2026-12-26"]);
