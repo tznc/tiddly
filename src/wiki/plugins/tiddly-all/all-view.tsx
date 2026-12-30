@@ -310,7 +310,9 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   // The button that had the focus moves down or goes, so the focus goes to the title of the first new row.
   useEffect(() => {
     if (focusRow.current === null) return;
-    listRef.current?.children[focusRow.current]?.querySelector<HTMLElement>("button[dir]")?.focus({ preventScroll: true });
+    listRef.current?.children[focusRow.current]
+      ?.querySelector<HTMLElement>("button[dir]")
+      ?.focus({ preventScroll: true });
     focusRow.current = null;
   }, [more]);
 
