@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import { Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { noteExtensions, readRichNote } from "../Editor";
@@ -331,5 +332,44 @@ describe("indented blocks", () => {
 
   it("is not converted to Markdown", () => {
     expect(wikitextToMarkdown(wrap(1, "one"))).toBeNull();
+  });
+});
+
+describe("a character that a note holds as a code", () => {
+  const open = (text: string) =>
+    new Editor({
+      element: document.createElement("div"),
+      extensions: noteExtensions("Note", false),
+      content: parseWikitextToDoc(text),
+    });
+
+  it.each([
+    ["! &lt;later>", "<later>"],
+    ["a &lt;b&gt; &amp;lt; ''&lt;i>''", "a <b> &lt; <i>"],
+    ["&#123;&#123;Secret&#125;&#125;", "{{Secret}}"],
+  ])("shows as the character and is saved as it was: %s", (text, shown) => {
+    expect(keeps(text)).toBe(true);
+    const editor = open(text);
+    expect(editor.getText()).toBe(shown);
+    expect(serializeDocToWikitext(editor.getJSON())).toBe(text);
+    editor.destroy();
+  });
+
+  it("leaves what is typed next to it as typed", () => {
+    const editor = open("a &lt;");
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atEnd(editor.state.doc)));
+    editor.view.dispatch(editor.state.tr.insertText("<$list/> &"));
+    expect(serializeDocToWikitext(editor.getJSON())).toBe("a &lt;<$list/> &");
+    editor.destroy();
+  });
+
+  it("stays a code in Markdown storage", () => {
+    expect(wikitextToMarkdown("a &lt;b")).toBe("a &lt;b");
+  });
+
+  it("stays as written in code and links, where TiddlyWiki shows the code", () => {
+    const editor = open("`&lt;` [[&lt;]]");
+    expect(editor.getText()).toBe("&lt; &lt;");
+    editor.destroy();
   });
 });

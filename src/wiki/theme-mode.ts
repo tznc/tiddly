@@ -9,6 +9,24 @@ export const storedThemeExplicit = (rawValue: string | null): "light" | "dark" |
   return null;
 };
 
+export type ThemePreference = "light" | "dark" | "system";
+
+export const readThemePreference = (): ThemePreference => {
+  try {
+    return storedThemeExplicit(localStorage.getItem(THEME_MODE_STORAGE_KEY)) ?? "system";
+  } catch {
+    return "system";
+  }
+};
+
+export const saveThemePreference = (preference: ThemePreference): void => {
+  if (preference === "system") localStorage.removeItem(THEME_MODE_STORAGE_KEY);
+  else localStorage.setItem(THEME_MODE_STORAGE_KEY, String(preference === "light"));
+};
+
+export const isDarkFor = (preference: ThemePreference): boolean =>
+  preference === "system" ? systemPrefersDark() : preference === "dark";
+
 export const isDarkModeFromStorage = (rawValue: string | null): boolean => rawValue === "false";
 
 export const systemPrefersDark = (): boolean => {
@@ -39,7 +57,7 @@ export const readDarkModePreference = (): boolean => {
   return resolveDarkModeFromStorage(raw);
 };
 
-/** Subscribe to OS light/dark changes; call only when storage is not explicit. */
+/** Subscribe to OS light/dark changes. They do nothing while the user has chosen light or dark. */
 export const subscribeSystemDarkMode = (listener: (isDark: boolean) => void): (() => void) => {
   if (typeof window === "undefined") return () => {};
   let mql: MediaQueryList;
@@ -48,7 +66,9 @@ export const subscribeSystemDarkMode = (listener: (isDark: boolean) => void): ((
   } catch {
     return () => {};
   }
-  const handler = () => listener(mql.matches);
+  const handler = () => {
+    if (readThemePreference() === "system") listener(mql.matches);
+  };
   if (typeof mql.addEventListener === "function") {
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);
@@ -78,12 +98,5 @@ export const applyThemeMode = (isDark: boolean, win: Window = window): void => {
 /** Apply the saved light/dark choice to a document, and follow the OS while none is saved. */
 export const followThemePreference = (doc: Document = document): (() => void) => {
   applyThemeModeClass(readDarkModePreference(), doc);
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(THEME_MODE_STORAGE_KEY);
-  } catch {
-    raw = null;
-  }
-  if (storedThemeExplicit(raw) !== null) return () => {};
   return subscribeSystemDarkMode((isDark) => applyThemeModeClass(isDark, doc));
 };

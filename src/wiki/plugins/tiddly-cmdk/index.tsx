@@ -20,6 +20,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
+import { currentNote } from "../lib/note-view";
 import {
   listNoteTypes,
   NEW_NOTE_EVENT,
@@ -100,12 +101,14 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const chosen = useRef("");
   // True while cmdk handles a key or the pointer: it also changes the selection by itself.
   const picking = useRef(false);
+  // A row can open another note, so the focus must not go back to where the menu was opened.
+  const ran = useRef(false);
   const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
   const recent = useMemo(() => recentTitles($tw.wiki), [open]);
 
-  // Registered commands act on the tiddler at the top of the story (as the Inspector shows).
+  // Registered commands act on the current note (as the Inspector shows).
   const target = useMemo(() => {
-    const top = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const top = currentNote($tw.wiki as unknown as Parameters<typeof currentNote>[0]);
     return top && !top.startsWith("$:/") ? top : "";
   }, [open]);
   const [pending, setPending] = useState<PaletteCommand | null>(null);
@@ -305,6 +308,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   }, [open, rowValues, selected]);
 
   const closeAndReset = () => {
+    ran.current = true;
     setOpen(false);
     setQuery("");
     setPending(null);
@@ -399,7 +403,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     // The text of such a note is data, not words.
     const preview = /^(application|image|audio|video)\//.test(String(fields.type ?? ""))
       ? ""
-      : notePreview({ type: fields.type, text: excerpt || fields.text });
+      : // An excerpt can be all markup, such as an Org title line.
+        (excerpt && notePreview({ type: fields.type, text: excerpt })) || notePreview(fields);
     const tree = treeOf($tw.wiki, title);
     const tags = parseTwList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
     return (
@@ -461,7 +466,14 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     >
       <DialogContent
         className="p-0 outline-none"
-        onPointerDownOutside={closeAndReset}
+        onPointerDownOutside={() => {
+          closeAndReset();
+          ran.current = false;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (ran.current) event.preventDefault();
+          ran.current = false;
+        }}
         onKeyDown={() => (picking.current = false)}
         onPointerMove={() => (picking.current = false)}
       >
@@ -572,7 +584,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
             )}
             {(pending || searched) && (
               <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
-                No results found.
+                {pending?.emptyText?.() ?? "No results found."}
               </Command.Empty>
             )}
           </Command.List>

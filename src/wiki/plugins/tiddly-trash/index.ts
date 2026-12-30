@@ -25,20 +25,26 @@ declare const $tw: {
 import {
   TRASH_STORE_TITLE,
   type TrashStoreV1,
+  isReadable,
   listTrashedTitles,
   parseStore,
   removeTitles,
-  serializeStore,
   TRASH_VIEW_TITLE,
   uniqueRestoreTitle,
 } from "./trash-core";
+import { followCanvasRestore } from "../tiddly-canvas/canvas-wiki";
 import { stashNotes } from "../lib/stash-notes";
+import { DAMAGED_TRASH_PREFIX, writeStore } from "../lib/trash-store";
 import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
 import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
+import { parseTwList } from "../shared-tags";
 import { isProtectedTitle } from "../shared-utils";
+import { isDashboard, isStartPage, setStartPage } from "../tiddly-dashboard/dashboard-actions";
+import { TREE_ROOT_FIELD, TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
+import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
 import { whenLabel } from "../tiddly-inbox/inbox-core";
 import { ArchiveRestore, createElement as createIcon, type IconNode, Trash2 } from "lucide";
 
@@ -49,6 +55,7 @@ type Wiki = {
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+  isDraftModified(title: string): boolean;
 };
 
 interface WidgetInstance {
@@ -81,8 +88,11 @@ interface RestoreAttrs extends FilterAttrs {
 
 /** The title a note had when it was trashed, and the one it came back under. */
 interface Restored {
+  key: string;
   from: string;
   to: string;
+  /** Title of the draft that came back with it. */
+  draft?: string;
 }
 
 interface TrashManager extends WidgetInstance {
@@ -124,12 +134,6 @@ function readStore(wiki: Wiki): TrashStoreV1 {
   return parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
 }
 
-function writeStore(wiki: Wiki, store: TrashStoreV1): void {
-  const prev = wiki.getTiddler(TRASH_STORE_TITLE);
-  const text = serializeStore(store);
-  wiki.addTiddler(new $tw.Tiddler(prev, { title: TRASH_STORE_TITLE, type: "application/json", text }));
-}
-
 function collectActionTitles(wiki: Wiki, self: WidgetInstance, filterAttr?: string, tiddlerAttr?: string): string[] {
   const titles: string[] = [];
   if (filterAttr) {
@@ -141,8 +145,17 @@ function collectActionTitles(wiki: Wiki, self: WidgetInstance, filterAttr?: stri
   return titles;
 }
 
-/** The first words of the note, then its tags, muted under its title. */
-function previewLine(fields: Record<string, string | undefined>): HTMLElement {
+type Trashed = TrashStoreV1["items"][string];
+
+/** "3 cards": what went to Trash inside these entries, without unsaved drafts. "" when there is nothing. */
+function cardCount(entries: Trashed[]): string {
+  const count = entries.flatMap(({ cards = [] }) => cards).filter((card) => !card["draft.of"]).length;
+  return count ? `${count} card${count === 1 ? "" : "s"}` : "";
+}
+
+/** What the search matched, a tree card's tree, the cards that went with the note, its first words, then its tags. */
+function previewLine(entry: Trashed, matched = ""): HTMLElement {
+  const { fields } = entry;
   const span = (text: string, className = "") => {
     const el = document.createElement("span");
     el.textContent = text;
@@ -151,7 +164,11 @@ function previewLine(fields: Record<string, string | undefined>): HTMLElement {
   };
   const line = document.createElement("div");
   line.className = "tiddly-trash-preview";
-  line.appendChild(span(notePreview(fields).slice(0, 200) || "(No text)"));
+  const tree = fields[TREE_ROOT_FIELD];
+  const cards = cardCount([entry]);
+  const words = [tree && `in ${tree}`, cards && `+ ${cards}`, notePreview(fields).slice(0, 200)].filter(Boolean);
+  if (matched) line.appendChild(span(matched, "tiddly-trash-preview-match"));
+  line.appendChild(span(words.join(" · ") || "(No text)"));
   const tags = ($tw.utils.parseStringArray(fields.tags ?? "") ?? []).filter((tag) => !tag.startsWith("$:/"));
   if (tags.length) {
     const chips = span("", "tiddly-trash-preview-tags");
@@ -177,40 +194,63 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void {
-  const list = wiki.getTiddlerList(storyTitle);
-  const filtered = list.filter((t) => t !== title);
-  const next = [title, ...filtered];
-  const storyTiddler = wiki.getTiddler(storyTitle);
-  wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
-}
-
 type Draft = NonNullable<ReturnType<Wiki["getTiddler"]>>;
 
-function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], draft?: Draft): void {
+function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[], drafts: Draft[] = []): void {
   const before = readStore(wiki);
   const story = wiki.getTiddlerList(storyTitle);
   const { store, removed } = stashNotes(before, wiki, titles, tiddlerFieldsToSerializable);
+  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
+  for (const draft of drafts) {
+    if (!wiki.isDraftModified(String(draft.fields.title))) continue;
+    const edited = keys.find((key) => store.items[key].fields.title === draft.fields["draft.of"]);
+    const unsaved = { ...tiddlerFieldsToSerializable(draft.fields), title: String(draft.fields.title) };
+    if (edited) store.items[edited] = { ...store.items[edited], draft: unsaved };
+  }
+  const start = keys.find((key) => {
+    const title = String(store.items[key].fields.title);
+    return isDashboard(wiki, title) && isStartPage(wiki, title);
+  });
+  if (start) store.items[start] = { ...store.items[start], start: true };
+  const wasAlone = story.length === 1 && isDashboard(wiki, story[0]) && removed.includes(story[0]);
   if (removed.length) writeStore(wiki, store);
+  if (start) setStartPage(wiki, HOME_VIEW_TITLE);
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
   for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
   for (const title of removed) wiki.deleteTiddler(title);
-  if (draft) {
+  for (const draft of drafts) {
     removeTitleFromStoryList(wiki, storyTitle, String(draft.fields.title));
     wiki.deleteTiddler(String(draft.fields.title));
   }
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-  const keys = Object.keys(store.items).filter((key) => !Object.keys(before.items).includes(key));
   if (!keys.length) return;
-  const what = keys.length === 1 ? `“${store.items[keys[0]].fields.title}”` : `${keys.length} notes`;
+  const what = keys.length === 1 ? `“${short(String(store.items[keys[0]].fields.title))}”` : `${keys.length} notes`;
   const undo = () => {
     // A new note may have taken the title since: the draft would then save over it.
-    const back = draft && !wiki.getTiddler(String(draft.fields["draft.of"])) ? draft : undefined;
-    restoreTitles(wiki, storyTitle, keys, false);
-    if (back) wiki.addTiddler(back);
-    reopen(wiki, storyTitle, story, back ? [...removed, String(back.fields.title)] : removed);
+    const back = drafts.filter((draft) => !wiki.getTiddler(String(draft.fields["draft.of"])));
+    const restored = restoreTitles(wiki, storyTitle, keys, false);
+    // Home took the place of a dashboard that was open on its own.
+    const [shown, ...others] = wiki.getTiddlerList(storyTitle);
+    if (wasAlone && shown === HOME_VIEW_TITLE && !others.length) removeTitleFromStoryList(wiki, storyTitle, shown);
+    const unsaved = restored.flatMap((note) => note.draft ?? []);
+    for (const draft of back) wiki.addTiddler(draft);
+    reopen(wiki, storyTitle, story, [
+      ...new Set([...removed, ...unsaved, ...back.map((draft) => String(draft.fields.title))]),
+    ]);
   };
   showNotice({ text: `Moved ${what} to Trash`, action: { label: "Undo", run: undo } });
+}
+
+/** Opens a restored note as a link would, so the river goes to it in every viewing style. */
+function openRestored(wiki: Wiki, storyTitle: string, title: string): void {
+  new $tw.Story({ wiki, storyTitle }).navigateTiddler(title);
+  wiki.addToHistory(title);
+}
+
+/** The title for a notice. A long one loses its middle, because its end can tell two notes apart. */
+function short(title: string): string {
+  const chars = [...title];
+  return chars.length > 64 ? `${chars.slice(0, 40).join("").trimEnd()}…${chars.slice(-20).join("")}` : title;
 }
 
 /** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
@@ -235,9 +275,18 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[], open = 
     for (const card of cards) {
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
+    followCanvasRestore(entry.fields.tags, title, target);
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
-    restored.push({ from: title, to: target });
-    if (open) addTitleToStoryTop(wiki, storyTitle, target);
+    if (entry.start && isStartPage(wiki, HOME_VIEW_TITLE)) setStartPage(wiki, target);
+    let draft: string | undefined;
+    if (entry.draft) {
+      draft = claim(String(entry.draft.title));
+      const named = entry.draft["draft.title"];
+      const pointers = { title: draft, "draft.of": target, "draft.title": named === title ? target : named };
+      wiki.addTiddler(new $tw.Tiddler(entry.draft, pointers));
+    }
+    restored.push({ key, from: title, to: target, draft });
+    if (open) openRestored(wiki, storyTitle, draft ?? target);
     store = removeTitles(store, [key]);
   }
   writeStore(wiki, store);
@@ -251,7 +300,9 @@ function restoredText(restored: Restored[]): string {
   const renamed = restored.filter(({ from, to }) => from !== to).length;
   if (count === 1) {
     const [{ from, to }] = restored;
-    return renamed ? `Restored as “${to}”. Another note is already named “${from}”.` : `Restored “${to}”`;
+    return renamed
+      ? `Restored as “${short(to)}”. Another note is already named “${short(from)}”.`
+      : `Restored “${short(to)}”`;
   }
   if (!renamed) return `Restored ${count} notes`;
   if (renamed === count) return `${count} notes were restored under new names because their names were taken.`;
@@ -259,14 +310,46 @@ function restoredText(restored: Restored[]): string {
   return `Restored ${count} notes. ${renamed} ${why} taken.`;
 }
 
+/** The entries of trees that are still in Trash while a card of theirs is back. */
+function treesLeftBehind(wiki: Wiki, restored: Restored[], before: TrashStoreV1): string[] {
+  const { items } = readStore(wiki);
+  const cards = restored.map(({ key }) => before.items[key].fields[TREE_ROOT_FIELD] ?? "");
+  const roots = new Set(cards.filter((root) => root && !wiki.getTiddler(root)));
+  // Newest first, so a tree that was trashed twice gives its last version.
+  const trees = listTrashedTitles({ version: 1, items }).filter((key) =>
+    parseTwList(items[key].fields.tags).includes(TREE_ROOT_TAG),
+  );
+  return [...roots].flatMap((root) => trees.find((key) => items[key].fields.title === root) ?? []);
+}
+
 /** Restores from the Trash list. The notes stay closed, so the next row is where the eye is. */
 function restoreInPlace(wiki: Wiki, storyTitle: string, keys: string[]): void {
+  const before = readStore(wiki);
   const restored = restoreTitles(wiki, storyTitle, keys, false);
   if (!restored.length) return;
   const openThem = () => {
-    for (const { to } of restored) if (wiki.getTiddler(to)) addTitleToStoryTop(wiki, storyTitle, to);
+    for (const { to, draft } of restored) {
+      const title = [draft, to].find((each) => each && wiki.getTiddler(each));
+      if (title) openRestored(wiki, storyTitle, title);
+    }
   };
-  showNotice({ text: restoredText(restored), action: { label: "Open", run: openThem } });
+  const unsaved = restored.some(({ draft }) => draft) ? ". Unsaved changes are back too." : "";
+  const what = restoredText(restored);
+  const text = unsaved ? what.replace(/\.$/, "") + unsaved : what;
+  const trees = treesLeftBehind(wiki, restored, before);
+  if (!trees.length) return showNotice({ text, action: { label: "Open", run: openThem } });
+  const [{ fields }] = trees.map((key) => before.items[key]);
+  const left =
+    trees.length > 1
+      ? `${trees.length} of their trees are`
+      : `${restored.length > 1 ? "The" : "Its"} tree “${short(fields.title ?? "")}” is`;
+  showNotice({
+    text: `${text.replace(/\.$/, "")}. ${left} still in Trash.`,
+    action: {
+      label: trees.length > 1 ? "Restore trees" : "Restore tree",
+      run: () => restoreInPlace(wiki, storyTitle, trees),
+    },
+  });
 }
 
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
@@ -298,16 +381,17 @@ MoveToTrashWidget.prototype.refresh = function (this: WidgetInstance, changedTid
 MoveToTrashWidget.prototype.invokeAction = function (this: WidgetInstance & MoveAttrs) {
   const requested = [...new Set(collectActionTitles(this.wiki, this, this.actionFilter, this.actionTiddler))];
   // The draft of a saved note stands for that note, and goes with it.
-  let draft: Draft | undefined;
+  const drafts: Draft[] = [];
   const notes = requested.map((title) => {
     const tiddler = this.wiki.getTiddler(title);
     const original = tiddler?.fields["draft.of"];
-    if (typeof original !== "string" || isProtectedTitle(original) || !this.wiki.getTiddler(original)) return title;
-    draft = tiddler;
+    if (!tiddler || typeof original !== "string" || isProtectedTitle(original) || !this.wiki.getTiddler(original))
+      return title;
+    drafts.push(tiddler);
     return original;
   });
   const titles = notes.filter((title) => !isProtectedTitle(title));
-  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles, draft);
+  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles, drafts);
   return true;
 };
 
@@ -412,7 +496,8 @@ TrashManagerWidget.prototype.execute = function () {
 };
 
 TrashManagerWidget.prototype.refresh = function (this: TrashManager, changedTiddlers: Record<string, boolean>) {
-  if (changedTiddlers[TRASH_STORE_TITLE] && this.list) this.renderList(this.list);
+  const isTrash = (title: string) => title === TRASH_STORE_TITLE || title.startsWith(DAMAGED_TRASH_PREFIX);
+  if (Object.keys(changedTiddlers).some(isTrash) && this.list) this.renderList(this.list);
   return false;
 };
 
@@ -428,12 +513,16 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const query = this.search.value.trim().toLowerCase();
   // A second note with a taken title is stored under another key, which the user never sees.
   const nameOf = (key: string) => store.items[key]?.fields.title || key;
-  const matches = (title: string) => {
-    const { text, type } = store.items[title].fields;
-    const binary = $tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64";
-    return [nameOf(title), binary ? "" : (text ?? "")].some((value) => value.toLowerCase().includes(query));
-  };
-  const shown = query ? titles.filter(matches) : titles;
+  const matches = ({ title: name, text, type }: Trashed["fields"]) =>
+    ($tw.config.contentTypeInfo[type ?? ""]?.encoding === "base64" ? [name] : [name, text]).some((value) =>
+      value?.toLowerCase().includes(query),
+    );
+  const noteMatches = (key: string) => matches({ ...store.items[key].fields, title: nameOf(key) });
+  const cardMatch = (key: string) => store.items[key].cards?.find(matches);
+  const shown = query ? titles.filter((key) => noteMatches(key) || cardMatch(key)) : titles;
+  /** Names the card that a row is listed for, when the note itself does not match. */
+  const reason = (key: string) =>
+    query && !noteMatches(key) ? `matches card “${short(String(cardMatch(key)?.title))}”` : "";
   container.replaceChildren();
 
   const mkBtn = (label: string, onClick: () => void, danger?: boolean) => {
@@ -473,7 +562,8 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const confirmDelete = async (title: string, action: string, picked: string[]) => {
     const at = picked.length === 1 ? store.items[picked[0]]?.trashedAt : undefined;
     // The time tells notes with one name apart.
-    const text = `${at ? `Deleted ${whenLabel(at)}. ` : ""}You cannot restore notes that are deleted from the trash.`;
+    const cards = cardCount(picked.flatMap((key) => store.items[key] ?? []));
+    const text = `${at ? `Deleted ${whenLabel(at)}. ` : ""}${cards && `This also deletes ${cards}. `}You cannot restore notes that are deleted from the trash.`;
     if (await confirmInWiki({ title, text, action })) deleteForever(picked);
   };
 
@@ -494,10 +584,30 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     for (const relabel of relabels) relabel(count);
   };
 
+  for (const copy of wiki.filterTiddlers(`[all[tiddlers]prefix[${DAMAGED_TRASH_PREFIX}]]`)) {
+    const line = document.createElement("div");
+    line.className = "tiddly-trash-damaged";
+    const words = document.createElement("span");
+    words.textContent = `Trash was damaged. A copy from ${whenLabel(copy.slice(DAMAGED_TRASH_PREFIX.length))} is kept.`;
+    const remove = async () => {
+      const text = "Notes that are only in this copy are lost.";
+      const agreed = await confirmInWiki({ title: "Delete the damaged copy forever?", text, action: "Delete forever" });
+      if (agreed) wiki.deleteTiddler(copy);
+    };
+    line.append(
+      words,
+      mkBtn("Open", () => openRestored(wiki, storyListTitle, copy)),
+      mkBtn("Delete copy", () => void remove(), true),
+    );
+    container.appendChild(line);
+  }
+
   if (!titles.length) {
     const empty = document.createElement("p");
     empty.className = "tiddly-trash-empty";
-    empty.textContent = "Trash is empty.";
+    empty.textContent = isReadable(wiki.getTiddlerText(TRASH_STORE_TITLE, "") ?? "")
+      ? "Trash is empty."
+      : "Trash is damaged, so its notes cannot be shown. The next note you delete starts a new Trash, and a copy of this one is kept.";
     container.appendChild(empty);
     return;
   }
@@ -539,7 +649,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     const td1 = document.createElement("td");
     td1.textContent = name;
-    td1.appendChild(previewLine(store.items[title].fields));
+    td1.appendChild(previewLine(store.items[title], reason(title)));
 
     const td2 = document.createElement("td");
     td2.style.cssText = "padding-right:8px;";

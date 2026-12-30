@@ -63,6 +63,7 @@ import { showNotice } from "../lib/notice";
 import { reopen } from "../lib/reopen";
 import { notePreview } from "../lib/snippet";
 import { stashNotes } from "../lib/stash-notes";
+import { writeStore } from "../lib/trash-store";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import {
@@ -156,12 +157,6 @@ function readTrashStore(wiki: Wiki) {
   return parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
 }
 
-function writeTrashStore(wiki: Wiki, store: ReturnType<typeof parseStore>): void {
-  const prev = wiki.getTiddler(TRASH_STORE_TITLE);
-  const text = serializeStore(store);
-  wiki.addTiddler(new $tw.Tiddler(prev, { title: TRASH_STORE_TITLE, type: "application/json", text }));
-}
-
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
   if (!titles.length) return;
   // The Trash plugin's action also offers Undo. The code below is for a wiki with that plugin off.
@@ -172,7 +167,7 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
     return;
   }
   const { store, removed } = stashNotes(readTrashStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
-  writeTrashStore(wiki, store);
+  writeStore(wiki, store);
   for (const title of removed) {
     removeTitleFromStoryList(wiki, storyTitle, title);
     wiki.deleteTiddler(title);
@@ -517,6 +512,7 @@ function scrollToOpened(container: HTMLElement): void {
   const opened = place.opened;
   if (!opened) return;
   place.opened = undefined;
+  container.dataset.keptPlace = "";
   // Expanded notes draw after this, so the line stays centred while the list grows, until you act.
   const observer = new ResizeObserver(() => {
     const items = Array.from(container.querySelectorAll<HTMLElement>(".tiddly-inbox-list > li"));
@@ -601,11 +597,31 @@ function keepActionsWhilePicking(manager: InboxManager, container: HTMLElement, 
   }).observe(document.body, { childList: true });
 }
 
+/** A redraw replaces the buttons, so one between press and release would lose the click. */
+function holdRedrawsWhilePressed(manager: InboxManager, container: HTMLElement): void {
+  // A press that opens the context menu may never send pointerup.
+  const ends = ["pointerup", "pointercancel", "contextmenu"];
+  const release = () => {
+    for (const type of ends) window.removeEventListener(type, release, true);
+    // The click comes right after pointerup.
+    setTimeout(() => {
+      manager.pressed = false;
+      if (manager.redrawHeld && container.isConnected) manager.rerender(container);
+    });
+  };
+  container.addEventListener("pointerdown", () => {
+    manager.pressed = true;
+    for (const type of ends) window.addEventListener(type, release, true);
+  });
+}
+
 interface InboxManager extends WidgetInstance {
   /** The drawn body of each expanded note. It stays in the page while the list changes around it. */
   notes: Map<string, WidgetInstance>;
   noteCount: number;
   picking?: string;
+  pressed?: boolean;
+  redrawHeld?: boolean;
   rerender(container: HTMLElement): void;
   renderList(container: HTMLElement): void;
 }
@@ -625,6 +641,7 @@ InboxManagerWidget.prototype.render = function (this: InboxManager, parent, next
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
   this.renderList(container);
+  holdRedrawsWhilePressed(this, container);
   scrollToOpened(container);
 };
 
@@ -635,12 +652,14 @@ InboxManagerWidget.prototype.refresh = function (this: InboxManager, changedTidd
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) this.rerender(container);
+    if (this.pressed) this.redrawHeld = true;
+    else if (container) this.rerender(container);
   }
   return false;
 };
 
 InboxManagerWidget.prototype.rerender = function (this: InboxManager, container: HTMLElement) {
+  this.redrawHeld = false;
   const active = document.activeElement as HTMLElement | null;
   const focused = active && container.contains(active) ? active : null;
   const focusedTitle = focused?.closest("li")?.dataset.tiddlyTitle;

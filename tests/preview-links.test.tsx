@@ -71,7 +71,7 @@ describe("links and buttons in rendered blocks", () => {
     fireEvent.click(element);
   };
 
-  it("opens the linked note below this one from each kind of block, and does not edit the block", async () => {
+  it("opens the linked note first from each kind of block, and does not edit the block", async () => {
     const session = await openNote({
       text: [
         '<<list-links filter:"Macro">>',
@@ -85,7 +85,7 @@ describe("links and buttons in rendered blocks", () => {
 
     for (const name of ["Macro", "HTML", "Widget", "Template", "Target"]) {
       const link = await press(session, name);
-      await waitFor(() => expect(openTitles(session.iframeDoc).slice(0, 2)).toEqual([NOTE, name]));
+      await waitFor(() => expect(openTitles(session.iframeDoc)[0]).toBe(name));
       expect(session.editor.querySelector("textarea, input")).toBeNull();
       expect(link.closest("[contenteditable]")?.getAttribute("contenteditable")).toBe("false");
     }
@@ -94,7 +94,7 @@ describe("links and buttons in rendered blocks", () => {
   it("opens the linked note from an embed in a Markdown note", async () => {
     const session = await openNote({ text: "{{Linking}}", type: "text/x-markdown" });
     await press(session, "Target");
-    await waitFor(() => expect(openTitles(session.iframeDoc)).toEqual([NOTE, "Target", "GettingStarted"]));
+    await waitFor(() => expect(openTitles(session.iframeDoc)).toEqual(["Target", NOTE, "GettingStarted"]));
   });
 
   it("opens the editor from the placeholder of an empty drawing, and does not edit the block", async () => {
@@ -156,7 +156,7 @@ describe("links and buttons in rendered blocks", () => {
     expect(visited()).not.toContain("Target");
 
     await user.click(note.getByRole("link", { name: "Not written yet" }));
-    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([NOTE, "Not written yet", "Target", "GettingStarted"]));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Not written yet", NOTE, "Target", "GettingStarted"]));
     expect(visited()).toContain("Not written yet");
   });
 

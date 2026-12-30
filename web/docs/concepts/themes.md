@@ -8,6 +8,8 @@ A theme in Tiddly is a TiddlyWiki theme plugin: a plugin tiddler with `plugin-ty
 
 You choose a look in **Settings › Appearance**, under **Style**. One list holds every theme and every style of a theme. A theme that you install adds a card for itself and one for each of its styles. If the active theme has layouts, the page lists them below.
 
+Under **Notes**, the same page sets how notes open: **Top** (the default) puts the note you open first, **Bottom** adds it at the end, as TiddlyWiki does, and **Focused** shows one note at a time. The choice is saved in the wiki. A change of style keeps every open note.
+
 ## The Tiddly theme
 
 The Tiddly theme supports light and dark mode. It offers five styles:
@@ -57,9 +59,9 @@ To replace the whole page, put your own `$:/core/ui/PageTemplate` in the theme.
 
 The `tiddly-color-schemes` field lists the color schemes your theme supports:
 
-- `light dark`: Tiddly shows the light and dark toggle, and follows the user's choice.
-- `dark`: Tiddly always uses dark mode and hides the toggle.
-- `light`: Tiddly always uses light mode and hides the toggle.
+- `light dark`: Tiddly follows the user's choice under **Mode** in **Settings › Appearance**: light, dark or system.
+- `dark`: Tiddly always uses dark mode and turns **Mode** off.
+- `light`: Tiddly always uses light mode and turns **Mode** off.
 
 A theme without the field supports light mode only. In dark mode, the `html` element has the class `dark` and the attribute `data-theme="dark"`. Write your dark rules against `html.dark`.
 

@@ -8,8 +8,12 @@ import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
+import { notePreview } from "../lib/snippet";
+import { treeOf } from "../lib/tree-family";
 import { ExportNotesButton } from "../tiddly-docs/export-dialog";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { DRAWN_STYLES } from "../lib/text-styles";
+import { isMarkdownTiddlerType } from "../shared-utils";
 import {
   ALL_VIEW_TITLE,
   collectAllTags,
@@ -64,6 +68,10 @@ let keptShowAllTags = false;
 let keptScroll = 0;
 const keptOpen = new Set<string>();
 
+/** How far down the page an element starts, without what is scrolled. */
+const pageTop = (element: HTMLElement | null): number =>
+  element ? element.offsetTop + pageTop(element.offsetParent as HTMLElement | null) : 0;
+
 interface AllListRowProps {
   note: AllNoteSummary;
   kind?: NoteType;
@@ -103,6 +111,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   }, [open, loaded, stored, note.title]);
 
   const tags = note.tags.filter((tag) => !kind || !tag.startsWith("$:/"));
+  const tree = treeOf($tw.wiki, note.title);
 
   return (
     <Collapsible.Root
@@ -129,11 +138,16 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         <button
           type="button"
           dir="auto"
-          className="min-w-0 flex-1 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className={`min-w-0 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring ${tree ? "max-w-[60%]" : "flex-1"}`}
           onClick={() => navigate(note.title)}
         >
           {note.title}
         </button>
+        {tree && (
+          <span className="ml-1 min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {[`in ${tree}`, notePreview(stored?.fields ?? {})].filter(Boolean).join(" · ")}
+          </span>
+        )}
         <span className="ml-1 flex max-w-[33%] min-w-0 items-center justify-end gap-1 md:max-w-[50%]">
           {tags.slice(0, 2).map((tag, i) => (
             <Badge
@@ -182,7 +196,13 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         {body && kind && !body.type.startsWith("text/") ? (
           <div className="text-xs text-muted-foreground">{kind.description}</div>
         ) : body ? (
-          <WikitextPreview text={body.text} title={note.title} className="tiddly-all-body max-w-none text-sm" />
+          <WikitextPreview
+            reading
+            text={body.text}
+            type={isMarkdownTiddlerType(body) ? body.type : undefined}
+            title={note.title}
+            className={`tiddly-all-body max-w-none ${DRAWN_STYLES}`}
+          />
         ) : null}
       </Collapsible.Content>
     </Collapsible.Root>
@@ -226,14 +246,19 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
     const section = sectionRef.current;
     const scroller = section?.closest("main");
     if (!section || !scroller || notes.length === 0) return;
+    // Kept from the top of this page, as the notes above it can change.
+    const start = () => pageTop(section) - pageTop(scroller);
     if (!scrollRestored.current) {
       scrollRestored.current = true;
-      scroller.scrollTop = keptScroll;
+      if (keptScroll > 0) {
+        scroller.scrollTop = keptScroll + start();
+        section.dataset.keptPlace = "";
+      }
     }
     // Opening another page scrolls to the top while this one is still drawn, so the story list decides.
     const keep = (): void => {
       if (section.isConnected && $tw.wiki.getTiddlerList("$:/StoryList").includes(ALL_VIEW_TITLE)) {
-        keptScroll = scroller.scrollTop;
+        keptScroll = scroller.scrollTop - start();
       }
     };
     scroller.addEventListener("scroll", keep);

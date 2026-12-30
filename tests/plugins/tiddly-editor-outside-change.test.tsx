@@ -101,7 +101,7 @@ describe("A change to the open note from outside the editor", () => {
   it.each([
     ["after", 6, "First\n\nSecond\n\nResult", "FirstX\n\nSecond\n\nResult"],
     ["before", 14, "Zero\n\nFirst\n\nSecond", "Zero\n\nFirst\n\nSecondX"],
-    ["over", 3, "Changed\n\nSecond", "Changed\n\nSecond"],
+    ["over", 3, "Changed\n\nSecond", "FiXrst\n\nChanged\n\nSecond"],
   ])("handles a change %s text I have typed and not yet saved", async (_where, at, incoming, result) => {
     const { element, saved, outside } = await openHost();
     element.editor.commands.setTextSelection(at);

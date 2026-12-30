@@ -54,15 +54,20 @@ export const describeNode = (network: GraphNetworkLite, id: string): string => {
   const found = links.length - missing;
   const tagged = touching.filter((edge) => edge.relation === "tag" && edge.target === id).length;
   const tags = touching.filter((edge) => isUserTag(edge) && edge.source === id).length;
+  const cards = touching.filter((edge) => edge.relation === "card" && drawn.has(edge.source) && drawn.has(edge.target));
+  const children = cards.filter((edge) => edge.target === id).length;
   const toMissing = `to ${missing === 1 ? "a missing note" : "missing notes"}`;
   const parts = [
     tagged > 0 && `Tag on ${plural(tagged, "note")}`,
     found > 0 && plural(found, "link"),
     missing > 0 && `${found > 0 ? missing : plural(missing, "link")} ${toMissing}`,
-    links.length === 0 && tagged === 0 && tags > 0 && "No links yet",
+    links.length + cards.length + tagged === 0 && tags > 0 && "No links yet",
+    cards.length > children && "card in a tree",
+    children > 0 && plural(children, "child card"),
     tags > 0 && plural(tags, "tag"),
   ].filter(Boolean);
-  return parts.join(", ") || "Not linked yet";
+  const about = parts.join(", ") || "Not linked yet";
+  return about[0].toUpperCase() + about.slice(1);
 };
 
 export const nodeRadius = (degree: number): number => Math.min(18, 5 + 1.8 * Math.sqrt(degree));

@@ -3,6 +3,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EmbedChips } from "./embed-chips";
+import { noteClickEvents } from "./link-popover";
 
 let editor: Editor;
 afterEach(() => {
@@ -63,5 +64,24 @@ describe("embed chips", () => {
     chips("<ul><li><p>{{Plain note}}</p></li></ul>");
     editor.commands.setTextSelection(4);
     expect(editor.view.dom.querySelector(".tiddly-embed-chip")).toBeNull();
+  });
+
+  it("opens the note on a Mod+click, and keeps the chip", () => {
+    chips("<p>Top</p><ul><li><p>{{Plain note}}</p></li></ul>");
+    const chip = editor.view.dom.querySelector(".tiddly-embed-chip")!;
+    const opened = vi.fn();
+    const events = noteClickEvents(false, opened);
+    for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
+      const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true, ...held });
+      chip.dispatchEvent(press);
+      expect(editor.view.dom.querySelector(".tiddly-embed-chip")).toBe(chip);
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, ...held });
+      Object.defineProperty(click, "target", { value: chip });
+      expect(events.click(editor.view, click)).toBe(true);
+    }
+    expect(opened.mock.calls).toEqual([["Plain note"], ["Plain note"]]);
+    const plain = new MouseEvent("click", { bubbles: true });
+    Object.defineProperty(plain, "target", { value: chip });
+    expect(events.click(editor.view, plain)).toBe(false);
   });
 });

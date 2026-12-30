@@ -6,6 +6,7 @@ import { showNotice } from "../lib/notice";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type RunnerDeps, runBlock } from "./babel-runner";
 import { confirmRun, showMessage } from "./babel-ui";
+import { holdRunFocus } from "./run-focus";
 
 declare const $tw: {
   browser: boolean;
@@ -62,25 +63,35 @@ const OFF_MESSAGE =
 
 /**
  * Runs the block and shows a dialog when it is off on this device or fails. `onStart` gets
- * the way to stop it, once there is a program to stop.
+ * the way to stop it, once there is a program to stop. `opener` is the Run button, for the focus.
  */
-export const runAndReport = async (title: string, index: number, onStart?: (stop: () => void) => void) => {
-  const outcome = await runBlock(title, index, {
-    ...deps,
-    run: (request) => {
-      const runId = crypto.randomUUID();
-      onStart?.(() => {
-        bridge()
-          .babel_stop(runId)
-          .catch((error) => showMessage("Could not stop the code block", String(error)));
-      });
-      return deps.run({ ...request, runId });
-    },
-  });
-  if (outcome.status === "stopped") showNotice({ text: "Run stopped. The old results are unchanged." });
-  if (outcome.status === "disabled") await showMessage("Code blocks are off", OFF_MESSAGE);
-  // A notice, not a dialog: the user may still be typing in the block.
-  if (outcome.status === "changed") showNotice({ text: outcome.message });
-  if (outcome.status === "error") await showMessage("Code block failed", outcome.message);
-  return outcome;
+export const runAndReport = async (
+  title: string,
+  index: number,
+  onStart?: (stop: () => void) => void,
+  opener = document.activeElement,
+) => {
+  const release = holdRunFocus(opener);
+  try {
+    const outcome = await runBlock(title, index, {
+      ...deps,
+      run: (request) => {
+        const runId = crypto.randomUUID();
+        onStart?.(() => {
+          bridge()
+            .babel_stop(runId)
+            .catch((error) => showMessage("Could not stop the code block", String(error)));
+        });
+        return deps.run({ ...request, runId });
+      },
+    });
+    if (outcome.status === "stopped") showNotice({ text: "Run stopped. The old results are unchanged." });
+    if (outcome.status === "disabled") await showMessage("Code blocks are off", OFF_MESSAGE);
+    // A notice, not a dialog: the user may still be typing in the block.
+    if (outcome.status === "changed") showNotice({ text: outcome.message });
+    if (outcome.status === "error") await showMessage("Code block failed", outcome.message);
+    return outcome;
+  } finally {
+    release();
+  }
 };

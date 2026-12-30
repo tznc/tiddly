@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use super::{AppCore, PlatformMode};
+use super::{graph, AppCore, PlatformMode};
 
 /// Starts the app on a wiki, breaks something, and starts it again.
 fn restart(temp: &tempfile::TempDir, damage: impl FnOnce()) -> serde_json::Value {
@@ -84,4 +84,39 @@ fn a_database_with_a_fault_that_stops_nothing_is_left_in_place() {
         .file_name()
         .to_string_lossy()
         .contains(".damaged-")));
+}
+
+#[test]
+fn the_first_start_makes_its_tables_in_one_transaction() {
+    let temp = tempfile::tempdir().unwrap();
+    AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
+    // SQLite's file change counter: one step for each committed write transaction.
+    let header = fs::read(temp.path().join("tiddly.db")).unwrap();
+    assert_eq!(u32::from_be_bytes(header[24..28].try_into().unwrap()), 1);
+}
+
+#[test]
+fn a_wiki_opens_before_its_graph_is_built() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+    let notes = temp.path().join("wiki/tiddlers");
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(notes.join("A.tid"), "title: A\n\nSee [[B]]").unwrap();
+    fs::write(notes.join("B.tid"), "title: B\n\n").unwrap();
+    core.open_desktop_path(temp.path().join("wiki")).unwrap();
+    let root = core
+        .wiki_store_for_invocation("main")
+        .unwrap()
+        .wiki_root()
+        .display()
+        .to_string();
+
+    let before = graph::network(&core.connection().unwrap(), &root).unwrap();
+    assert_eq!(before.nodes.len(), 0);
+
+    let connection = core.indexed_connection().unwrap();
+    let edges = graph::network(&connection, &root).unwrap().edges;
+    assert!(edges
+        .iter()
+        .any(|edge| edge.source == "A" && edge.target == "B"));
 }

@@ -66,7 +66,7 @@ describe("Org-mode off", () => {
 
   it.each([
     [false, "No matching commands"],
-    [true, "Deadline"],
+    [true, "Set deadline…"],
   ])("with Org-mode on: %s, /dead offers %s", async (on, offered) => {
     stubOrg(on);
     open("").chain().focus().insertContent("/dead").run();

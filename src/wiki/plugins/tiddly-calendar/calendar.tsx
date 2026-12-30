@@ -2,6 +2,7 @@ import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
+import { DateField } from "../components/date-field";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -237,18 +238,10 @@ function EventDialog({
               All day
             </label>
 
-            <div className="flex gap-2">
-              <div className="flex-1">
-                <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-date">
-                  Date
-                </label>
-                <Input
-                  id="cal-date"
-                  type="date"
-                  required
-                  value={form.date}
-                  onChange={(e) => onChange({ ...form, date: e.currentTarget.value })}
-                />
+            <div className="flex flex-wrap gap-2">
+              <div className="basis-full">
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Date</span>
+                <DateField label="Date" onChange={(date) => onChange({ ...form, date })} value={form.date} />
               </div>
               {!form.allDay && (
                 <>
@@ -513,10 +506,12 @@ function ReminderCard({
         </button>
         <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground @lg:h-5">
           {item.overdue ? (
-            <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
+            <Badge className="border-transparent bg-destructive/15 text-destructive">
+              {item.kind === "deadline" ? reminderWhen(item) : "Overdue"}
+            </Badge>
           ) : null}
           {item.kind === "reminder" && item.recurring ? <RepeatIcon aria-label="Repeats" className="shrink-0" /> : null}
-          <span>{reminderWhen(item)}</span>
+          {item.kind === "deadline" && item.overdue ? null : <span>{reminderWhen(item)}</span>}
         </div>
       </div>
     </Card>

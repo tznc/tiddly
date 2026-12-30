@@ -52,12 +52,14 @@ import { type FieldPatch, isDoneKeyword, TODO_FIELD } from "../tiddly-org/org-co
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
+import { writeStore } from "../lib/trash-store";
 import { cardsOf } from "../lib/tree-family";
-import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
+import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
+  Story: new () => { navigateTiddler(title: string): void };
   rootWidget?: { dispatchEvent?: (event: Record<string, unknown>) => void };
   utils: {
     each<T>(
@@ -68,6 +70,7 @@ declare const $tw: {
     stringifyList(values: string[]): string;
   };
   wiki: {
+    addToHistory(title: string): void;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
     renameTiddler(from: string, to: string, options: Record<string, boolean>): void;
@@ -236,29 +239,17 @@ function trashRemovedPages(removedIds: string[]): void {
     removedIds,
     tiddlerFieldsToSerializable,
   );
-  wiki.addTiddler(
-    new $tw.Tiddler(wiki.getTiddler(TRASH_STORE_TITLE), {
-      title: TRASH_STORE_TITLE,
-      type: "application/json",
-      text: serializeStore(store),
-    }),
-  );
+  writeStore(wiki, store);
   for (const title of removed) wiki.deleteTiddler(title);
 }
 
-const STORY_LIST_TITLE = "$:/StoryList";
-
 // A plain `tm-navigate` dispatch only bubbles to listeners on its own widget's ancestor
 // chain; a React component mounted outside TW's widget tree (like this one) has no such
-// ancestor to bubble to. Prepending the title to $:/StoryList directly is the same
-// mechanism tiddly-trash's restore flow uses to open a tiddler from outside the tree.
-function navigateTo(title: string): void {
-  const wiki = $tw.wiki;
-  const list = wiki.getTiddlerList(STORY_LIST_TITLE).filter((t) => t !== title);
-  wiki.addTiddler(
-    new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }),
-  );
-}
+// ancestor to bubble to. A Story opens the tiddler as the story's navigator would.
+const navigateTo = (title: string) => {
+  new $tw.Story().navigateTiddler(title);
+  $tw.wiki.addToHistory(title);
+};
 
 /** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
 export const UNNAMED = /^Untitled( \d+)?$/;

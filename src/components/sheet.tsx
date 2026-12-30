@@ -1,9 +1,12 @@
 import * as React from "react";
 import { Dialog as SheetPrimitive } from "radix-ui";
 
+import { returnFocus } from "../wiki/plugins/lib/return-focus";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { XIcon } from "lucide-react";
+
+const Content = returnFocus(SheetPrimitive.Content);
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -47,7 +50,7 @@ function SheetContent({
   return (
     <SheetPortal>
       <SheetOverlay />
-      <SheetPrimitive.Content
+      <Content
         data-slot="sheet-content"
         data-side={side}
         className={cn(
@@ -69,7 +72,7 @@ function SheetContent({
             </Button>
           </SheetPrimitive.Close>
         )}
-      </SheetPrimitive.Content>
+      </Content>
     </SheetPortal>
   );
 }

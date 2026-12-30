@@ -375,6 +375,7 @@ function MoreMenu({ buttons, ...props }: ToolbarMenuProps & { buttons: ToolbarBu
           <DropdownMenuItem
             key={id}
             className="min-h-[44px]"
+            disabled={id === "table" && editor.isActive("table")}
             onSelect={() => {
               selectTextOnly(editor);
               run(editor);
@@ -489,11 +490,13 @@ export function Toolbar({ editor }: ToolbarProps) {
                     title={label}
                     aria-label={label}
                     aria-pressed={active}
+                    // A cell holds no table.
+                    disabled={id === "table" && editor.isActive("table")}
                     onClick={() => {
                       selectTextOnly(editor);
                       run(editor);
                     }}
-                    className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
+                    className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 disabled:opacity-40 ${
                       active ? "bg-foreground/8 text-foreground" : ""
                     }`}
                   >

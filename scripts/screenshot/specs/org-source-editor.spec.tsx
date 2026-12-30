@@ -42,7 +42,7 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
     return within(el);
   };
   await waitFor(() => frame(TITLE));
-  await user.click(await frame(TITLE).findByTitle("Edit Org source", { selector: "button" }));
+  await user.click(await frame(TITLE).findByTitle("Edit this tiddler", { selector: "button" }));
 
   const draft = `Draft of '${TITLE}' by local`;
   await waitFor(() => frame(draft));

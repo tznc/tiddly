@@ -3,7 +3,7 @@ import { type ReactElement, useRef } from "react";
 import { Button } from "../components/ui/button";
 import { buildAgenda } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
-import { EntryRow, useRowFocus, useToday, useWikiVersion } from "./agenda-ui";
+import { ADD_DATED_TASK, EntryRow, hasDate, useRowFocus, useToday, useWikiVersion } from "./agenda-ui";
 import { headingItems, useOrgHeadings } from "./org-headings";
 import { openAgenda } from "./org-views";
 
@@ -16,9 +16,10 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
   useWikiVersion();
   const root = useRef<HTMLDivElement>(null);
   useRowFocus(root);
-  const { headings, error, cycle } = useOrgHeadings();
+  const { headings, loaded, error, cycle } = useOrgHeadings();
   const today = useToday();
-  const [day] = buildAgenda([...loadAgendaItems($tw.wiki), ...headingItems(headings)], {
+  const items = [...loadAgendaItems($tw.wiki), ...headingItems(headings)];
+  const [day] = buildAgenda(items, {
     start: today,
     days: 1,
     today,
@@ -32,7 +33,9 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
         </p>
       )}
       {day.entries.length === 0 ? (
-        <p className="tiddly-tile-text">Nothing on today's agenda.</p>
+        loaded && (
+          <p className="tiddly-tile-text">Nothing on today's agenda.{!hasDate(items) && ` ${ADD_DATED_TASK}`}</p>
+        )
       ) : (
         <ul className="tiddly-tile-list">
           {day.entries.slice(0, ROWS).map((entry) => (
@@ -42,7 +45,7 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
               navigate={navigate}
               cycle={cycle}
               showNote={false}
-              titleClassName="tiddly-tile-row"
+              titleClassName="tiddly-tile-row -ml-1.5 basis-full"
             />
           ))}
         </ul>

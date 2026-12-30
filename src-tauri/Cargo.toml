@@ -1,6 +1,6 @@
 [package]
 name = "tiddly"
-version = "0.1.1"
+version = "0.1.3"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -118,3 +118,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # vfs.rs: a replaced note keeps its extended attributes and creation date.
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+# weavon-pdf 0.3.1 with one fix: a picture in a table cell gets a readable size, and its row breaks by height.
+# Remove this once a Weavon release has the fix.
+[patch.crates-io]
+weavon-pdf = { git = "https://github.com/Ziinc/weavon", rev = "d1f3e2c95095d20dfefd710f42409c7b370ed56d" }

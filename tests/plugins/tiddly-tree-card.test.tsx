@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 const CARD_TEMPLATE = "$:/plugins/tiddly-tree/ui/ViewTemplate/card";
 
-type Widget = { render(parent: Element, next: null): void };
+type Widget = { render(parent: Element, next: null): void; destroy(): void };
 type Tw = {
   browser?: boolean;
   boot: { argv: string[]; boot(done: () => void): void };
@@ -22,6 +22,7 @@ type Tw = {
 };
 
 let tw: Tw;
+let menu: Widget | undefined;
 const file = `src/wiki/template/tiddlers/${CARD_TEMPLATE.replace("$:/", "$__").replaceAll("/", "_")}.tid`;
 const template = existsSync(file) ? readFileSync(file, "utf8") : "";
 
@@ -47,6 +48,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+  act(() => menu?.destroy());
   cleanup();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
@@ -106,7 +108,8 @@ describe("a tree card outside its board", () => {
     newWidget().render(document.createElement("div"), null);
     core.widget.prototype.widgetClasses!["tiddly-cmdk"] = exports["tiddly-cmdk"];
 
-    await act(async () => newWidget().render(document.body.appendChild(document.createElement("div")), null));
+    menu = newWidget();
+    await act(async () => menu?.render(document.body.appendChild(document.createElement("div")), null));
     await act(async () => {
       window.dispatchEvent(new Event("tiddly-ui-cmdk-open"));
     });

@@ -1,9 +1,10 @@
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 
 import { findCodeBlocks } from "../tiddly-org/babel-core";
 import { runAndReport } from "../tiddly-org/babel-deps";
 import { showMessage } from "../tiddly-org/babel-ui";
+import { holdRunFocus } from "../tiddly-org/run-focus";
 import { BabelCodeBlockBase, babelIndexAt, isMobileUserAgent, joinInfo, splitInfo } from "./babel-codeblock";
 
 declare const $tw: {
@@ -23,6 +24,10 @@ const savedAs = async (title: string, index: number, info: string, code: string)
   return false;
 };
 
+/** A read-only note shows what a field holds as text. */
+const ReadText = ({ value, className }: ComponentProps<"input">) =>
+  value ? <span className={className}>{value}</span> : null;
+
 const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) => {
   const [running, setRunning] = useState(false);
   const [stop, setStop] = useState<(() => void) | null>(null);
@@ -32,14 +37,22 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   const org = extension.options.org !== false;
   const pos = typeof getPos === "function" ? getPos() : undefined;
   const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
-  const canRun = org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+  const canRun =
+    editor.isEditable && org && index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+
+  const Field = (editor.isEditable ? "input" : ReadText) as "input";
 
   const run = async () => {
+    // Read before the button is disabled, which drops its focus.
+    const opener = document.activeElement;
     setRunning(true);
     try {
       if (await savedAs(title, index, info, node.textContent))
-        await runAndReport(title, index, (next) => setStop(() => next));
-      else await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
+        await runAndReport(title, index, (next) => setStop(() => next), opener);
+      else {
+        holdRunFocus(opener)();
+        await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
+      }
     } finally {
       setRunning(false);
       setStop(null);
@@ -47,35 +60,37 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
   };
 
   return (
-    <NodeViewWrapper data-block="babelCodeBlock" className="my-2 rounded-[8px] border border-border bg-foreground/2">
+    <NodeViewWrapper
+      data-block="babelCodeBlock"
+      className="my-2 min-w-40 rounded-[8px] border border-border bg-foreground/2"
+    >
+      {/* The header takes no part in a table column's width: only the editor has all of its controls. */}
       <div
         contentEditable={false}
-        className="flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs"
+        className="[contain:inline-size] flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs empty:hidden"
       >
-        <input
+        <Field
           aria-label="Language"
           value={lang}
-          disabled={!editor.isEditable}
           onChange={(event) =>
             updateAttributes({
               language: joinInfo(event.target.value, args) || null,
             })
           }
           placeholder="language"
-          className="w-20 bg-transparent text-foreground outline-none"
+          className="w-20 rounded-sm bg-transparent text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         />
         {org ? (
-          <input
+          <Field
             aria-label="Header args"
             value={args}
-            disabled={!editor.isEditable}
             onChange={(event) =>
               updateAttributes({
                 language: joinInfo(lang, event.target.value) || null,
               })
             }
             placeholder={index >= 0 ? ":results output" : ""}
-            className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
+            className="min-w-0 flex-1 rounded-sm bg-transparent text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
         ) : null}
         {canRun ? (
@@ -88,7 +103,7 @@ const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension 
               setStop(null);
             }}
             title={`${stop ? "Stop" : "Run"} this ${lang} block`}
-            className="rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
+            className="tiddly-babel-run rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
           >
             {stop ? "Stop" : running ? "Running…" : "Run"}
           </button>

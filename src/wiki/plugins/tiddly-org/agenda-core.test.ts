@@ -147,13 +147,16 @@ describe("entryLabel", () => {
     time,
   });
 
-  it("uses short Org-style labels", () => {
+  it("says in full what each entry is due for", () => {
     expect(entryLabel(e("scheduled", 0, "09:30"))).toBe("09:30");
     expect(entryLabel(e("scheduled"))).toBe("Scheduled");
     expect(entryLabel(e("deadline"))).toBe("Deadline");
-    expect(entryLabel(e("scheduled-overdue", -8))).toBe("Sched. 8 d. ago");
-    expect(entryLabel(e("deadline-overdue", -3))).toBe("3 d. ago");
-    expect(entryLabel(e("deadline-upcoming", 2))).toBe("In 2 d.");
+    expect(entryLabel(e("scheduled-overdue", -8))).toBe("Scheduled 8 days ago");
+    expect(entryLabel(e("scheduled-overdue", -1))).toBe("Scheduled 1 day ago");
+    expect(entryLabel(e("deadline-overdue", -3))).toBe("Overdue by 3 days");
+    expect(entryLabel(e("deadline-overdue", -1))).toBe("Overdue by 1 day");
+    expect(entryLabel(e("deadline-upcoming", 2))).toBe("Due in 2 days");
+    expect(entryLabel(e("deadline-upcoming", 1))).toBe("Due tomorrow");
   });
 });
 
@@ -252,11 +255,12 @@ describe("deadlineLabel", () => {
     daysDelta,
   });
   it("says how far the deadline is from today", () => {
-    expect([-2, 0, 1, 5].map((d) => deadlineLabel(entry(d)))).toEqual([
-      "Overdue by 2 d.",
+    expect([-2, -1, 0, 1, 5].map((d) => deadlineLabel(entry(d)))).toEqual([
+      "Overdue by 2 days",
+      "Overdue by 1 day",
       "Due today",
       "Due tomorrow",
-      "Due in 5 d.",
+      "Due in 5 days",
     ]);
   });
 });

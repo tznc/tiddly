@@ -167,7 +167,7 @@ describe("flashcard review", () => {
     expect(tw.wiki.getTiddlerBacklinks("Paris").sort()).toEqual(["Md", "Wiki"]);
     tw.wiki.relinkTiddler("Paris", "Lyon");
     expect(tw.wiki.getTiddlerText("Wiki")).toBe("See {{c1::[[Lyon]]}}, {{c2::[[the city|Lyon]]}}.");
-    expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](<#Lyon>)}}");
+    expect(tw.wiki.getTiddlerText("Md")).toBe("{{c1::[[Lyon]]}} {{c2::[city](#Lyon)}}");
 
     let from = "Lyon";
     tw.wiki.addTiddler({
@@ -183,7 +183,7 @@ describe("flashcard review", () => {
       tw.wiki.addTiddler({ title: from, text: "" });
       tw.wiki.relinkTiddler(from, to);
       expect(tw.wiki.getTiddlerText("Wiki")).toBe(`[[${to}]] and {{c1::[[${to}]]::a city}}`);
-      expect(tw.wiki.getTiddlerText("Md")).toBe(`[[${to}]] {{c1::[[${to}]]}} {{c2::[city](<#${to}>)}}`);
+      expect(tw.wiki.getTiddlerText("Md")).toBe(`[[${to}]] {{c1::[[${to}]]}} {{c2::[city](#${to})}}`);
       expect(tw.wiki.getTiddlerBacklinks(to).sort()).toEqual(["Md", "Wiki"]);
       for (const title of ["Wiki", "Md"]) {
         const type = title === "Md" ? "text/x-markdown" : "text/vnd.tiddlywiki";
@@ -313,6 +313,19 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
     await user.keyboard(" ");
     await waitFor(() => expect(answer()).not.toBeNull());
+  }, 30000);
+
+  it("gives the focus back to New deck when its dialog closes", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    const opener = await iframeQueries.findByRole("button", { name: "New deck" });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await iframeQueries.findByRole("dialog", { name: "New deck" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(opener));
   }, 30000);
 
   it("ignores review keys after a click in another note, though the focus is on the page body", async () => {

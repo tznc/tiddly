@@ -79,14 +79,6 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void {
-  const list = wiki.getTiddlerList(storyTitle);
-  const filtered = list.filter((t) => t !== title);
-  const next = [title, ...filtered];
-  const storyTiddler = wiki.getTiddler(storyTitle);
-  wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
-}
-
 function existingZettelIds(wiki: Wiki): Set<string> {
   return new Set(
     wiki
@@ -146,7 +138,7 @@ NewZettelWidget.prototype.invokeAction = function (this: WidgetInstance & NewZet
       text: "",
     }),
   );
-  addTitleToStoryTop(wiki, this.storyTitle, title);
+  new $tw.Story({ wiki, storyTitle: this.storyTitle }).navigateTiddler(title);
   this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -277,7 +269,7 @@ RandomZettelWidget.prototype.invokeAction = function (this: WidgetInstance & Ran
   const titles = listZettelTitles(wiki);
   const target = pickRandomZettelTitle(titles, this.actionTiddler);
   if (!target) return true;
-  addTitleToStoryTop(wiki, this.storyTitle, target);
+  new $tw.Story({ wiki, storyTitle: this.storyTitle }).navigateTiddler(target);
   this.dispatchEvent({ type: "tm-navigate", navigateTo: target });
   return true;
 };

@@ -54,6 +54,23 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   scroll-padding-top: 60px;
 }
 
+/* Focused: one note on the page. The others stay open behind it, out of reach of Tab and screen readers. */
+.tiddly-focused-note .tc-story-river > .tc-tiddler-frame ~ .tc-tiddler-frame {
+  display: none;
+}
+
+/* A hidden wide page does not widen the toolbar. */
+.tiddly-focused-note
+  main:not(
+    :has(
+      .tc-tiddler-frame:nth-child(1 of .tc-tiddler-frame)[data-tiddler-title^="$:/plugins/"],
+      .tc-tiddler-frame:nth-child(1 of .tc-tiddler-frame) .tiddly-wide
+    )
+  )
+  .river-hd {
+  max-width: 800px;
+}
+
 .tc-titlebar {
   display: flex;
   /* A toolbar that does not fit beside the title moves above it, so it stays in the corner. */
@@ -81,6 +98,15 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 .tc-titlebar > .tc-tiddler-title-icon {
   flex: none;
+}
+
+/* The title of an Org note is not a field, but has the size of one. */
+.tc-tiddler-frame:where(:has(.tiddly-org-body)) h2.tc-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 /* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
@@ -319,13 +345,6 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   color: var(--foreground);
 }
 
-.tb-icon-only {
-  width: var(--icon-button);
-  justify-content: center;
-  gap: 0;
-  padding: 0;
-}
-
 .tb-end {
   display: contents;
 }
@@ -473,6 +492,25 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   .tb-save-action {
     height: 44px;
     font-size: 14px;
+  }
+}
+
+/* Phones: a taller bar with larger icons. The buttons stay 44px, which leaves room for the wiki's name. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .tb {
+    --icon-size: 22px;
+    height: 56px;
+  }
+
+  .tb-title {
+    --icon-size: 16px;
+    font-size: 16px;
+  }
+
+  .tb-mark {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
   }
 }
 
@@ -869,6 +907,55 @@ main:has(.tiddly-graph-page) {
   overflow-wrap: anywhere;
 }
 
+/* TiddlyWiki puts an icon in the line of its text. Tailwind makes each one a block. */
+.tiddly-core-tabs .tc-sidebar-lists svg {
+  display: inline-block;
+  margin-right: 0.35em;
+  vertical-align: -0.2em;
+}
+
+.tiddly-core-tabs .tc-tiny-gap-left {
+  margin-left: 0.3em;
+}
+
+.tiddly-core-tabs .tc-sidebar-tools-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  column-gap: 10px;
+  padding: 6px 0;
+}
+
+/* What the tool does, below its name. */
+.tiddly-core-tabs .tc-sidebar-tools-item > i {
+  grid-column: 2;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-style: normal;
+}
+
+/* The import button lies below a file input that is there only for the click. */
+.tiddly-core-tabs .tc-file-input-wrapper {
+  position: relative;
+  overflow: hidden;
+}
+
+.tiddly-core-tabs .tc-file-input-wrapper input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.tiddly-core-tabs .tc-tree li {
+  padding: 3px 0;
+}
+
+.tiddly-core-tabs .tc-tree ol ol {
+  padding-left: 1em;
+}
+
 [data-tiddly-anchor^="sidebar-"] {
   display: flex;
   flex-direction: column;
@@ -905,6 +992,36 @@ main:has(.tiddly-graph-page) {
 .tiddly-nav-item:hover {
   background: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);
+}
+
+/* Phones: rows of the sidebar that a finger can hit. */
+@media (max-width: 767px) and (pointer: coarse) {
+  [data-mobile="true"] :is([data-sidebar="menu-button"], .tiddly-nav-item) {
+    height: 44px;
+  }
+
+  [data-mobile="true"] [data-sidebar="menu-badge"] {
+    top: 0;
+    height: 44px;
+  }
+
+  [data-mobile="true"] .tiddly-core-tabs .tc-tab-buttons button {
+    min-height: 44px;
+    padding: 0 9px;
+  }
+
+  .tiddly-core-tabs .tc-sidebar-lists .tc-tiddlylink {
+    display: inline-block;
+    padding: 14px 0;
+  }
+
+  .tiddly-core-tabs .tc-tree li {
+    padding: 0;
+  }
+
+  .tiddly-core-tabs .tc-tree button {
+    min-height: 44px;
+  }
 }
 
 /* The More menu of a note (note-menu.ts). It looks like the header's menus. */

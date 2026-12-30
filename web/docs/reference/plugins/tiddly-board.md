@@ -12,13 +12,23 @@ A board shows existing notes as cards in columns. The board itself is an ordinar
 
 **Feature preview** · Turn on Boards in Settings, under Plugins.
 
+## Make a board
+
+- Select **New…**, then **Board**.
+- To add a column, select **+** beside the last one and type its name.
+- To turn a note you already have into a board, add the tag `$:/tags/Board` to it.
+
 ## Use a board
 
 - Click a card to open its note.
 - Drag a card to move it. On a touch screen, hold the card first.
 - With the keyboard, use the arrow keys to go from card to card. Hold Alt and press an arrow key to move the card.
 - Select **Add card** and type. Pick a note from the list, or create one with that title.
-- Select **Undo**, or press Ctrl+Z or Cmd+Z, to take back a change to the board.
+- To rename, move or delete a column, open the **…** menu beside its name.
+- To move a card to another column or take it off the board, open the card's **…** menu.
+- To say what a column is for, open its menu and select **Add description**. Press Escape or click elsewhere when you are done.
+- To change the board's text yourself, open the note's **…** menu and select **Edit**.
+- Select **Undo**, or press Ctrl+Z or Cmd+Z, to take back a change to the board. Tiddly forgets these steps when you reload or close it.
 
 Moving or removing a card never changes its note. **Remove from board** also removes the text after the card's link and the lines nested under it from the board. Deleting a column takes its cards off the board and keeps the notes, but deletes that text and other text in the column.
 

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -187,6 +187,16 @@ describe("AgentDock", () => {
     expect(orchestratorSelect.value).toBe("claude");
     await user.selectOptions(orchestratorSelect, "Codex");
     expect(onOrchestratorProvider).toHaveBeenCalledWith("codex");
+  });
+
+  it("gives the focus back to Configure when its dialog closes", async () => {
+    const { user } = setup();
+    const configure = (await newChat(user)).getByRole("button", { name: "Configure" });
+    configure.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Configure Chat 1" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(configure));
   });
 
   it("picks a hosted model; paid models are locked on the free plan", async () => {

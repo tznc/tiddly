@@ -89,22 +89,30 @@ describe("calendar reminders", () => {
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
     await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
-    await user.clear(field("datetime-local"));
-    await user.type(field("datetime-local"), "2031-05-20T14:35");
+    await user.click(await iframeQueries.findByRole("button", { name: /^Date/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /next month/i }));
+    await user.click(await iframeQueries.findByRole("button", { name: /\b20, \d{4}$/ }));
+    await user.clear(field("time"));
+    await user.type(field("time"), "14:35");
+    const now = new Date();
+    const at = (hours: number, minutes: number) =>
+      new Date(now.getFullYear(), now.getMonth() + 1, 20, hours, minutes).toISOString();
 
     await tab("Recurring");
-    expect(field("datetime-local").value).toBe("2031-05-20T14:35");
+    expect((await iframeQueries.findByRole("button", { name: /^Starting/ })).textContent).toContain(" 20, ");
+    expect(field("time").value).toBe("14:35");
     await tab("Days of week");
     expect(field("time").value).toBe("14:35");
     await user.clear(field("time"));
     await user.type(field("time"), "16:10");
     await tab("Once");
-    expect(field("datetime-local").value).toBe("2031-05-20T16:10");
+    expect((await iframeQueries.findByRole("button", { name: /^Date/ })).textContent).toContain(" 20, ");
+    expect(field("time").value).toBe("16:10");
     await tab("Recurring");
     await tab("Save");
 
     const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string } } }).$tw;
-    await waitFor(() => expect(tw.wiki.getTiddlerText(STORE)).toContain(new Date("2031-05-20T16:10").toISOString()));
+    await waitFor(() => expect(tw.wiki.getTiddlerText(STORE)).toContain(at(16, 10)));
   }, 30000);
 
   it("cannot save a reminder due now after the weekly time is cleared", async () => {
@@ -122,7 +130,7 @@ describe("calendar reminders", () => {
     await tab("Once");
 
     await iframeQueries.findByText("Pick a date and time");
-    expect(field("datetime-local").value).toBe("");
+    expect(field("time").value).toBe("");
     expect((await iframeQueries.findByText("Save", { selector: "button" })).closest("button")?.disabled).toBe(true);
     await tab("Recurring");
     expect((await iframeQueries.findByText("Save", { selector: "button" })).closest("button")?.disabled).toBe(true);
@@ -324,6 +332,28 @@ describe("reminders inside the calendar", () => {
     );
   }, 30000);
 
+  it("says once that a deadline is overdue", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    const late = new Date();
+    late.setDate(late.getDate() - 3);
+    (iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw.wiki.addTiddler({
+      title: "File taxes",
+      todo: "TODO",
+      deadline: late.toLocaleDateString("sv"),
+    });
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const card = await waitFor(() => {
+      const el = iframeDoc.querySelector('[data-tiddly-part="calendar:reminder"]');
+      if (!el) throw new Error("no deadline card");
+      return el;
+    });
+    expect(card.textContent?.match(/Overdue/g)).toHaveLength(1);
+    expect(within(card as HTMLElement).getByText("Overdue by 3 days").className).toContain("text-destructive");
+  }, 30000);
+
   it("has one reminder form on the Reminders tab, whose full dialog takes the typed text and saves on Enter", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -397,6 +427,16 @@ describe("calendar event names", () => {
     await opened.user.click(await opened.iframeQueries.findByLabelText("Calendar view"));
     return { ...opened, fields };
   };
+
+  it("gives the focus back to New event when its dialog closes", async () => {
+    const { iframeWin, iframeQueries, user } = await openCalendarWithNote();
+    const opener = await iframeQueries.findByText("New event", { selector: "button" });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await iframeQueries.findByRole("dialog", { name: "New event" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(opener));
+  }, 30000);
 
   it("does not overwrite a note when a new event has its name", async () => {
     const { iframeQueries, user, fields } = await openCalendarWithNote();

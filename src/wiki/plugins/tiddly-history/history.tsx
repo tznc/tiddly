@@ -16,7 +16,7 @@ import { NativeSelect, NativeSelectOption } from "../components/ui/native-select
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { useIsPhone } from "../hooks/use-mobile";
-import { TEXT_STYLES } from "../lib/text-styles";
+import { DRAWN_STYLES } from "../lib/text-styles";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { noteMenuMore } from "../lib/note-menu-more";
 import { buildChangeBlocks, summarizeChange, tagChanges, type ChangeBlock, type CharDiffToken } from "./diff";
@@ -130,7 +130,7 @@ const SHEET_CLASSES =
   "top-auto bottom-0 h-[92dvh] max-h-[92dvh] max-w-full rounded-t-xl rounded-b-none border-x-0 border-b-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom-10";
 
 /** A rendered Markdown version looks like the note: Tailwind's reset would leave it all plain text. */
-const MARKDOWN_CLASSES = `tiddly-history-markdown max-w-none text-sm ${TEXT_STYLES} [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_pre]:my-2 [&_pre]:border [&_pre]:border-border [&_pre]:rounded-md [&_pre]:p-2 [&_pre]:whitespace-pre-wrap [&_pre]:break-words`;
+const MARKDOWN_CLASSES = `tiddly-history-markdown max-w-none ${DRAWN_STYLES}`;
 
 /** A version whose text is data has no words to compare, only something to look at. */
 const isViewOnly = (type = ""): boolean =>
@@ -151,7 +151,7 @@ function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElem
     return <p className="text-sm text-muted-foreground">This is a {kind}. Restore this version to see it.</p>;
   }
   if (isMarkdownTiddlerType(fields)) {
-    return <WikitextPreview type="text/x-markdown" text={fields.text ?? ""} className={MARKDOWN_CLASSES} />;
+    return <WikitextPreview reading type="text/x-markdown" text={fields.text ?? ""} className={MARKDOWN_CLASSES} />;
   }
   return <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>;
 }
@@ -215,7 +215,7 @@ function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactEleme
         if (block.kind === "context") {
           return (
             <div key={index} className={box}>
-              <WikitextPreview type="text/x-markdown" text={block.text} className={MARKDOWN_CLASSES} />
+              <WikitextPreview reading type="text/x-markdown" text={block.text} className={MARKDOWN_CLASSES} />
             </div>
           );
         }
@@ -229,6 +229,7 @@ function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactEleme
             <span className="sr-only">{label}</span>
             <div className={`min-w-0 flex-1 ${struck}`}>
               <WikitextPreview
+                reading
                 type="text/x-markdown"
                 text={block.text}
                 className={`${MARKDOWN_CLASSES} [&_.markdown>:first-child]:mt-0 [&_.markdown>:last-child]:mb-0`}

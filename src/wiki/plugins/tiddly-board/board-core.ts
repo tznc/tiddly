@@ -4,6 +4,7 @@
  * move or replace whole lines, so two people's edits to a board merge line by line.
  */
 
+import { toPlainSnippet } from "../lib/snippet";
 import { moveLines } from "./move-lines";
 
 export const BOARD_TAG = "$:/tags/Board";
@@ -46,7 +47,7 @@ export interface Board {
 }
 
 interface Syntax {
-  /** Groups: marker with any classes, name. */
+  /** Groups: marker with any classes, name, closing marker. */
   heading: RegExp;
   /** Groups: indent with list marker, the rest of the line. */
   item: RegExp;
@@ -54,9 +55,11 @@ interface Syntax {
   nested(line: string, indent: number): boolean;
   /** Whether lists can be indented, and their items can hold paragraphs after a blank line. */
   indents?: boolean;
-  /** A line, and a column name, as they read without and with the markup's escapes. */
+  /** The words of a card's line, without the markup. */
   plain(text: string): string;
-  escape(text: string): string;
+  /** A column name as it reads in a heading, and as it is written there. */
+  name(heading: string): string;
+  escape(name: string): string;
   /** Groups: indent, the marker that opens a code block. */
   fence: RegExp;
   closes(line: string, marker: string): boolean;
@@ -83,12 +86,52 @@ const readBrackets = (text: string): CardLink | null => {
   return { title, label: match[2] ? match[1] : undefined, rest: match[3] };
 };
 
+/** Code spans and links show their text as it is written. */
+const AS_WRITTEN = /(``?)[\s\S]*?(?:\1|$)|\[(?:ext)?\[.*?\]\]/.source;
+/**
+ * What TiddlyWiki would read as an element, a macro, a transclusion or an entity instead of as typed.
+ * Markdown storage also refuses a `>>` or `}}`.
+ */
+const WIKITEXT_LIVE = new RegExp(`${AS_WRITTEN}|[<{]|&(?=#?[a-zA-Z0-9]{2,8};)|>>|\\}\\}`, "g");
+const ENTITIES: Record<string, string> = {
+  "<": "&lt;",
+  "{": "&#123;",
+  "&": "&amp;",
+  ">>": "&gt;&gt;",
+  "}}": "&#125;&#125;",
+};
+const CHARACTERS: Record<string, string> = { "&lt;": "<", "&gt;": ">", "&#123;": "{", "&#125;": "}", "&amp;": "&" };
+const ENTITY = Object.keys(CHARACTERS).join("|");
+const WIKITEXT_ESCAPED = new RegExp(`${AS_WRITTEN}|${ENTITY}`, "g");
+const MARKDOWN_ESCAPED = new RegExp(`\\\\([!-/:-@[-\`{-~])|(\`+)(?!\`).*?(?<!\`)\\2(?!\`)|${ENTITY}`, "g");
+
+const escapeWikitext = (name: string) =>
+  name.replace(WIKITEXT_LIVE, (match) => {
+    // A lone `>>` or `}}` is no markup, and stays.
+    const lone = (match === ">>" && !name.includes("<")) || (match === "}}" && !name.includes("{"));
+    return lone ? match : (ENTITIES[match] ?? match);
+  });
+
+/** Private characters, one for each ASCII sign, that no rule for markup looks for. */
+const HIDE = 0xe000;
+const hide = (text: string) =>
+  text.replace(/[!-/:-@[-`{-~]/g, (sign) => String.fromCharCode(HIDE + sign.charCodeAt(0)));
+const unhide = (text: string) =>
+  text.replace(/[\ue000-\ue07f]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - HIDE).replace("\0", ""));
+/** The words of a line in which `hide` has been used on what is text. A line of only markup stays as it is. */
+const words = (text: string) => {
+  // The mark in front keeps a number such as "2." from being read as the start of a list.
+  const plain = toPlainSnippet(String.fromCharCode(HIDE) + text);
+  return unhide(plain).trim() || unhide(text);
+};
+
 export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
   nested: (line) => /^\*[*#;:>]/.test(line),
-  plain: (text) => text,
-  escape: (text) => text,
+  plain: (text) => words(text.replace(/(``?)(.+?)\1/g, (_match, _mark, code: string) => hide(code))),
+  name: (heading) => heading.replace(WIKITEXT_ESCAPED, (match) => CHARACTERS[match] ?? match),
+  escape: escapeWikitext,
   fence: /^()(```)/,
   closes: (line) => line.startsWith("```"),
   marker: "!",
@@ -106,11 +149,18 @@ export const WIKITEXT_SYNTAX: Syntax = {
   },
 };
 
-const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
-const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
-/** Takes the escapes away, except in code spans, where a backslash is text. */
+export const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
+export const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 const plainMarkdown = (text: string) =>
-  text.replace(/\\([!-/:-@[-`{-~])|(`+)(?!`).*?(?<!`)\2(?!`)/g, (match, escaped?: string) => escaped ?? match);
+  words(
+    text
+      .replace(
+        /\\([!-/:-@[-`{-~])|(`+)(?!`)(.*?)(?<!`)\2(?!`)/g,
+        (_match, escaped?: string, _mark?: string, code = "") => hide(escaped ?? code),
+      )
+      // An address in angle brackets can hold spaces.
+      .replace(/\]\(<[^<>]*>\)/g, "]()"),
+  );
 const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
 /** `line` as it reads inside a list item whose text starts `columns` in. */
 const outdent = (line: string, columns: number) =>
@@ -125,12 +175,15 @@ export const decodeTitle = (text: string) => {
 };
 
 export const MARKDOWN_SYNTAX: Syntax = {
-  heading: /^(#{1,6})\s+(.*)$/,
+  // As in Markdown, # signs after a space at the end are no part of the name.
+  heading: /^(#{1,6})\s+(.*?)(\s+#+\s*)?$/,
   item: /^( {0,3}[-*+])\s+(.*)$/,
   nested: (line, indent) => Boolean(line.trim()) && indentOf(line) > indent,
   indents: true,
   plain: plainMarkdown,
-  escape: escapeMarkdown,
+  name: (heading) =>
+    heading.replace(MARKDOWN_ESCAPED, (match, escaped?: string) => escaped ?? CHARACTERS[match] ?? match),
+  escape: (name) => escapeMarkdown(name).replace(/(^|\s)(#+)$/, "$1\\$2"),
   // Backticks further along the line make it inline code, not a fence.
   fence: /^( {0,3})(`{3,}(?!.*`)|~{3,})/,
   closes: (line, marker) => /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1].startsWith(marker) ?? false,
@@ -147,8 +200,14 @@ export const MARKDOWN_SYNTAX: Syntax = {
     const label = unescapeMarkdown(match[1]);
     return title ? { title, label: label === title ? undefined : label, rest: match[4] } : null;
   },
-  writeLink: (title, label = title) =>
-    `[${escapeMarkdown(label)}](<#${title.replace(/%/g, "%25").replace(/[\\<>&]/g, "\\$&")}>)`,
+  writeLink: (title, label = title) => {
+    // Markdown drops spaces at the end of an address.
+    const address = title
+      .replace(/%/g, "%25")
+      .replace(/[\\<>&]/g, "\\$&")
+      .replace(/\s+$/, encodeURIComponent);
+    return `[${escapeMarkdown(label)}](<#${address}>)`;
+  },
 };
 
 /** The label of a wikitext card for a title with `|`, which a label cannot hold. */
@@ -217,7 +276,7 @@ export const parseBoard = (source: BoardSource): Board => {
     if (heading && (!level || levelOf(heading[1]) <= level)) {
       level ||= levelOf(heading[1]);
       if (column) column.end = index;
-      const name = syntax.plain(oneLine(heading[2]));
+      const name = syntax.name(oneLine(heading[2]));
       const next = {
         key: columnKey(name),
         name,
@@ -374,20 +433,21 @@ export const addColumn = (source: BoardSource, name: string): string => {
 
 /** A heading that reads as `name`, with the markup of `raw` around the part of the name that changed. */
 const renameHeading = (syntax: Syntax, raw: string, name: string): string => {
-  const shown = syntax.plain(raw);
+  const shown = syntax.name(raw);
   let head = 0;
   while (head < Math.min(shown.length, name.length) && shown[head] === name[head]) head++;
   let tail = 0;
   while (tail < Math.min(shown.length, name.length) - head && shown.at(-1 - tail) === name.at(-1 - tail)) tail++;
   // Where those parts end and start in `raw`, which also holds the escapes.
   let start = raw.length;
-  while (start && syntax.plain(raw.slice(0, start)) !== name.slice(0, head)) start--;
+  while (start && syntax.name(raw.slice(0, start)) !== name.slice(0, head)) start--;
   let end = 0;
-  while (end < raw.length && syntax.plain(raw.slice(end)) !== name.slice(name.length - tail)) end++;
+  while (end < raw.length && syntax.name(raw.slice(end)) !== name.slice(name.length - tail)) end++;
   const changed = name.slice(head, name.length - tail);
   // In a code span the new text goes in as typed. A name that would read differently is written without markup.
   const written = [syntax.escape(changed), changed].map((text) => raw.slice(0, start) + text + raw.slice(end));
-  return written.find((text) => syntax.plain(text) === name) ?? syntax.escape(name);
+  const reads = (text: string) => syntax.heading.exec(`${syntax.marker} ${text}`)?.[2] === text;
+  return written.find((text) => syntax.name(text) === name && reads(text)) ?? syntax.escape(name);
 };
 
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {
@@ -398,10 +458,55 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   const lines = linesOf(source);
   const syntax = syntaxOf(source);
   lines[column.start] = rewrite(lines[column.start], (line) => {
-    const [, marker, raw] = syntax.heading.exec(line)!;
-    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}`;
+    const [, marker, raw, close = ""] = syntax.heading.exec(line)!;
+    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}${close}`;
   });
   return lines.join("\n");
+};
+
+/**
+ * Writes `description`, in the board's own markup, at the top of a column in place of its other text. A heading in
+ * it stays below the column's. A list line that starts with a link is a card, as anywhere on a board.
+ */
+export const describeColumn = (source: BoardSource, key: string, description: string): string => {
+  const board = parseBoard(source);
+  const column = findColumn(board, key);
+  const text = description.replace(/\r/g, "").trim();
+  if (!column || text === column.text) return source.text;
+  const lines = linesOf(source);
+  const marker = syntaxOf(source).marker;
+  const cr = lines[column.start].endsWith("\r") ? "\r" : "";
+  const isCard = (line: number) => column.cards.some((card) => line >= card.start && line < card.end);
+  const first = column.cards[0]?.start ?? column.end;
+  const top = column.start + 1;
+  // Markdown has a blank line under its headings.
+  const lead = first > top && isBlank(lines[top]) && column.cards.length ? [lines[top]] : [];
+  const cards = lines.slice(first, column.end).filter((line, index) => isBlank(line) || isCard(first + index));
+  const write = (own: string[]) => {
+    const body = own.length ? [...own.map((line) => line + cr), cr] : [];
+    const above = [...lines.slice(0, top), ...lead, ...body];
+    // The empty piece after the final newline is no line of its own.
+    const rest = [...cards, ...lines.slice(column.end)];
+    return (rest.length || !own.length ? [...above, ...rest] : above).join("\n");
+  };
+  const place = board.columns.indexOf(column);
+  const fits = (own: string[]) => {
+    const next = parseBoard({ ...source, text: write(own) });
+    const kept = next.columns[place].cards.slice(-column.cards.length || Infinity);
+    const same = kept.every((card, index) => card.title === column.cards[index].title);
+    return same && kept.length === column.cards.length && (!next.openFence || Boolean(board.openFence));
+  };
+  const own = text ? text.split("\n") : [];
+  for (let tries = own.length; tries > 0; tries--) {
+    const { columns } = parseBoard({ ...source, text: write(own) });
+    if (columns.length <= board.columns.length) break;
+    const line = columns[place + 1].start - top - lead.length;
+    if (!own[line]) return source.text;
+    own[line] = marker.repeat(levelOf(lines[column.start])) + own[line];
+  }
+  // An open code block or comment would take the cards below it in.
+  const closed = [own, [...own, "```"], [...own, "~~~"], [...own, "-->"]].find(fits);
+  return closed ? write(closed) : source.text;
 };
 
 /** Moves a column. `index` is its place among the other columns. */

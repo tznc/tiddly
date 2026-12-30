@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::change::{Change, Hlc, Op};
-use super::text;
+use super::{text, trash};
 
 pub type StoreResult<T> = Result<T, String>;
 
@@ -25,6 +25,8 @@ const TOMBSTONE: &str = "";
 /// CRDT update older than it is dropped: merging it would overwrite the
 /// newer whole value with the old text history.
 const WHOLE_TEXT: &str = "\u{1}text";
+/// Before the id of a Trash entry, which has a clock like a field (`sync::trash`).
+pub const TRASH_ENTRY: &str = "\u{1}trash ";
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
     text::init_schema(conn)?;
@@ -136,12 +138,22 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
         Op::Put {
             fields,
             text: text_update,
+            entries,
             ..
         } => {
+            let whole_text = clocks.get(WHOLE_TEXT).copied();
             let mut won: BTreeMap<_, _> = fields
                 .iter()
-                .filter(|(name, _)| wins(name))
+                // The entries say what changed in the text.
+                .filter(|(name, _)| entries.is_empty() || *name != "text")
                 .map(|(name, value)| (name.clone(), value.clone()))
+                .chain(
+                    entries
+                        .iter()
+                        .filter(|_| whole_text.is_none_or(|clock| change.hlc > clock))
+                        .map(|(id, entry)| (format!("{TRASH_ENTRY}{id}"), entry.clone())),
+                )
+                .filter(|(name, _)| wins(name))
                 .collect();
             for name in won.keys() {
                 set_clock(tx, wiki_root, &change.title, name, change.hlc)?;
@@ -150,7 +162,6 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
                 set_clock(tx, wiki_root, &change.title, WHOLE_TEXT, change.hlc)?;
                 text::remove(tx, wiki_root, &change.title)?;
             }
-            let whole_text = clocks.get(WHOLE_TEXT).copied();
             // Text edits merge whatever their order, so only a newer delete
             // stops one. The clock keeps the newest edit, for later deletes.
             if let Some(update) = text_update {
@@ -333,6 +344,15 @@ pub fn too_large(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<String>>
         .query_map(params![wiki_root], |row| row.get(0))
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// The clock of each Trash entry, by entry id.
+pub fn trash_clocks(conn: &Connection, wiki_root: &str) -> StoreResult<BTreeMap<String, Hlc>> {
+    let clocks = field_clocks(conn, wiki_root, trash::TITLE)?;
+    Ok(clocks
+        .into_iter()
+        .filter_map(|(name, hlc)| Some((name.strip_prefix(TRASH_ENTRY)?.to_string(), hlc)))
+        .collect())
 }
 
 fn field_clocks(

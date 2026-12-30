@@ -12,6 +12,7 @@ mod moves;
 mod patch;
 mod store;
 mod timestamp;
+mod words;
 pub(crate) use ids::link_aliases;
 pub(crate) use items::{OrgItem, OrgItemUpdate};
 pub(crate) use moves::{PATH_FIELD, RENAMED_FROM};
@@ -24,6 +25,7 @@ pub(crate) use store::{
     ORG_TYPE,
 };
 pub(crate) use timestamp::Timestamp;
+pub(crate) use words::org_words;
 
 /// TODO keywords: the not-done states, then the done states.
 #[derive(Clone, Debug, PartialEq, Eq)]
