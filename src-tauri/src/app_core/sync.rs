@@ -946,6 +946,24 @@ mod round_tests {
         }
     }
 
+    #[test]
+    fn a_changed_date_format_that_swaps_two_days_tells_the_window() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap().join("wiki");
+        for folder in ["logseq", "journals"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(root.join("journals/2024_01_02.md"), "- January").unwrap();
+        std::fs::write(root.join("journals/2024_02_01.md"), "- February").unwrap();
+        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(root.clone()).unwrap();
+        assert!(core.windows_with_outside_edits(&root).unwrap().is_empty());
+
+        let config = "{:journal/file-name-format \"yyyy_dd_MM\"}";
+        std::fs::write(root.join("logseq/config.edn"), config).unwrap();
+        assert_eq!(core.windows_with_outside_edits(&root).unwrap(), [LABEL]);
+    }
+
     /// What the watcher did before it looked only at the files read again: it compared
     /// every tiddler. The two must tell windows and record edits alike.
     fn compare_everything(core: &mut AppCore) -> AppResult<bool> {
