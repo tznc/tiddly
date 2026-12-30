@@ -26,13 +26,16 @@ verify_jwt = false
 
 [auth]
 site_url = "http://localhost:1420"
-# The desktop app finishes sign-in through the deep link; the web app on
-# tiddly.app (and its local dev server) through /auth/callback.
+# The desktop app finishes sign-in through the deep link; the site's pages on
+# tiddly.app (and its local dev server) through /auth/callback; the web app
+# (/web/, /web/?wiki=...) back on the page it started from.
 additional_redirect_urls = [
   "tiddly://auth/callback",
   "https://tiddly.app/auth/callback",
+  "https://tiddly.app/web/**",
   "http://127.0.0.1:8788/auth/callback",
   "http://localhost:1420/auth/callback",
+  "http://localhost:3003/web/**",
 ]
 
 # Create an OAuth client in Google Cloud with the redirect URI
