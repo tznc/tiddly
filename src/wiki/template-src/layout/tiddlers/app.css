@@ -505,10 +505,12 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 /* Phones: a taller bar with larger icons. The buttons stay 44px, which leaves room for the wiki's name. */
 @media (max-width: 767px) and (pointer: coarse) {
   .tb {
+    --icon-size: 22px;
     height: 56px;
   }
 
   .tb-title {
+    --icon-size: 16px;
     font-size: 16px;
   }
 
@@ -516,11 +518,6 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
     width: 26px;
     height: 26px;
     font-size: 13px;
-  }
-
-  .tb svg:not(.tb-title-chevron) {
-    width: 22px;
-    height: 22px;
   }
 }
 
