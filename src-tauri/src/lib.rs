@@ -344,11 +344,31 @@ struct HistoryVersionSummary {
 
 #[tauri::command]
 fn get_shared_app_state(
+    app: AppHandle,
     host: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<SharedAppState> {
     let label = window_label_from_invoke(window_label);
-    host.snapshot_for_window(&label)
+    let state = host.snapshot_for_window(&label)?;
+    index_after_start(app);
+    Ok(state)
+}
+
+/// Long enough for the wiki page to load, since indexing holds the lock that its commands need.
+const INDEX_AFTER: StdDuration = StdDuration::from_secs(3);
+
+/// Indexes the wiki that the app started on. A search or a look at the graph before then does it.
+fn index_after_start(app: AppHandle) {
+    thread::spawn(move || {
+        thread::sleep(INDEX_AFTER);
+        let host = app.state::<AppHost>();
+        let Ok(mut core) = host.core.lock() else {
+            return;
+        };
+        if core.has_unindexed_wikis() {
+            let _ = core.indexed_connection();
+        }
+    });
 }
 
 /// Shows the folder picker. `Ok(None)` means the user closed it.
@@ -2566,7 +2586,7 @@ fn graph_index_status(
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         store.wiki_root().display().to_string()
     };
-    let connection = core.connection()?;
+    let connection = core.indexed_connection()?;
     let status = graph::status(&connection, &wiki_root)?;
     Ok(GraphIndexStatus {
         ready: status.ready,
@@ -2617,7 +2637,7 @@ fn graph_network(
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         store.wiki_root().display().to_string()
     };
-    let connection = core.connection()?;
+    let connection = core.indexed_connection()?;
     let graph = graph::network(&connection, &wiki_root)?;
     Ok(GraphNetworkResponse {
         nodes: graph
@@ -2661,7 +2681,7 @@ fn graph_node_detail(
             store.note_snapshot(),
         )
     };
-    let connection = core.connection()?;
+    let connection = core.indexed_connection()?;
     let detail = graph::node_detail(&connection, &wiki_root, &title, &notes)?;
     Ok(GraphNodeDetailResponse {
         title: detail.title,
