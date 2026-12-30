@@ -1,7 +1,7 @@
 {
  "id": "browser",
  "name": "Web browser",
- "status": "All 5 high and 20 medium findings are fixed. All 14 pull requests are merged. 50 low findings not started.",
+ "status": "All 5 high and 20 medium findings are fixed and merged. 10 low findings are fixed in 5 draft pull requests. 1 more low finding was fixed on the way (Select All on a very long page). 39 low findings not started.",
  "summaries": [
   "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
   "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
@@ -1337,6 +1337,61 @@
    "status": "merged",
    "titles": [
     "With a PDF open beside and the web browser open, the notes column is 84 px wide"
+   ]
+  },
+  {
+   "branch": "claude/browser-inbox-clips",
+   "pr": 1395,
+   "url": "https://github.com/tznc/tiddly/pull/1395",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "Each clip also appears in the Inbox as an item full of base64"
+   ]
+  },
+  {
+   "branch": "claude/browser-exact-refs",
+   "pr": 1396,
+   "url": "https://github.com/tznc/tiddly/pull/1396",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "Quoting one of several identical lines marks and links the wrong one",
+    "Clipping one column of a page references and highlights the other column too"
+   ]
+  },
+  {
+   "branch": "claude/browser-page-state",
+   "pr": 1397,
+   "url": "https://github.com/tznc/tiddly/pull/1397",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "A $:/state tiddler in a wiki folder opens a web page at boot",
+    "A half-typed address stays in the box while another page loads",
+    "A picked picture stays in the bar after the site changes route, and adding it links to the wrong page",
+    "A reference does nothing after the view moved to a page where our script did not run"
+   ]
+  },
+  {
+   "branch": "claude/browser-search-words",
+   "pr": 1398,
+   "url": "https://github.com/tznc/tiddly/pull/1398",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "Search does not find quoted words such as '10:30' or 'JavaScript'"
+   ]
+  },
+  {
+   "branch": "claude/browser-notes-kept",
+   "pr": 1404,
+   "url": "https://github.com/tznc/tiddly/pull/1404",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "A clip made within a moment of typing in the note is lost, though the status says 'Clip added'",
+    "Renaming the chosen note silently switches the quote target"
    ]
   }
  ],
