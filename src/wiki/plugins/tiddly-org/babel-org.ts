@@ -5,6 +5,7 @@ type Line = { start: number; end: number; text: string };
 
 export type OrgBlock = {
   lang: string;
+  /** Those of the file, of the block's first line and of the `#+HEADER:` lines above it, in that order. */
   headerArgs: string;
   code: string;
   start: number;
@@ -16,6 +17,7 @@ export type OrgBlock = {
 };
 
 const BEGIN = /^[ \t]*#\+begin_(\S+)(.*)$/i;
+const FILE_ARGS = /^header-args(?::([^\s+]+))?(\+)?[ \t]+(.*)$/i;
 const DRAWER = /^[ \t]*:[\w-]+:[ \t]*$/;
 const PLANNING = /^[ \t]*(?:SCHEDULED|DEADLINE|CLOSED):/;
 const RESULTS = /^[ \t]*#\+results(?:\[[^\]]*\])?:/i;
@@ -84,17 +86,26 @@ export const findOrgBlocks = (text: string): OrgBlock[] => {
   const lines = linesOf(text);
   const blocks: OrgBlock[] = [];
   let name = "";
+  // From `#+HEADER:` lines above the next block, and from `#+PROPERTY:` lines: for "" (every block) and by language.
+  let header: string[] = [];
+  const fileArgs: Record<string, string> = {};
   // Drawers belong right below a heading and its dates. Elsewhere the note shows what they hold.
   let drawers = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].text;
     const keyword = /^[ \t]*#\+(\w+):[ \t]*(.*?)[ \t]*$/.exec(line);
     if (keyword) {
-      if (keyword[1].toLowerCase() === "name") name = keyword[2];
+      const key = keyword[1].toLowerCase();
+      if (key === "name") name = keyword[2];
+      if (key === "header" || key === "headers") header.push(keyword[2]);
+      const [property, lang = "", add, args] = (key === "property" && FILE_ARGS.exec(keyword[2])) || [];
+      if (property) fileArgs[lang] = add && fileArgs[lang] ? `${fileArgs[lang]} ${args}` : args;
       continue;
     }
     const named = name;
+    const above = header;
     name = "";
+    header = [];
     const drawer: boolean = drawers && DRAWER.test(line);
     drawers = drawer || /^\*+ /.test(line) || (drawers && PLANNING.test(line));
     const begin = BEGIN.exec(line);
@@ -107,7 +118,7 @@ export const findOrgBlocks = (text: string): OrgBlock[] => {
       blocks.push({
         lang,
         // Before the first `:key` come switches such as -n, which only change how the code looks.
-        headerArgs: /(?:^|\s)(:\S.*)$/.exec(rest)?.[1].trim() ?? "",
+        headerArgs: [/(?:^|\s)(:\S.*)$/.exec(rest)?.[1].trim(), ...above].filter(Boolean).join(" "),
         code: orgCode(lines.slice(i + 1, last).map((line) => line.text)),
         start: lines[i].start,
         end: lines[last].end,
@@ -118,7 +129,11 @@ export const findOrgBlocks = (text: string): OrgBlock[] => {
     }
     i = last;
   }
-  return blocks;
+  // A later argument wins. A `#+PROPERTY:` line counts for the whole file, also for the blocks above it.
+  return blocks.map((block) => ({
+    ...block,
+    headerArgs: [fileArgs[""], fileArgs[block.lang], block.headerArgs].filter(Boolean).join(" "),
+  }));
 };
 
 export const writeOrgResults = (text: string, block: Omit<OrgBlock, "lang">, body: string): string => {

@@ -22,6 +22,44 @@ describe("code blocks of an Org note", () => {
     expect(code("")).toBe("");
   });
 
+  it("reads header args from #+PROPERTY: and #+HEADER: lines, the nearest last", () => {
+    const [sh, js] = find(
+      [
+        "#+PROPERTY: header-args :dir all :results silent",
+        "#+property: header-args:sh :dir shell",
+        "#+PROPERTY: header-args:sh+ :timeout 5",
+        "#+HEADER: :var a=1",
+        "#+NAME: one",
+        "#+headers: :var b=2",
+        "#+begin_src sh :dir here",
+        "#+PROPERTY: header-args :dir code",
+        "#+end_src",
+        "#+HEADER: :dir lost",
+        "Text",
+        "#+begin_src js",
+        "x",
+        "#+end_src",
+        "#+PROPERTY: header-args:js :dir below",
+        "#+PROPERTY: other :dir other",
+      ].join("\n"),
+    );
+    expect(sh.orgName).toBe("one");
+    expect(sh.headerArgs).toBe(":dir all :results silent :dir shell :timeout 5 :dir here :var a=1 :var b=2");
+    expect(js.headerArgs).toBe(":dir all :results silent :dir below");
+  });
+
+  it("starts again at a second #+PROPERTY: line for the same blocks, as Org does", () => {
+    const text =
+      "#+PROPERTY: header-args :dir a :timeout 5\n#+PROPERTY: header-args :dir b\n#+begin_src sh\nx\n#+end_src";
+    expect(find(text)[0].headerArgs).toBe(":dir b");
+  });
+
+  it("runs js and shell blocks, only in an Org note", () => {
+    const org = ["js", "javascript", "shell"].map((lang) => find(`#+begin_src ${lang}\nx\n#+end_src`)[0].lang);
+    expect(org).toEqual(["node", "node", "sh"]);
+    expect(findCodeBlocks("```js\nx\n```\n\n```shell\nx\n```")).toEqual([]);
+  });
+
   it("leaves out blocks that the note does not show as code", () => {
     const src = "#+begin_src sh\nx\n#+end_src";
     for (const text of [
