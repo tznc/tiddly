@@ -1188,13 +1188,13 @@
    "branch": "claude/kanban-editor-codes",
    "group": "editor-codes",
    "pr": 1381,
-   "state": "draft"
+   "state": "merged"
   },
   {
    "branch": "claude/kanban-smooth-scroll",
    "group": "smooth-scroll",
    "pr": 1382,
-   "state": "draft"
+   "state": "merged"
   }
  ]
 }
