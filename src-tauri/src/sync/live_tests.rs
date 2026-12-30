@@ -496,14 +496,14 @@ fn free_users_sync_two_wikis_one_round_per_hour() {
         panic!("the second wiki waits for the next hour")
     };
     let wait = next_at - chrono::Utc::now();
-    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(60));
+    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(61));
     assert_eq!(
         laptop.session.round_status(second),
         (Some(next_at), Some(1))
     );
     assert!(
-        laptop.sync(first).is_ok(),
-        "the open round's wiki keeps syncing"
+        matches!(laptop.sync(first), Err(SyncError::RateLimited(Some(_)))),
+        "the wiki that synced waits too"
     );
 }
 

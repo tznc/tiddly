@@ -273,15 +273,12 @@ impl SyncSession {
         }
         match self.remote()?.begin_round(wiki_id) {
             Ok(open_until) => {
-                self.rounds.started(wiki_id, open_until);
+                self.rounds.started(wiki_id, open_until.is_some());
                 Ok(())
             }
-            Err(SyncError::RateLimited(next_at)) => {
-                if let Some(at) = next_at {
-                    self.rounds.limited(at);
-                }
-                Err(SyncError::RateLimited(next_at))
-            }
+            Err(SyncError::RateLimited(next_at)) => Err(SyncError::RateLimited(
+                next_at.map(|at| self.rounds.limited(at)),
+            )),
             Err(e) => Err(e),
         }
     }
