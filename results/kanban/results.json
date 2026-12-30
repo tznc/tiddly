@@ -1176,6 +1176,12 @@
    "branch": "claude/kanban-add-column-icon",
    "group": "add-column-icon",
    "pr": 1343,
+   "state": "merged"
+  },
+  {
+   "branch": "claude/kanban-column-entry",
+   "group": "column-entry",
+   "pr": 1374,
    "state": "draft"
   }
  ]
