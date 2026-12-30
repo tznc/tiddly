@@ -194,7 +194,14 @@
   "verdict": "pass",
   "stackedOn": null,
   "openProblems": [
-   "No page: nothing visible changes. Not tried with two real devices."
+   "Merged. Not tried with two real devices."
   ]
+ },
+ "trash-page-gap": {
+  "pr": 1383,
+  "artifact": null,
+  "verdict": "pass",
+  "stackedOn": null,
+  "openProblems": []
  }
 }
