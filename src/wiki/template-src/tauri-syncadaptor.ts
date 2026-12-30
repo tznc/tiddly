@@ -215,6 +215,7 @@ type PendingSaveEntry = {
   /** The open notes. A window for one note keeps its own, so it leaves those of the wiki alone. */
   const OPEN_NOTES_TITLES = ["$:/StoryList", "$:/HistoryList"];
   const START_TITLE = "$:/DefaultTiddlers";
+  const TRASH_TITLE = "$:/TiddlyTrash";
   const windowNote = () => (window.parent as { __TIDDLY_NOTE__?: string }).__TIDDLY_NOTE__;
   const isOwnState = (title: string) => windowNote() !== undefined && OPEN_NOTES_TITLES.includes(title);
   const SAVE_DEBOUNCE_MS = 800;
@@ -451,6 +452,10 @@ type PendingSaveEntry = {
       return instance.flushInProgress;
     }
     clearFlushTimer(instance);
+    // Tells the store which Trash this window changed. The field names the one it loaded, before its own saves.
+    const trash = instance.pendingSaveQueue[TRASH_TITLE];
+    const trashRevision = trash && $tw.syncer?.tiddlerInfo[TRASH_TITLE]?.revision;
+    if (trashRevision) trash.fields = { ...trash.fields, revision: String(trashRevision) };
     const entries = Object.entries(instance.pendingSaveQueue);
     if (entries.length === 0) {
       instance.hasPendingEdits = false;

@@ -307,6 +307,23 @@ describe("syncadaptor saveTiddler", () => {
     vi.useRealTimers();
   });
 
+  it("names the version of the Trash that this window last saved, not the one it loaded", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const syncer = { tiddlerInfo: { "$:/TiddlyTrash": { revision: "saved" }, Note: { revision: "saved" } } };
+    const adaptor = new (evalAdaptor(bridge, undefined, [], { syncer }))({ wiki: stubWiki }) as AdaptorInstance;
+    for (const title of ["$:/TiddlyTrash", "Note"])
+      adaptor.saveTiddler({ fields: { title, text: "{}", revision: "loaded" } }, () => {});
+    await vi.advanceTimersByTimeAsync(800);
+
+    const sent = bridge.tw_put_tiddler.mock.calls.map(([title, fields]) => [title, fields.revision]);
+    expect(sent).toEqual([
+      ["$:/TiddlyTrash", "saved"],
+      ["Note", "loaded"],
+    ]);
+    vi.useRealTimers();
+  });
+
   it("sends the fields a tiddly-save-transform module returns, and the original fields when it returns null", async () => {
     vi.useFakeTimers();
     const bridge = makeBridge();
