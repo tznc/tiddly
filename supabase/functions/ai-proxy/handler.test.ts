@@ -10,6 +10,7 @@ const upstreamOk = () =>
       { type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 0 } } },
       { type: "content_block_delta", delta: { type: "text_delta", text: "Hi" } },
       { type: "message_delta", usage: { output_tokens: 4 } },
+      { type: "message_stop" },
     ]
       .map((e) => `data: ${JSON.stringify(e)}\n\n`)
       .join(""),
@@ -170,6 +171,7 @@ Deno.test("passes tool turns and tools upstream and streams tool calls back", as
     { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t2", name: "plugin_guide" } },
     { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{}" } },
     { type: "message_delta", usage: { output_tokens: 4 } },
+    { type: "message_stop" },
   ]
     .map((e) => `data: ${JSON.stringify(e)}\n\n`)
     .join("");

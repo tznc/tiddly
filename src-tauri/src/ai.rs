@@ -400,6 +400,19 @@ fn next_messages(chats: &HashMap<String, Vec<Turn>>, session_id: &str, prompt: &
     turns
 }
 
+/// A failed run keeps what it added, such as tool calls that changed the wiki, once the provider
+/// has accepted it: a refused history, for example one that is too large, would fail every later
+/// message. A length cut-off keeps even the bare prompt, so that the user can ask for smaller parts.
+fn keeps_history(turns: &[Turn], error: Option<&str>) -> bool {
+    match turns.last() {
+        Some(Turn::Assistant { .. }) => true,
+        Some(Turn::Tools(_)) => {
+            error.is_some_and(|e| e == ai_http::CUT_OFF || e.starts_with(ai_http::INCOMPLETE))
+        }
+        _ => error == Some(ai_http::CUT_OFF),
+    }
+}
+
 /// How a direct-API or hosted run reaches its model.
 enum HttpTarget {
     Byok(ai_keys::ByokProvider, ai_keys::ProviderCredentials),
@@ -550,14 +563,15 @@ fn run_http(
             state.0.revoke_token(token);
         }
         let state = app.state::<AiState>();
-        if error.is_none() && !cancelled.load(Ordering::Relaxed) {
+        if keeps_history(&messages, error.as_deref()) && !cancelled.load(Ordering::Relaxed) {
             if let Ok(mut chats) = state.chats.lock() {
                 chats.insert(session_id.clone(), messages);
             }
         }
         emit(AiEvent::Done {
-            result: text,
+            // A failed run's result is what the chat shows as the reason.
             is_error: error.is_some(),
+            result: error.clone().unwrap_or(text),
             provider_session_id: Some(session_id),
             cost_usd: None,
         });
@@ -937,6 +951,31 @@ mod tests {
                     "{args:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_failed_run_keeps_only_a_history_that_the_provider_accepted() {
+        let prompt = vec![Turn::User("write a long note".into())];
+        let worked = [prompt.clone(), vec![Turn::Tools(vec![])]].concat();
+        let reply = Turn::Assistant {
+            text: "Hal".into(),
+            calls: vec![],
+        };
+        let broke_off = [worked.clone(), vec![reply]].concat();
+        for (turns, error, keeps) in [
+            (&broke_off, None, true),
+            (&broke_off, Some("connection reset"), true),
+            (&prompt, Some(ai_http::CUT_OFF), true),
+            (&worked, Some(ai_http::CUT_OFF), true),
+            (&worked, Some("The answer is incomplete: reset"), true),
+            (&prompt, Some("The answer is incomplete: reset"), false),
+            (&prompt, Some("invalid key"), false),
+            // Saved, a history that is too large would fail every later message.
+            (&worked, Some("HTTP 413: prompt is over the limit"), false),
+            (&worked, Some("context length exceeded"), false),
+        ] {
+            assert_eq!(keeps_history(turns, error), keeps, "{turns:?} {error:?}");
         }
     }
 

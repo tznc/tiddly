@@ -110,6 +110,17 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot()[0].messages[1].text).toBe("Hello.");
   });
 
+  it("resumes the session of a first reply that failed part way", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({ provider: "openai" });
+    const first = store.send(id, "plan my reading list");
+    runs[0].reject(Object.assign(new Error("cut off"), { providerSessionId: "s1" }));
+    await first;
+    void store.send(id, "continue");
+    expect(runs[1].options.resumeSessionId).toBe("s1");
+  });
+
   it("ignores sends while a run is in progress", () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);

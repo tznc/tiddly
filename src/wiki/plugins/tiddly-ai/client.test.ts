@@ -117,9 +117,9 @@ describe("runAi", () => {
     const fake = fakeBridge();
     const promise = runAi(fake.bridge, { cwd: "/wiki", prompt: "hi" });
     await flush();
-    fake.emit("r1", { kind: "done", result: "rate limited", isError: true, providerSessionId: null, costUsd: null });
+    fake.emit("r1", { kind: "done", result: "rate limited", isError: true, providerSessionId: "s1", costUsd: null });
     fake.exit("r1", 1);
-    await expect(promise).rejects.toThrow("rate limited");
+    await expect(promise).rejects.toMatchObject({ message: "rate limited", providerSessionId: "s1" });
   });
 
   it("cancels the run when the signal aborts", async () => {

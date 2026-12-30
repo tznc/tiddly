@@ -60,6 +60,7 @@ Deno.test({
             { type: "message_start", message: { usage: { input_tokens: 50000, output_tokens: 0 } } },
             { type: "content_block_delta", delta: { type: "text_delta", text: "ok" } },
             { type: "message_delta", usage: { output_tokens: 100000 } },
+            { type: "message_stop" },
           ]
             .map((e) => `data: ${JSON.stringify(e)}\n\n`)
             .join(""),
