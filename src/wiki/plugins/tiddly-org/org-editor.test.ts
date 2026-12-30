@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 type Widget = { render(parent: Node, next: null): void };
 type Tw = {
   browser: unknown;
+  platform: { isMac: boolean };
   boot: { argv: string[]; boot(callback: () => void): void };
   hooks: { invokeHook(name: string, value: object): unknown };
   modules: { execute(title: string): { widget: { prototype: { widgetClasses?: Record<string, unknown> } } } };
@@ -68,6 +69,14 @@ describe("Org source editor focus", () => {
     expect(document.activeElement).toBe(source);
     expect(source.getAttribute("aria-label")).toBe("Org source");
     expect(source.lastElementChild!.contains(document.getSelection()!.anchorNode)).toBe(true);
+  });
+
+  it("names its outline keys below the source, as the computer's keyboard does", async () => {
+    const keys = async () => (await open("Plan")).closest(".tiddly-org-source")!.lastElementChild!.textContent;
+    tw.platform = { isMac: true };
+    expect(await keys()).toBe("Tab folds a heading · ⌥↑↓ moves it · ⌥←→ changes its level");
+    tw.platform = { isMac: false };
+    expect(await keys()).toBe("Tab folds a heading · Alt+↑↓ moves it · Alt+←→ changes its level");
   });
 
   it("does not take the focus for a draft nobody asked for, such as a restored or new one", async () => {

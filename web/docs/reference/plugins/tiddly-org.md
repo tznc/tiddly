@@ -104,6 +104,10 @@ The task board shows every heading with a keyword, done ones too, in that keywor
 
 The command palette has **Open agenda** and **Open task board**, which open these two views of the Calendar page.
 
+## Keys in the source editor
+
+With the cursor on a heading of an `.org` note, Tab folds or unfolds it. Alt+Up and Alt+Down move it with everything below it. Alt+Left and Alt+Right change its level. On a Mac, Alt is Option.
+
 ## Creation date of `.org` files
 
 A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file with neither shows its modification time. Your first edit in Tiddly adds a `#+DATE:` line with that time, in UTC, so later edits do not move the note. Opening a file or syncing a note adds nothing.

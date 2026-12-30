@@ -27,6 +27,7 @@ declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser: boolean;
+  platform: { isMac?: boolean };
   hooks: { addHook(name: string, hook: (event: { param?: string; tiddlerTitle?: string }) => unknown): void };
 };
 
@@ -135,6 +136,11 @@ class OrgSourceEditorWidget extends BaseWidget {
       parent: host,
       state: this.createState(this.wiki.getTiddlerText(this.title) ?? ""),
     });
+    const alt = $tw.platform.isMac ? "⌥" : "Alt+";
+    const hint = this.document.createElement("p");
+    hint.className = "tiddly-org-keys";
+    hint.textContent = `Tab folds a heading · ${alt}↑↓ moves it · ${alt}←→ changes its level`;
+    host.append(hint);
     if (asked !== undefined && this.wiki.getTiddler(this.title)?.fields["draft.of"] === asked) {
       asked = undefined;
       // The note is not in the page until TiddlyWiki has drawn all of it.
