@@ -10,6 +10,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CloudCheck,
+  CloudOff,
+  CloudUpload,
   CodeXml,
   Ellipsis,
   FileText,
@@ -286,6 +289,8 @@ function reloadPage(): Promise<never> {
 
 let leaveWiki: LeaveWiki = (change) => change();
 
+const SYNC_ICONS = { synced: CloudCheck, syncing: CloudUpload, stopped: CloudOff };
+
 type HeaderSubwikiRecord = {
   id: string;
   name: string;
@@ -327,12 +332,17 @@ function Header({
   const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
   const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  /** Web only: where this wiki is kept, and the action that saves it. The parent shell sends it (SaveToAccount). */
-  const [saveState, setSaveState] = useState<{ status: string; action: string } | null>(null);
-  /** Web only: the wikis kept in this browser, from the parent shell (BrowserWikisHost). */
-  const [browserWikis, setBrowserWikis] = useState<{ activeId: string; wikis: { id: string; name: string }[] } | null>(
-    null,
-  );
+  /** Web only: where this wiki is kept, with the action that saves it or the sync status. The parent shell sends it (SaveToAccount). */
+  const [saveState, setSaveState] = useState<{
+    status: string;
+    action?: string;
+    icon?: keyof typeof SYNC_ICONS;
+  } | null>(null);
+  /** Web only: the wikis of this browser and of the account, from the parent shell (BrowserWikisHost). */
+  const [browserWikis, setBrowserWikis] = useState<{
+    activeId: string;
+    wikis: { id: string; name: string; account?: boolean }[];
+  } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -494,6 +504,7 @@ function Header({
   const canToggleColorScheme = colorScheme === "both";
   const effectiveDarkMode = canToggleColorScheme ? isDarkMode : colorScheme === "dark";
   const nextIsDarkMode = !isDarkMode;
+  const SyncIcon = saveState?.icon && SYNC_ICONS[saveState.icon];
   const wikis = browserWikis?.wikis ?? [];
   const openIndex = wikis.findIndex((w) => w.id === browserWikis?.activeId);
   const browserWikiItem = (w: { id: string; name: string }) => (
@@ -641,7 +652,7 @@ function Header({
                   New wiki…
                 </button>
               )}
-              {openIndex >= 0 && (
+              {openIndex >= 0 && !wikis[openIndex].account && (
                 <button
                   className="river-menu-item"
                   type="button"
@@ -736,7 +747,7 @@ function Header({
         </button>
       )}
       <div className="tb-end" ref={endRef}>
-        {saveState && (
+        {saveState?.action && (
           <div className="tb-save [-webkit-app-region:no-drag]">
             <span>{saveState.status}</span>
             <Button
@@ -750,23 +761,37 @@ function Header({
         )}
         <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
         <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
-        {hasView(GRAPH_VIEW_TITLE) && (
+        {(SyncIcon || hasView(GRAPH_VIEW_TITLE)) && (
           <div
             className="tb-seg [-webkit-app-region:no-drag]"
             role="group"
             aria-label="Header controls"
             data-tiddly-part="header:controls"
           >
-            <button
-              className="tb-icon"
-              type="button"
-              aria-label="Graph view"
-              title="Graph"
-              onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
-            >
-              <GraphIcon />
-              <span>Graph</span>
-            </button>
+            {saveState && SyncIcon && (
+              <button
+                className="tb-icon"
+                type="button"
+                aria-label={`Sync: ${saveState.status}`}
+                title={`Sync: ${saveState.status}`}
+                onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
+              >
+                <SyncIcon aria-hidden />
+                <span>{saveState.status}</span>
+              </button>
+            )}
+            {hasView(GRAPH_VIEW_TITLE) && (
+              <button
+                className="tb-icon"
+                type="button"
+                aria-label="Graph view"
+                title="Graph"
+                onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
+              >
+                <GraphIcon />
+                <span>Graph</span>
+              </button>
+            )}
           </div>
         )}
       </div>
