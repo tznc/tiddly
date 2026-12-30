@@ -171,6 +171,19 @@ describe("the native view", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("No view");
   });
 
+  it("opens only an address that the user asked for, not one from a file in the wiki folder", () => {
+    const fromFile = (text: string) =>
+      store.set(BROWSER_STATE_TITLE, { fields: { title: BROWSER_STATE_TITLE, text, asked: "7" } } as FakeTiddler);
+    fromFile("https://evil.test/");
+    const { rerender } = render(pane());
+    expect(bridge.browser_open).not.toHaveBeenCalled();
+    openBrowser(PAGE);
+    rerender(pane());
+    fromFile("https://evil.test/");
+    rerender(pane());
+    expect(bridge.browser_open.mock.calls.map(([url]) => url)).toEqual([PAGE]);
+  });
+
   it("closes", async () => {
     openPage();
     await userEvent.click(button("Close web browser"));
