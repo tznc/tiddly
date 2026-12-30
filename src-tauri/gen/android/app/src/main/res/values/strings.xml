@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">tiddly</string>
-    <string name="main_activity_title">tiddly</string>
+    <string name="app_name">Tiddly Test</string>
+    <string name="main_activity_title">Tiddly Test</string>
 </resources>
