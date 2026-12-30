@@ -45,6 +45,7 @@ import {
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
+import { createTypedLinks } from "./typed-links";
 import { openInsertedBlock } from "./wikitext/useBlockFocus";
 import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
@@ -626,6 +627,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         PluginWidget,
         SelectedDividers,
         createMissingLinks(true),
+        createTypedLinks(true),
         ListNesting,
         CellLines,
         TitleKey,
@@ -652,6 +654,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         PasteMarkdown.configure({ toHtml: markdownToHtml(tiddlerTitle), keep: WIKITEXT_MARKS }),
         SelectedDividers,
         createMissingLinks(false),
+        createTypedLinks(false),
         ListNesting,
         CellLines,
         TitleKey,
