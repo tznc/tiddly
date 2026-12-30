@@ -3,7 +3,7 @@
 // module-type: widget — TW executes this in a CJS sandbox with `require` and `exports` in scope.
 // React is bundled inline by esbuild; the TW Widget base class is resolved at runtime.
 
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { memo, useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   Calendar,
@@ -51,7 +51,8 @@ import { installNotice } from "../plugins/components/notice";
 import { choseToStay, installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
-import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
+import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
+import { backlinksOf, deadlineCount, inboxCount, noteLists, reviewCount, trashedTitles } from "./shell-scans";
 import {
   applyThemeMode,
   applyThemeModeClass,
@@ -61,14 +62,7 @@ import {
 } from "../theme-mode";
 import { siteTitleBrandMark } from "../site-title-mark";
 import { COLOR_SCHEME_TITLE } from "../../themes/contract";
-import {
-  ARCHIVE_LABEL,
-  INBOX_LABEL,
-  INBOX_VIEW_TITLE,
-  parseStore,
-  TRASH_STORE_TITLE,
-  TRASH_VIEW_TITLE,
-} from "../plugins/tiddly-trash/trash-core";
+import { ARCHIVE_LABEL, INBOX_VIEW_TITLE, TRASH_VIEW_TITLE } from "../plugins/tiddly-trash/trash-core";
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
 import { ZETTELKASTEN_VIEW_TITLE } from "../plugins/tiddly-zettelkasten/zettel-core";
@@ -81,9 +75,7 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
-import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
-import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { BROWSER_PANE_TITLE, openBrowser } from "../plugins/tiddly-browser/browser-state";
 import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
@@ -105,8 +97,7 @@ import {
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { JOURNAL_VIEW_TITLE } from "../plugins/tiddly-journal/journal-core";
-import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
-import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
+import { parseTwList, type TagTreeNode } from "../plugins/shared-tags";
 import { NAME_NOTE_TITLE } from "../plugins/shared-utils";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
@@ -224,12 +215,6 @@ function crumbLabel(title: string): string {
   const captioned = /^\$:\/plugins\/(tiddly-|user\/[^/]+\/page$)/.test(title);
   const caption = captioned ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
   return VIEW_CRUMB_LABELS[title] ?? (typeof caption === "string" && caption ? caption : title);
-}
-
-function trashedTitleSet(wiki: typeof $tw.wiki): Set<string> {
-  const raw = wiki.getTiddlerText(TRASH_STORE_TITLE, "");
-  const store = parseStore(raw);
-  return new Set(Object.keys(store.items));
 }
 
 declare const exports: Record<string, unknown>;
@@ -1461,7 +1446,7 @@ function CoreTabsGroup(): ReactElement {
 }
 
 interface TagsGroupProps {
-  userTiddlers: string[];
+  tagTree: TagTreeNode[];
   navigate: (title: string) => void;
 }
 
@@ -1528,23 +1513,10 @@ function TagTreeItem({
   );
 }
 
-function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
+/** Skipped by React while the tags stay the same, however many there are. */
+const TagsGroup = memo(function TagsGroup({ tagTree, navigate }: TagsGroupProps): ReactElement {
   const [open, setOpen] = useState(true);
   const [openNodes, setOpenNodes] = useState<Set<string>>(new Set());
-  const wiki = $tw.wiki;
-
-  const tagToTitles = new Map<string, string[]>();
-  for (const title of userTiddlers) {
-    const fields = wiki.getTiddler(title)?.fields;
-    const tags = parseTwList(fields?.tags).filter(
-      (tag) => tag && !tag.startsWith("$:/") && tag !== INBOX_LABEL && tag !== HOME_TITLE,
-    );
-    for (const tag of tags) {
-      if (!tagToTitles.has(tag)) tagToTitles.set(tag, []);
-      tagToTitles.get(tag)!.push(title);
-    }
-  }
-  const tagTree = buildTagTree(tagToTitles);
 
   if (tagTree.length === 0) return <></>;
 
@@ -1564,7 +1536,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
         ))}
     </div>
   );
-}
+});
 
 /** False when the plugin that ships `title` is disabled, so its shadow view is gone. */
 function hasView(title: string): boolean {
@@ -1618,8 +1590,6 @@ function Sidebar({
   navigateHome,
 }: SidebarProps): ReactElement {
   const isCompact = useIsCompact();
-  const wiki = $tw.wiki;
-  const trashed = trashedTitleSet(wiki);
   const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
   const { width, isInitial, handle } = useResizableWidth({
     label: "Resize sidebar",
@@ -1630,12 +1600,8 @@ function Sidebar({
     edge: "right",
   });
 
-  const userTiddlers = wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((t) => !trashed.has(t));
-  const dashboards = hasView(HOME_VIEW_TITLE)
-    ? userTiddlers.filter((title) => parseTwList(wiki.getTiddler(title)?.fields?.tags).includes(DASHBOARD_TAG))
-    : [];
+  const { dashboards: tagged, tagTree } = noteLists();
+  const dashboards = hasView(HOME_VIEW_TITLE) ? tagged : [];
 
   return (
     <SidebarProvider
@@ -1783,7 +1749,7 @@ function Sidebar({
             <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
-          <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
+          <TagsGroup tagTree={tagTree} navigate={navigate} />
           <CoreTabsGroup />
         </SidebarContent>
         <SidebarFooter className="p-0">
@@ -2050,10 +2016,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
-  const backlinkTitles = wiki
-    .getTiddlerBacklinks(focusedTitle)
-    .filter((title) => isEligibleFocusedTiddler(wiki, title))
-    .sort((a, b) => a.localeCompare(b));
+  const backlinkTitles = backlinksOf(focusedTitle);
 
   return (
     <aside className={cn("flex flex-col overflow-hidden border-border bg-background", className)}>
@@ -2688,7 +2651,7 @@ class RiverHeaderWidget extends ReactWidget {
 
   /** The notes the filter took out of the story, less those deleted or trashed since. */
   private readHidden = (): string[] => {
-    const trashed = trashedTitleSet($tw.wiki);
+    const trashed = trashedTitles();
     return $tw.wiki.getTiddlerList(RIVER_HIDDEN_TITLE).filter((t) => $tw.wiki.getTiddler(t) && !trashed.has(t));
   };
 
@@ -2752,11 +2715,8 @@ class RiverHeaderWidget extends ReactWidget {
     const hidden = this.readHidden();
     const stillHidden = hidden.filter((title) => !storyTitles.includes(title));
     if (stillHidden.length < hidden.length) this.writeHidden(stillHidden);
-    const trashed = trashedTitleSet(wiki);
     const openCount = wiki.filterTiddlers("[list[$:/StoryList]]").length;
-    const workspaceCount = wiki
-      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]]")
-      .filter((title) => !trashed.has(title)).length;
+    const workspaceCount = noteLists().userTitles.length;
     return (
       <RiverHeader
         openCount={openCount}
@@ -2777,23 +2737,25 @@ class RiverHeaderWidget extends ReactWidget {
 // ─── Sidebar widget ─────────────────────────────────────────────────────────
 
 class SidebarWidget extends ReactWidget {
+  // The same functions on each render, so that React can skip the tags.
+  private closeAndNavigate = closingDrawer(this.navigate);
+  private closeAndOpenSolo = closingDrawer(this.navigateOpenSolo);
+  private closeAndGoHome = closingDrawer(this.navigateHome);
+
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = currentNote(wiki);
-    const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
-    const remindersCount =
-      countActiveReminders(Object.values(remindersStore.items), new Date()) +
-      loadDeadlineWarnings(wiki, new Date()).length;
+    const remindersCount = countActiveReminders(Object.values(remindersStore.items), new Date()) + deadlineCount();
     return (
       <Sidebar
         activeTiddler={activeTiddler}
-        inboxCount={inboxCount}
+        inboxCount={inboxCount()}
         remindersCount={remindersCount}
-        reviewCount={hasView(SRS_REVIEW_VIEW_TITLE) ? loadDueCards().length : 0}
-        navigate={closingDrawer(this.navigate)}
-        navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
-        navigateHome={closingDrawer(this.navigateHome)}
+        reviewCount={hasView(SRS_REVIEW_VIEW_TITLE) ? reviewCount() : 0}
+        navigate={this.closeAndNavigate}
+        navigateOpenSolo={this.closeAndOpenSolo}
+        navigateHome={this.closeAndGoHome}
       />
     );
   }
