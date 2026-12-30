@@ -197,3 +197,12 @@ div.tiddly-org-source .cm-scroller {
   font-size: 0.8125rem;
   line-height: 1.5;
 }
+.tiddly-org-source .tiddly-org-keys {
+  margin: 0.375rem 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+}
+/* A touch keyboard has none of these keys. */
+@media (pointer: coarse) {
+  .tiddly-org-source .tiddly-org-keys { display: none; }
+}
