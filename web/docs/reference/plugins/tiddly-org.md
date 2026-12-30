@@ -82,9 +82,11 @@ In an `.org` note, cookies in headings count the subheadings directly below that
 
 ## Run code blocks
 
-In the desktop app, a `sh`, `bash`, `python`, `node` or `filter` code fence in a Markdown or wikitext note has a **Run** button. To use it for all but `filter`, first turn on **Allow code blocks to run on this device** in Settings. After that, each new or edited block still asks before it runs.
+In the desktop app, a `sh`, `bash`, `python`, `node` or `filter` code fence in a Markdown or wikitext note has a **Run** button. So does a `#+BEGIN_SRC` block in an `.org` note. To use it for all but `filter`, first turn on **Allow code blocks to run on this device** in Settings. After that, each new or edited block still asks before it runs.
 
 While a block runs, **Stop** ends it and leaves the old results as they were. **Forget trusted code blocks** in Settings makes every block ask again.
+
+In an `.org` note the output goes into the file below the block, as `#+RESULTS:` and lines that start with `: `. The next run replaces it, and also replaces results that Emacs wrote as an example block, a table, a drawer or a link. `:results value`, `:session` and header arguments from `#+PROPERTY:` or `#+HEADER:` lines are not supported.
 
 ## Links in Org notes
 

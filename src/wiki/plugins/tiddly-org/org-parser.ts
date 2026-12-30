@@ -8,6 +8,7 @@ import { getSettings, parse } from "orga";
 import type { CiteItem } from "../../bridge";
 import type { TwRequire } from "../lib/tw-widget";
 import { parseCitationGroup } from "../tiddly-cite/citations";
+import { orgCode } from "./babel-org";
 import type { Progress } from "./cookies";
 import { isEvalMacro } from "./macro-library";
 import { MAX_MACRO_DEPTH, substituteMacroArgs } from "./macros-core";
@@ -547,7 +548,8 @@ class Converter {
           {
             type: "codeblock",
             attributes: attrs({
-              code: value,
+              // As it runs, not as orga reads it: orga keeps the commas and loses some indent.
+              code: orgCode(this.raw(node).split("\n").slice(1, -1)),
               language: ((node.params as string[])[0] ?? "") || undefined,
             }),
           },
