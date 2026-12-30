@@ -75,6 +75,51 @@ describe("drawings in a document", () => {
     expect([...html.matchAll(/width="(\d+)"/g)].map((match) => match[1])).toEqual(["240", "500"]);
   });
 
+  const upright: DrawPicture = async () => ({ src: "data:image/jpeg;base64,UPRIGHT", width: 560 });
+
+  it.each(["![](Phone)", "![a](data:image/webp;base64,QUJD)"])(
+    "redraws the picture of %s in a Markdown note, which PDF and Word would show sideways or not at all",
+    async (text) => {
+      note("Phone", "QUJD", "image/jpeg");
+      note("Doc", `${text}\n\n\`![](Phone)\``, "text/x-markdown");
+      const markdown = await source("Doc", upright);
+      expect(markdown.match(/data:image\/jpeg;base64,UPRIGHT/g)).toHaveLength(1);
+      expect(markdown).toContain("`![](Phone)`");
+    },
+  );
+
+  it("redraws the picture of an Org clip", async () => {
+    note("Phone", "QUJD", "image/jpeg");
+    note("Doc", "[[Phone]]", "text/x-org");
+    const [section] = (await requestWithDrawings(tw.wiki, "Doc", upright)).sections;
+    expect(section.images).toEqual({ Phone: "data:image/jpeg;base64,UPRIGHT" });
+  });
+
+  it("leaves a PNG in a Markdown note as it is, and a picture that cannot be redrawn", async () => {
+    note("Flat", "QUJD", "image/png");
+    note("Phone", "QUJD", "image/jpeg");
+    note("Doc", "![](Flat) ![](Phone)", "text/x-markdown");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const spy = vi.fn<DrawPicture>(async () => {
+      throw new Error("no");
+    });
+    expect(await source("Doc", spy)).toBe("![](data:image/png;base64,QUJD) ![](data:image/jpeg;base64,QUJD)");
+    expect(spy.mock.calls).toEqual([["data:image/jpeg;base64,QUJD"]]);
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the pictures of a Markdown table that TiddlyWiki draws", async () => {
+    const argv = ["+plugins/tiddlywiki/markdown", "--version"];
+    tw = require("tiddlywiki").TiddlyWiki(bootprefix({ browser: null, boot: { argv } })) as Tw;
+    tw.boot.boot();
+    (globalThis as { $tw?: Tw }).$tw = tw;
+    note("Phone", "QUJD", "image/jpeg");
+    note("Doc", "| a | b |\n|---|---|\n| ![x](Phone) | <ul><li>c</li></ul> |", "text/x-markdown");
+    expect(await source("Doc", upright)).toContain(
+      '<td><img alt="x" src="data:image/jpeg;base64,UPRIGHT" width="240"></td>',
+    );
+  });
+
   it("names a drawing that cannot be drawn", async () => {
     note("Doc", '* {{D}}\n\n<$excalidraw tiddler="Nowhere"/>');
     const failing = async () => {

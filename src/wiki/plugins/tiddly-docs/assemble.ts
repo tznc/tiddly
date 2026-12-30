@@ -42,8 +42,11 @@ const ORG_PICTURE = /\[\[([^\][]+)\]\]/g;
 /** A link written as a path. In any other link, "/" is part of the title. */
 const ORG_PATH = /^(?:file:|\.{0,2}\/)/;
 
+/** What the document holds for the data URI of a picture, which may be a redrawn one. */
+export type Redraw = (src: string) => string;
+
 /** The image tiddlers an Org body shows, by the link as written: the exporter cannot read the wiki. */
-const orgImages = (wiki: DocWiki, body: string): Record<string, string> => {
+const orgImages = (wiki: DocWiki, body: string, redraw: Redraw): Record<string, string> => {
   const images: Record<string, string> = {};
   const dataUri = (title: string): string | undefined => {
     const { type, text } = wiki.getTiddler(title)?.fields ?? {};
@@ -58,7 +61,7 @@ const orgImages = (wiki: DocWiki, body: string): Record<string, string> => {
       dataUri(written) ??
       (ORG_PATH.test(written) ? dataUri(path.replace(/::.*$/, "").replace(/^.*\//, "")) : undefined);
     // Keyed as the Org reader writes the target: it drops "file:" and adds "file://" to an absolute path.
-    if (data) images[path.startsWith("/") ? `file://${path}` : path] = data;
+    if (data) images[path.startsWith("/") ? `file://${path}` : path] = redraw(data);
   }
   return images;
 };
@@ -151,10 +154,12 @@ export const leadingPragmas = (text: string): string => {
 const CODE_OR_IMAGE = /(`+|~~~)[^]*?\1|(!\[(?:\\.|[^\]\\])*\]\()([^()\s]+)/g;
 
 /** An exported file is read outside the wiki, so it carries the pictures of the image notes it shows. */
-const withPictures = (wiki: DocWiki, markdown: string): string =>
+const withPictures = (wiki: DocWiki, markdown: string, redraw: Redraw): string =>
   markdown.replace(CODE_OR_IMAGE, (match, _code, open?: string, src?: string) => {
-    const source = open && imageSource(wiki, src!);
-    return source && source !== src ? `${open}${source}` : match;
+    if (!open) return match;
+    const source = imageSource(wiki, src!);
+    const shown = source.startsWith("data:") ? redraw(source) : source;
+    return shown !== src ? `${open}${shown}` : match;
   });
 
 /** A table cell holds the lines of its code as `<br>`, which a reader of HTML drops in code. */
@@ -184,9 +189,9 @@ const enter = (path: string[], title: string): string[] => {
 };
 
 /** A tree's cards as one linear text: the sections of each card, then those of its children. */
-const expandCards = (wiki: DocWiki, root: string, path: string[]): DocSection[] => {
+const expandCards = (wiki: DocWiki, root: string, path: string[], redraw: Redraw): DocSection[] => {
   const inside = enter(path, root);
-  return treeCards(wiki, root).flatMap((card) => expand(wiki, card, inside));
+  return treeCards(wiki, root).flatMap((card) => expand(wiki, card, inside, redraw));
 };
 
 /** A code block or a comment, which are skipped, or a board that has its lines to itself. */
@@ -249,7 +254,7 @@ const drawTables = (wiki: DocWiki, owner: string, source: string): DocSection[] 
   return sections;
 };
 
-const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
+const expand = (wiki: DocWiki, title: string, path: string[], redraw: Redraw): DocSection[] => {
   const inside = enter(path, title);
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) {
@@ -272,17 +277,17 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   if (tree && !blocks.some(ownBoard)) blocks.push({ kind: "board", title });
   const trees = tree ? inside : path;
   const sections = blocks.flatMap((block): DocSection[] => {
-    if (block.kind === "board") return expandCards(wiki, block.title, ownBoard(block) ? path : inside);
+    if (block.kind === "board") return expandCards(wiki, block.title, ownBoard(block) ? path : inside, redraw);
     if (block.kind === "transclude") {
       if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`, trees)];
-      return expand(wiki, block.title, inside);
+      return expand(wiki, block.title, inside, redraw);
     }
     if (format !== "html") {
       let source = block.text;
       if (format === "markdown")
-        return drawTables(wiki, title, withPictures(wiki, writeBoards(wiki, title, source, trees).trim()));
+        return drawTables(wiki, title, withPictures(wiki, writeBoards(wiki, title, source, trees).trim(), redraw));
       if (format === "org") source = orgTasksAsText(source);
-      const images = format === "org" ? orgImages(wiki, source) : {};
+      const images = format === "org" ? orgImages(wiki, source, redraw) : {};
       return [{ title: null, format, source, ...(Object.keys(images).length && { images }) }];
     }
     if (block.text === pragmas) return [];
@@ -301,14 +306,14 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
  * recursively) and the text between them in the host's format, so a Markdown
  * document can hold LaTeX and Typst sections without flattening them.
  */
-export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
+export const buildDocRequest = (wiki: DocWiki, title: string, redraw: Redraw = (src) => src): DocRequest => {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) throw new Error(`Tiddler not found: ${title}`);
   const { fields } = tiddler;
   return {
     title: typeof fields["doc-title"] === "string" && fields["doc-title"] ? fields["doc-title"] : title,
     authors: parseTwList(fields["doc-authors"]),
-    sections: expand(wiki, title, []),
+    sections: expand(wiki, title, [], redraw),
   };
 };
 

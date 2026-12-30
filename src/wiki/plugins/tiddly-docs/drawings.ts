@@ -37,11 +37,14 @@ const dataUrl = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
+/** The kinds that go into every document as they are. */
+const AS_IS = /^data:image\/(png|gif|svg\+xml)[;,]/;
+
 /**
  * A picture note at a width that fits the page. The kinds in `keep` go in as they are. A JPEG is redrawn,
  * because PDF and Word ignore its rotation tag, and other kinds, such as WebP, become PNG.
  */
-export const fitPicture = async (src: string, keep = /^data:image\/(png|gif|svg\+xml)[;,]/): Promise<Picture> => {
+export const fitPicture = async (src: string, keep = AS_IS): Promise<Picture> => {
   const image = new Image();
   image.src = src;
   await image.decode();
@@ -231,22 +234,30 @@ export const requestWithDrawings = async (
   draw: DrawPicture | null,
 ): Promise<DocRequest> => {
   const scenes = new Set<string>();
+  const pictures = new Map<string, Picture>();
+  // A Markdown or Org picture of another kind is redrawn like a picture note.
+  const redraw = (src: string): string => {
+    if (!AS_IS.test(src)) scenes.add(src);
+    return pictures.get(src)?.src ?? src;
+  };
   const named = withPictureWidgets(
     (scene) => void scenes.add(scene),
-    () => buildDocRequest(wiki, title),
+    () => buildDocRequest(wiki, title, redraw),
   );
   if (!draw || scenes.size === 0) return named;
-  const pictures = new Map<string, Picture>();
   for (const scene of scenes) {
     try {
-      pictures.set(scene, await draw(scene));
+      const picture = await draw(scene);
+      pictures.set(scene, picture);
+      // TiddlyWiki draws some Markdown tables, whose pictures are redrawn by then.
+      pictures.set(picture.src, picture);
     } catch (error) {
       console.warn("[tiddly-docs] picture named instead of drawn:", error);
     }
   }
   return withPictureWidgets(
     (scene) => pictures.get(scene),
-    () => buildDocRequest(wiki, title),
+    () => buildDocRequest(wiki, title, redraw),
   );
 };
 
