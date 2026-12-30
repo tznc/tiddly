@@ -2209,6 +2209,30 @@
         "While editing, the top bar names the note \"Draft of 'Trip plan' by local\""
       ],
       "state": "merged"
+    },
+    {
+      "branch": "claude/org-board-speed",
+      "pullRequest": 1384,
+      "findings": [],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-src-args",
+      "pullRequest": 1385,
+      "findings": [],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-src-value",
+      "pullRequest": 1386,
+      "findings": [],
+      "state": "merged"
+    },
+    {
+      "branch": "claude/org-src-session",
+      "pullRequest": 1388,
+      "findings": [],
+      "state": "merged"
     }
   ],
   "pullRequests": [
@@ -2288,7 +2312,11 @@
     1377,
     1378,
     1379,
-    1380
+    1380,
+    1384,
+    1385,
+    1386,
+    1388
   ],
   "gallery": "https://claude.ai/artifact/BRNB1cM8NGksWoQxMZvbLb"
 }
