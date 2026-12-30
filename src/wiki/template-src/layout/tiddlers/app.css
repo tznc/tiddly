@@ -345,13 +345,6 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   color: var(--foreground);
 }
 
-.tb-icon-only {
-  width: var(--icon-button);
-  justify-content: center;
-  gap: 0;
-  padding: 0;
-}
-
 .tb-end {
   display: contents;
 }
