@@ -307,10 +307,10 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
     lastShown.current = { view, title: shown.at(-1)?.title ?? "" };
   });
 
-  // The button that had the focus moves down or goes, so the focus goes to the first new row.
+  // The button that had the focus moves down or goes, so the focus goes to the title of the first new row.
   useEffect(() => {
     if (focusRow.current === null) return;
-    listRef.current?.children[focusRow.current]?.querySelector("button")?.focus({ preventScroll: true });
+    listRef.current?.children[focusRow.current]?.querySelector<HTMLElement>("button[dir]")?.focus({ preventScroll: true });
     focusRow.current = null;
   }, [more]);
 
@@ -379,7 +379,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>
-          Showing {filtered.length} of {notes.length} notes
+          {filtered.length} of {notes.length} notes
         </span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <ExportNotesButton titles={filtered.map((note) => note.title)} />

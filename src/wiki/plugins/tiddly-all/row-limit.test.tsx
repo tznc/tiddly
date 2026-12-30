@@ -48,11 +48,11 @@ describe("All page with many notes", () => {
   it("draws 100 rows, and Show more reaches every note and moves the focus to the new rows", () => {
     const first = render(page());
     expect(rows()).toHaveLength(100);
-    expect(screen.getByText("Showing 250 of 250 notes")).toBeTruthy();
+    expect(screen.getByText("250 of 250 notes")).toBeTruthy();
 
     fireEvent.click(more()!);
     expect(rows()).toHaveLength(200);
-    expect(document.activeElement).toBe(rows()[100]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: name(100) }));
 
     first.unmount();
     render(page());
@@ -68,7 +68,7 @@ describe("All page with many notes", () => {
     expect(screen.getByRole("button", { name: "last" })).toBeTruthy();
     filter("note 249");
     expect(rows()).toHaveLength(1);
-    expect(screen.getByText("Showing 1 of 250 notes")).toBeTruthy();
+    expect(screen.getByText("1 of 250 notes")).toBeTruthy();
     filter("");
     fireEvent.click(more()!);
     fireEvent.change(screen.getByRole("combobox", { name: "Sort notes" }), { target: { value: "title" } });
