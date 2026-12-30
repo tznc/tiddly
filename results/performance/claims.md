@@ -16,10 +16,10 @@ Finding ids are area plus position in `results.json`.
 | web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | next, after the high ones; #1270 is merged |
 | autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | autosave-delay in progress; others later |
 | source-editor | type5 | SourceNote.tid | next, after the high ones |
-| shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | next free slot |
+| shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | in progress |
 | palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | after the high ones |
 | tag-index | hunt3 refresh7 | startup patch of the TiddlyWiki tag index and keyboard manager | after the high ones |
-| all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | in progress |
+| all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | #1405; views1 done by #1131 |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | later |
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
