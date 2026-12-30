@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{Drawer, Heading, OrgDoc, PlanningKind, Timestamp};
+use super::{text_start, top_of_file, Drawer, Heading, OrgDoc, PlanningKind, Timestamp};
 
 /// Replace `range` of the source with `text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +47,7 @@ fn insert_lines(src: &str, at: usize, lines: &[String]) -> Option<Edit> {
         .iter()
         .map(|line| format!("{line}{nl}"))
         .collect::<String>();
-    if at == src.len() && !src.is_empty() && !src.ends_with('\n') {
+    if at == src.len() && at > text_start(src) && !src.ends_with('\n') {
         return Edit::insert(
             at,
             format!("{nl}{}", text.strip_suffix(nl).unwrap_or(&text)),
@@ -60,7 +60,7 @@ fn insert_lines(src: &str, at: usize, lines: &[String]) -> Option<Edit> {
 /// before it along, so the file still ends without one.
 fn delete_line(src: &str, line: &Range<usize>) -> Option<Edit> {
     let mut start = line.start;
-    if line.end == src.len() && !src.ends_with('\n') && start > 0 {
+    if line.end == src.len() && !src.ends_with('\n') && start > text_start(src) {
         start -= if src[..start].ends_with("\r\n") { 2 } else { 1 };
     }
     Some(Edit {
@@ -88,23 +88,39 @@ pub(crate) fn set_keyword(src: &str, doc: &OrgDoc, key: &str, value: Option<&str
         (Some(existing), None) => delete_line(src, &existing.line),
         (None, None) => None,
         (None, Some(value)) => {
-            let lowercase = doc
-                .keywords
-                .first()
-                .is_some_and(|first| first.key.chars().any(char::is_lowercase));
-            let key = if lowercase {
-                key.to_lowercase()
-            } else {
-                key.to_uppercase()
-            };
             let at = match (doc.keywords.last(), &doc.drawer) {
                 (Some(last), _) => last.line.end,
                 (None, Some(drawer)) => drawer.range.end,
-                (None, None) => 0,
+                (None, None) => top_of_file(src),
             };
-            insert_lines(src, at, &[format!("#+{key}: {value}")])
+            insert_lines(src, at, &[keyword_line(doc, key, value)])
         }
     }
+}
+
+/// `#+KEY:` spelled in the case of the file's first keyword.
+fn keyword_line(doc: &OrgDoc, key: &str, value: &str) -> String {
+    let lowercase = doc
+        .keywords
+        .first()
+        .is_some_and(|first| first.key.chars().any(char::is_lowercase));
+    let key = if lowercase {
+        key.to_lowercase()
+    } else {
+        key.to_uppercase()
+    };
+    format!("#+{key}: {value}").trim_end().to_string()
+}
+
+/// Adds a `#+DATE:` line after `#+TITLE`, else at the top. Not after the last keyword, as
+/// [`set_keyword`] does: that can be a `#+RESULTS:` or `#+CAPTION:` of the text below it.
+pub(crate) fn add_date(src: &str, doc: &OrgDoc, value: &str) -> Option<Edit> {
+    let top = doc
+        .drawer
+        .as_ref()
+        .map_or(top_of_file(src), |d| d.range.end);
+    let at = doc.keyword("title").map_or(top, |title| title.line.end);
+    insert_lines(src, at, &[keyword_line(doc, "DATE", value)])
 }
 
 /// Sets or removes `:KEY:` in `drawer`, or creates the drawer at `create_at` when absent.
@@ -147,7 +163,7 @@ pub(crate) fn set_file_property(
     key: &str,
     value: Option<&str>,
 ) -> Option<Edit> {
-    set_property(src, doc.drawer.as_ref(), 0, key, value)
+    set_property(src, doc.drawer.as_ref(), top_of_file(src), key, value)
 }
 
 /// Sets or removes a property in a heading's drawer, creating the drawer after the

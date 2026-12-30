@@ -14,6 +14,7 @@ import { citeBridge } from "../tiddly-cite/bridge";
 import { findCitations } from "../tiddly-cite/citations";
 import { STYLE_CONFIG } from "../tiddly-cite/config";
 import { savedReferences } from "../tiddly-cite/references";
+import { safeCiteHtml } from "../tiddly-cite/safe-html";
 
 export interface CitationRange {
   from: number;
@@ -26,11 +27,16 @@ export interface CitationRange {
 export const citationRanges = (doc: PmNode): CitationRange[] => {
   const ranges: CitationRange[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isText || !node.text) return;
-    for (const citation of findCitations(node.text)) {
+    if (!node.isTextblock) return;
+    // A citation can go over the lines of a paragraph. Anything else that is not text, such as an image, ends one.
+    const text = node.textBetween(0, node.content.size, undefined, (leaf) =>
+      leaf.type.name === "softBreak" ? "\n" : "\uFFFC",
+    );
+    for (const citation of findCitations(text)) {
+      if (citation.source.includes("\uFFFC")) continue;
       ranges.push({
-        from: pos + citation.start,
-        to: pos + citation.end,
+        from: pos + 1 + citation.start,
+        to: pos + 1 + citation.end,
         source: citation.source,
         items: citation.items,
       });
@@ -69,9 +75,9 @@ const chipsKey = new PluginKey<Formatted>("citationChips");
 const chip = (html: string, view: EditorView, from: number) => {
   const element = document.createElement("span");
   element.className = "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
-  // Weavon's HTML writer escapes library text, so its output is safe to insert.
-  element.innerHTML = html;
+  element.append(...safeCiteHtml(html));
   element.addEventListener("mousedown", (event) => {
+    if (!view.editable) return;
     event.preventDefault();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)));
     view.focus();
@@ -80,7 +86,8 @@ const chip = (html: string, view: EditorView, from: number) => {
 };
 
 const decorations = (state: EditorState, formatted: Formatted, view: () => EditorView | null) => {
-  const { from: selFrom, to: selTo } = state.selection;
+  // A selection in a read-only note is for copying, and keeps the chips.
+  const { from: selFrom, to: selTo } = view()?.editable === false ? { from: -1, to: -1 } : state.selection;
   const found: Decoration[] = [];
   for (const range of citationRanges(state.doc)) {
     const html = formatted.get(range.source);

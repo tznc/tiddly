@@ -101,6 +101,10 @@ pub enum Op {
         /// asset storage as UTF-8. Older versions ignore it and keep their text.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_asset: Option<AssetRef>,
+        /// The Trash entries that changed (`sync::trash`). Older versions ignore them and
+        /// take the whole text.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        entries: BTreeMap<String, Option<String>>,
     },
     Delete,
 }
@@ -143,8 +147,8 @@ impl Change {
 }
 
 /// Fields kept on this device only: `title` is the identity, `revision` and
-/// `bag` are syncadaptor bookkeeping.
-const LOCAL_FIELDS: [&str; 3] = ["title", "revision", "bag"];
+/// `bag` are syncadaptor bookkeeping, and `org-path` is where the file is here.
+const LOCAL_FIELDS: [&str; 4] = ["title", "revision", "bag", "org-path"];
 
 fn is_synced_field(name: &str) -> bool {
     !LOCAL_FIELDS.contains(&name)

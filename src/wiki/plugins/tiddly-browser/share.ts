@@ -1,9 +1,10 @@
 /** Share to Tiddly, the wiki's half: `ShareDialog.tsx` in the shell asked what to do with the page. */
 import { onShellMessage } from "../lib/messages";
+import { placeInStory, wikiStyle } from "../lib/note-view";
 import { openBrowser } from "./browser-state";
 import { linkMarkup, quoteMarkup } from "./note-markup";
 import { addToNote } from "./notes";
-import { pageUrl } from "./page-ref";
+import { buildRef, pageUrl, parseRef } from "./page-ref";
 
 declare const $tw: {
   syncer?: { tiddlerInfo?: Record<string, unknown> };
@@ -11,6 +12,7 @@ declare const $tw: {
     addTiddler(fields: { title: string; text: string; list: string[] }): void;
     addToHistory(title: string): void;
     getTiddlerList(title: string): string[];
+    getTiddlerText(title: string, defaultText?: string): string;
     addEventListener(type: "change", listener: () => void): void;
     removeEventListener(type: "change", listener: () => void): void;
   };
@@ -23,7 +25,8 @@ const isStoryLoaded = () => Boolean($tw.syncer?.tiddlerInfo?.[STORY]);
 
 const show = (title: string): void => {
   const story = $tw.wiki.getTiddlerList(STORY);
-  if (!story.includes(title)) $tw.wiki.addTiddler({ title: STORY, text: "", list: [title, ...story] });
+  const next = placeInStory(story, title, wikiStyle($tw.wiki));
+  $tw.wiki.addTiddler({ title: STORY, text: "", list: next });
   $tw.wiki.addToHistory(title);
 };
 
@@ -35,8 +38,11 @@ export const installShare = (): void => {
     if (typeof url !== "string" || !pageUrl(url)) return;
     if (action === "open") return openBrowser(url);
     const name = String(title || new URL(url).hostname);
+    // The address comes from outside: encoded, it cannot end the link and go on as markup.
+    // A shared address with no place in it stays as it was, without the empty directive.
+    const ref = buildRef({ url, ...parseRef(url) }).replace(/#?:~:$/, "");
     const markup = (format: string) =>
-      text ? quoteMarkup(format, String(text), name, url) : linkMarkup(format, name, url);
+      text ? quoteMarkup(format, String(text), name, ref) : linkMarkup(format, name, ref);
     show(addToNote("", name, markup));
   });
   const onChange = () => {

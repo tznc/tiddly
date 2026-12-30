@@ -57,6 +57,15 @@ pub struct WebCore {
     db: Connection,
 }
 
+/// A file as `export_files` writes it: text, or base64 when it is not UTF-8
+/// (a PDF). Text stays a plain string, as wikis saved before have it.
+#[derive(serde::Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedFile {
+    Text(String),
+    Binary { base64: String },
+}
+
 /// This browser's device keys. They live in memory; the worker saves
 /// `export_secrets` to IndexedDB, unencrypted, like the desktop's file store.
 #[derive(Default)]
@@ -217,12 +226,12 @@ impl WebCore {
     }
 
     /// Reopens a wiki folder that `export_files` saved: JSON `{ "<path under
-    /// the wiki root>": "<file text>" }`.
+    /// the wiki root>": "<file text>" | { "base64": "<bytes>" } }`.
     pub fn from_files(files_json: &str) -> Result<Self, String> {
-        let files: BTreeMap<String, String> = serde_json::from_str(files_json)
+        let files: BTreeMap<String, SavedFile> = serde_json::from_str(files_json)
             .map_err(|error| format!("wiki files are not JSON: {error}"))?;
         let fs = Arc::new(MemFs::default());
-        for (relative, text) in files {
+        for (relative, file) in files {
             let relative = Path::new(&relative);
             if !relative
                 .components()
@@ -234,8 +243,13 @@ impl WebCore {
             if let Some(dir) = path.parent() {
                 fs.create_dir_all(dir).map_err(|error| error.to_string())?;
             }
-            fs.write(&path, text.as_bytes())
-                .map_err(|error| error.to_string())?;
+            let bytes = match file {
+                SavedFile::Text(text) => text.into_bytes(),
+                SavedFile::Binary { base64 } => B64
+                    .decode(base64)
+                    .map_err(|error| format!("{}: {error}", relative.display()))?,
+            };
+            fs.write(&path, &bytes).map_err(|error| error.to_string())?;
         }
         Self::open(fs)
     }
@@ -306,12 +320,15 @@ impl WebCore {
         let (paths, walked) = self.fs.walk_files(root, &|_| true);
         walked.map_err(|error| error.to_string())?;
         for path in paths {
-            let text = self
-                .fs
-                .read_to_string(&path)
-                .map_err(|error| error.to_string())?;
+            let bytes = self.fs.read(&path).map_err(|error| error.to_string())?;
+            let file = String::from_utf8(bytes).map_or_else(
+                |error| SavedFile::Binary {
+                    base64: B64.encode(error.as_bytes()),
+                },
+                SavedFile::Text,
+            );
             let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-            files.insert(relative.to_string_lossy().into_owned(), text);
+            files.insert(relative.to_string_lossy().into_owned(), file);
         }
         serde_json::to_string(&files).map_err(|error| error.to_string())
     }
@@ -361,6 +378,7 @@ impl WebCore {
 
     /// One sync round (push, then pull), as desktop's `sync_now`.
     fn sync_round(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
+        self.store.readable_for_sync()?;
         self.sync.begin_round(wiki_id)?;
         match self.round_with_cached_key(wiki_id) {
             // The key was rotated (a device or member removed): fetch it again, once.
@@ -419,6 +437,7 @@ impl WebCore {
             "pending": pending,
             "nextRoundAt": next_round_at.map(|at| at.to_rfc3339()),
             "queuePosition": queue_position,
+            "unreadableFile": self.store.unreadable_file(),
         }))
     }
 
@@ -613,6 +632,7 @@ impl WebCore {
             current_wiki: Some(wiki.clone()),
             recent_wikis: vec![wiki],
             mobile_wikis: Vec::new(),
+            startup_error: None,
         }
     }
 }

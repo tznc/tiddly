@@ -6,7 +6,7 @@ import type { CiteSourceStatus } from "../../bridge";
 import { AUTO_BIBLIOGRAPHY_CONFIG, STYLE_CONFIG } from "./config";
 import { type CiteSettingsApi, CitationSettingsDialog, type SettingsWiki } from "./settings";
 
-const setup = (sources: CiteSourceStatus[], zoteroError: string | null = null) => {
+const setup = (sources: CiteSourceStatus[], zoteroError: string | null = null, onOpenChange = () => {}) => {
   let current = sources;
   const api: CiteSettingsApi = {
     cite_sources: vi.fn(async () => current),
@@ -34,7 +34,7 @@ const setup = (sources: CiteSourceStatus[], zoteroError: string | null = null) =
     getText: (title) => texts.get(title) ?? "",
     setText: vi.fn((title: string, text: string) => void texts.set(title, text)),
   };
-  render(<CitationSettingsDialog api={api} onOpenChange={() => {}} open wiki={wiki} />);
+  render(<CitationSettingsDialog api={api} onOpenChange={onOpenChange} open wiki={wiki} />);
   return { api, wiki, texts, user: userEvent.setup() };
 };
 
@@ -67,19 +67,21 @@ describe("CitationSettingsDialog", () => {
         error: "Weavon wrote invalid CSL-JSON",
       },
     ]);
-    const row = (await screen.findByText("/papers/library.bib")).closest("li")!;
+    const row = (await screen.findByText("library.bib")).closest("li")!;
+    expect(within(row).getByText("/papers")).toBeTruthy();
+    expect(within(row).getByTitle("/papers/library.bib")).toBeTruthy();
     expect(within(row).getByText("12 sources")).toBeTruthy();
     expect(await screen.findByText("Weavon wrote invalid CSL-JSON")).toBeTruthy();
-    await user.click(within(row).getByRole("button", { name: "Remove" }));
+    await user.click(within(row).getByRole("button", { name: "Remove library.bib" }));
     expect(api.cite_remove_source).toHaveBeenCalledWith("/papers/library.bib");
-    await waitFor(() => expect(screen.queryByText("/papers/library.bib")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("library.bib")).toBeNull());
   });
 
   it("adds library files chosen in the file dialog", async () => {
     const { api, user } = setup([]);
     await user.click(await screen.findByRole("button", { name: "Add library file…" }));
     expect(api.cite_add_source).toHaveBeenCalledWith("/papers/new.bib");
-    expect(await screen.findByText("/papers/new.bib")).toBeTruthy();
+    expect(await screen.findByText("new.bib")).toBeTruthy();
   });
 
   it("saves the citation style, APA by default", async () => {
@@ -98,5 +100,53 @@ describe("CitationSettingsDialog", () => {
       }),
     );
     expect(texts.get(AUTO_BIBLIOGRAPHY_CONFIG)).toBe("yes");
+  });
+
+  it("keeps the error of each file that failed, after a later file succeeds", async () => {
+    const { api, user } = setup([]);
+    vi.mocked(api.pick_bibliography_files).mockResolvedValue(["/a.txt", "/b.txt", "/c.bib"]);
+    vi.mocked(api.cite_add_source)
+      .mockRejectedValueOnce("Not a bibliography file: /a.txt")
+      .mockRejectedValueOnce("Not a bibliography file: /b.txt");
+    await user.click(await screen.findByRole("button", { name: "Add library file…" }));
+    await waitFor(() => expect(api.cite_add_source).toHaveBeenCalledTimes(3));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Not a bibliography file: /a.txt\nNot a bibliography file: /b.txt");
+    expect(screen.getByRole("button", { name: "Add library file…" }).nextElementSibling).toBe(alert);
+  });
+
+  it("survives an error that clears where scrollIntoView returns a Promise", async () => {
+    const scrollIntoView = vi.fn(() => Promise.resolve());
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const { api, user } = setup([]);
+      vi.mocked(api.cite_add_source).mockRejectedValueOnce("Not a bibliography file: /a.txt");
+      const add = await screen.findByRole("button", { name: "Add library file…" });
+      await user.click(add);
+      await screen.findByRole("alert");
+      expect(scrollIntoView).toHaveBeenCalled();
+      await user.click(add);
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it("closes with Done", async () => {
+    const onOpenChange = vi.fn();
+    const { user } = setup([], null, onOpenChange);
+    await user.click(await screen.findByRole("button", { name: "Done" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("takes the focus itself on open, so Enter does not turn Zotero on", async () => {
+    const { api, user } = setup([]);
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    await user.keyboard("{Enter}");
+    expect(api.cite_add_source).not.toHaveBeenCalled();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("switch", { name: "Use Zotero on this computer" }));
   });
 });

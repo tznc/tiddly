@@ -1,8 +1,9 @@
 import { Node } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import type { MouseEvent } from "react";
 
-import { WikitextPreview } from "../WikitextPreview";
-import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { fieldKeys, focusBlock, useBlockFocus } from "../useBlockFocus";
+import { BlockPlaceholder, BlockPreview } from "./blockPreview";
 
 function macroCallSource(name: string, argsSource: string): string {
   return argsSource ? `<<${name} ${argsSource}>>` : `<<${name}>>`;
@@ -12,6 +13,13 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
   const focused = useBlockFocus(editor, getPos, node);
   const name = String(node.attrs.name ?? "");
   const argsSource = String(node.attrs.argsSource ?? "");
+  if (!focused && !name && !argsSource) {
+    return (
+      <NodeViewWrapper data-block="macroCallBlock">
+        <BlockPlaceholder editor={editor} getPos={getPos} label="Empty macro" />
+      </NodeViewWrapper>
+    );
+  }
 
   if (!focused) {
     return (
@@ -20,7 +28,13 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
         onClick={() => focusBlock(editor, getPos)}
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={macroCallSource(name, argsSource)} inline title={extension.options.tiddlerTitle} />
+        <BlockPreview
+          editor={editor}
+          getPos={getPos}
+          text={macroCallSource(name, argsSource)}
+          inline
+          title={extension.options.tiddlerTitle}
+        />
       </NodeViewWrapper>
     );
   }
@@ -28,7 +42,13 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
   return (
     <NodeViewWrapper
       data-block="macroCallBlock"
+      // A press on the brackets, padding or gaps would take the focus from the form and close it.
+      onMouseDown={(event: MouseEvent) => {
+        if ((event.target as Element).tagName !== "INPUT") event.preventDefault();
+      }}
       className="flex items-center gap-2 rounded-[8px] border border-border bg-foreground/2 p-2 font-mono text-sm"
+      data-form=""
+      onKeyDown={fieldKeys(editor, getPos)}
     >
       <span className="text-muted-foreground">{"<<"}</span>
       <input

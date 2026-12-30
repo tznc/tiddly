@@ -16,11 +16,13 @@ import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
+import { orgaPatch } from "./orga-patch";
 import { uniqueReactIds } from "./react-ids";
 import { inlineFontsourceCss } from "./font-faces";
 
 // TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
-// sets it: Cloudflare Pages serves files up to 25 MiB. The desktop build stays readable.
+// sets it, since Cloudflare Pages serves files up to 25 MiB, and so does `vite build` for the
+// app. Set it to 0 for a readable release build.
 const esbuildBuild = <T extends BuildOptions>(options: T) =>
   esbuildRawBuild({
     ...options,
@@ -167,11 +169,18 @@ const SRS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+// Outside the tiddly-srs pack: notes keep their cloze words while the Flashcards preview is off.
 const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-srs/cloze-rule.js",
+  title: "$:/plugins/tauri-shim/cloze-rule.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "wikirule",
   ...TiddlerBuilder,
+};
+
+const SRS_CLOZE_MARKDOWN_TIDDLER: TiddlerHeader = {
+  ...SRS_CLOZE_RULE_TIDDLER,
+  title: "$:/plugins/tauri-shim/cloze-markdown.js",
+  moduleType: "startup",
 };
 
 const BABEL_TIDDLER: TiddlerHeader = {
@@ -432,6 +441,7 @@ const docsSourceFile = path.join(docsSourceDir, "index.tsx");
 const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
 const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
+const srsClozeMarkdownSourceFile = path.join(srsSourceDir, "cloze-markdown.ts");
 const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const uiKitSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-ui");
@@ -469,6 +479,7 @@ const generatedCollabTid = path.join(tiddlersDir, "tiddly-collab.tid");
 const generatedDocsTid = path.join(tiddlersDir, "tiddly-docs.tid");
 const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.tid");
+const generatedSrsClozeMarkdownTid = path.join(tiddlersDir, "tiddly-srs-cloze-markdown.tid");
 const generatedBabelTid = path.join(tiddlersDir, "tiddly-org-babel.tid");
 const generatedBabelRuleTid = path.join(tiddlersDir, "tiddly-org-babel-rule.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
@@ -862,6 +873,8 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
@@ -1063,20 +1076,24 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     );
   }
 
-  async function generateSrsClozeRuleTiddler() {
-    const result = await esbuildBuild({
-      entryPoints: [srsClozeRuleSourceFile],
-      bundle: true,
-      format: "cjs",
-      platform: "browser",
-      target: "es2020",
-      legalComments: "none",
-      write: false,
-    });
-
-    const code = result.outputFiles[0].text;
+  async function generateSrsClozeTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      [srsClozeRuleSourceFile, generatedSrsClozeRuleTid, SRS_CLOZE_RULE_TIDDLER],
+      [srsClozeMarkdownSourceFile, generatedSrsClozeMarkdownTid, SRS_CLOZE_MARKDOWN_TIDDLER],
+    ];
     await fs.mkdir(tiddlersDir, { recursive: true });
-    await fs.writeFile(generatedSrsClozeRuleTid, `${SRS_CLOZE_RULE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+    for (const [entry, tid, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [entry],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+      });
+      await fs.writeFile(tid, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
   }
 
   /** tiddly-cite: the citation widget, the wikirule that emits it and the reference sync (no React). */
@@ -1122,6 +1139,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         legalComments: "none",
         write: false,
         external: ["$:/core/modules/widgets/widget.js"],
+        plugins: [orgaPatch],
       });
       await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
     }
@@ -1289,6 +1307,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         minify: true,
         write: false,
         external: ["$:/core/modules/widgets/widget.js"],
+        plugins: [orgaPatch],
       });
       await fs.writeFile(output, `${header.toHeader()}\n\n${bundle.outputFiles[0].text}\n`, "utf8");
     }
@@ -1562,7 +1581,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateCollabTiddler(),
       generateDocsTiddler(),
       generateSrsTiddler(),
-      generateSrsClozeRuleTiddler(),
+      generateSrsClozeTiddlers(),
       generateBabelTiddlers(),
       generateCiteTiddlers(),
       generateOrgMacroTiddlers(),
@@ -1630,9 +1649,24 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
             moduleType: "tiddly-save-transform",
           },
           {
+            entryPoint: path.join(editorSourceDir, "note-links.ts"),
+            title: "$:/plugins/tiddly-editor/note-links.js",
+            moduleType: "startup",
+          },
+          {
             entryPoint: path.join(editorSourceDir, "link-relinker.ts"),
             title: "$:/plugins/tiddly-editor/link-relinker.js",
             moduleType: "relinker",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "tree-relinker.ts"),
+            title: "$:/plugins/tiddly-editor/tree-relinker.js",
+            moduleType: "relinker",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-read-embed.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-read-embed.js",
+            moduleType: "startup",
           },
         ],
         tailwindSources: [editorSourceDir],
@@ -1668,6 +1702,9 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
   return {
     name: "tiddlywiki-build",
     api: { build: queueBuild },
+    configResolved({ command }) {
+      if (command === "build") process.env.TIDDLY_MINIFY_WIKI ??= "1";
+    },
     async buildStart() {
       watchTargets.forEach((target) => {
         this.addWatchFile(target);

@@ -23,8 +23,10 @@ export type ReminderV1 = {
   /** Only meaningful for `once` reminders — recurring reminders never set this. */
   done: boolean;
   doneAt?: string;
-  /** Last time a recurring (`interval`/`weekly`) reminder was marked done; advances the next occurrence. */
+  /** When a recurring reminder was marked done, or its due time if marked early; advances the next occurrence. */
   lastCompletedAt?: string;
+  /** When the current occurrence of a recurring reminder is due instead, after a snooze. */
+  snoozedUntil?: string;
 };
 
 export type ReminderStoreV1 = {
@@ -89,7 +91,23 @@ export function markReminderDone(reminder: ReminderV1, now: Date): ReminderV1 {
   if (reminder.schedule.type === "once") {
     return { ...reminder, done: true, doneAt: now.toISOString() };
   }
-  return { ...reminder, lastCompletedAt: now.toISOString() };
+  const { snoozedUntil: _snoozedUntil, ...rest } = reminder;
+  // A tick before the due time completes the occurrence shown, so the next date must be after it.
+  // The scheduled time counts here: a snoozed time would skip every occurrence before it.
+  const due = computeDueDate(rest, now);
+  const completed = due.getTime() > now.getTime() ? due : now;
+  return { ...rest, lastCompletedAt: completed.toISOString() };
+}
+
+/** Delays a `once` reminder, or only the current occurrence of a recurring one. */
+export function snoozeReminder(reminder: ReminderV1, until: string): ReminderV1 {
+  if (reminder.schedule.type === "once") return { ...reminder, schedule: { type: "once", at: until } };
+  return { ...reminder, snoozedUntil: until };
+}
+
+/** The snooze, unless a later tick ended it: an older app version ticks without removing `snoozedUntil`. */
+export function activeSnooze({ snoozedUntil, lastCompletedAt }: ReminderV1): string | undefined {
+  return snoozedUntil && lastCompletedAt && snoozedUntil < lastCompletedAt ? undefined : snoozedUntil;
 }
 
 /** Undo `markReminderDone` — restores a completed `once` reminder, or resets a recurring reminder's cycle. */
@@ -109,10 +127,16 @@ function scheduleKey(schedule: ReminderSchedule): string {
   return `weekly ${schedule.time} ${schedule.daysOfWeek.join()}`;
 }
 
-/** Applies an edit. A completed reminder with a new schedule is due again. */
-export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule): ReminderV1 {
-  const edited = { ...reminder, text, schedule };
-  if (!reminder.done || scheduleKey(schedule) === scheduleKey(reminder.schedule)) return edited;
+/** Applies an edit. A new schedule counts from now, and makes a completed reminder due again. */
+export function editReminder(reminder: ReminderV1, text: string, schedule: ReminderSchedule, now: Date): ReminderV1 {
+  if (scheduleKey(schedule) === scheduleKey(reminder.schedule)) return { ...reminder, text, schedule };
+  const { snoozedUntil: _snoozedUntil, ...rest } = reminder;
+  const edited = { ...rest, text, schedule };
+  if (!reminder.done) {
+    // An early tick stored the due time of the old schedule.
+    const early = Date.parse(edited.lastCompletedAt ?? "") > now.getTime();
+    return early ? { ...edited, lastCompletedAt: now.toISOString() } : edited;
+  }
   const { doneAt, ...open } = edited;
   // If it now repeats, the next date follows the completion, not the day it was created.
   return { ...open, done: false, lastCompletedAt: doneAt };
@@ -164,6 +188,8 @@ function nextWeeklyOccurrence(daysOfWeek: number[], hours: number, minutes: numb
  * ahead to "the next one after today".
  */
 export function computeDueDate(reminder: ReminderV1, _now: Date): Date {
+  const snooze = activeSnooze(reminder);
+  if (snooze) return new Date(snooze);
   const schedule = reminder.schedule;
   if (schedule.type === "once") {
     return new Date(schedule.at);
@@ -262,6 +288,15 @@ export function formatScheduleSummary(schedule: ReminderSchedule): string {
   return `${dayLabel} at ${formatTimeOfDay(hours, minutes)}`;
 }
 
+/** "Done Today, 2:23 PM", or "Done Dec 23, 2026" for another day. `null` when `doneAt` can't be read. */
+export function formatDoneSummary(doneAt: string | undefined, now: Date): string | null {
+  const date = new Date(doneAt ?? "");
+  if (Number.isNaN(date.getTime())) return null;
+  return isSameCalendarDay(date, now)
+    ? `Done Today, ${date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : `Done ${date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+}
+
 /** Reminders that are due now (overdue or due today) — used for the sidebar badge count. */
 export function countActiveReminders(items: ReminderV1[], now: Date): number {
   const groups = groupReminders(items, now);
@@ -311,3 +346,12 @@ export const QUICK_PRESETS: QuickPreset[] = [
     build: (now) => ({ type: "weekly", time: "09:00", daysOfWeek: [now.getDay()] }),
   },
 ];
+
+/** The presets whose label is true at `now`. The first one is what Enter and Save use. */
+export function quickPresets(now: Date): QuickPreset[] {
+  return QUICK_PRESETS.filter((preset) => {
+    if (preset.id === "this-evening") return now.getHours() < 18;
+    if (preset.id === "later-today") return isSameCalendarDay(addHours(now, 3), now);
+    return true;
+  });
+}

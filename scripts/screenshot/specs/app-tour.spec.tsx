@@ -3,6 +3,7 @@ import { it, expect } from "vitest";
 import App from "../../../src/App";
 import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
+import { emitEvent } from "../../../tests/setup";
 import { captureDocument } from "../capture";
 
 const viewport = { width: 1440, height: 900 };
@@ -156,7 +157,7 @@ it("captures the app tour in light and dark", async () => {
     expectations: ["The Workflows view lists 'Daily journal page' with a daily trigger."],
   });
 
-  await user.click(await iframeQueries.findByRole("button", { name: "Switch to dark" }));
+  emitEvent("toggle-theme", false);
   await waitFor(() => expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true));
   await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
   await iframeQueries.findByText("Notes", { selector: "h2" });

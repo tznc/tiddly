@@ -50,7 +50,7 @@ fn counts(conn: &Connection, wiki_root: &str) -> (usize, usize) {
 }
 
 #[test]
-fn startup_open_runs_full_index_and_filters_system_and_draft_tiddlers() {
+fn first_graph_read_runs_full_index_and_filters_system_and_draft_tiddlers() {
     let temp = tempdir().unwrap();
     let wiki_root = temp.path().join("wiki-a");
     fs::create_dir_all(wiki_root.join("tiddlers")).unwrap();
@@ -70,7 +70,7 @@ fn startup_open_runs_full_index_and_filters_system_and_draft_tiddlers() {
 
     let canonical = fs::canonicalize(wiki_root).unwrap();
     let wiki_root_str = canonical.display().to_string();
-    let conn = open_conn(temp.path());
+    let conn = app.indexed_connection().unwrap();
 
     let status = graph::status(&conn, &wiki_root_str).unwrap();
     assert!(status.ready);
@@ -104,7 +104,7 @@ fn incremental_update_delete_and_rename_keep_index_consistent() {
 
     let canonical = fs::canonicalize(wiki_root).unwrap();
     let wiki_root_str = canonical.display().to_string();
-    let conn = open_conn(temp.path());
+    let conn = app.indexed_connection().unwrap();
 
     let alpha = app.get_tiddler("Alpha").unwrap();
     let beta = app.get_tiddler("Beta").unwrap();
@@ -226,4 +226,54 @@ fn graph_write_failure_does_not_block_core_tiddler_save() {
 
     let saved = app.get_tiddler("SafeSave").unwrap();
     assert_eq!(saved.get("title").map(String::as_str), Some("SafeSave"));
+}
+
+#[test]
+fn tree_cards_are_joined_to_their_parent_after_a_save_and_a_reindex() {
+    let temp = tempdir().unwrap();
+    let conn = open_conn(temp.path());
+    graph::init_schema(&conn).unwrap();
+    let card = |title: &str, parent: &str| {
+        let fields = field_map([
+            ("title", title),
+            ("text", "Body"),
+            ("tree-root", "Trip"),
+            ("tree-parent", parent),
+        ]);
+        (title.to_string(), fields)
+    };
+    let notes = vec![
+        card("Trip/Card 2", "Trip/Card 1"),
+        card("Trip/Card 1", "Trip"),
+        (
+            "Trip".to_string(),
+            field_map([("title", "Trip"), ("text", "")]),
+        ),
+        // A parent alone does not make a card.
+        (
+            "Loose".to_string(),
+            field_map([("title", "Loose"), ("tree-parent", "Trip")]),
+        ),
+    ];
+    let joined = |wiki: &str| -> Vec<(String, String, String)> {
+        graph::network(&conn, wiki)
+            .unwrap()
+            .edges
+            .into_iter()
+            .map(|edge| (edge.source, edge.target, edge.relation))
+            .collect()
+    };
+    let to = |source: &str, target: &str| (source.into(), target.into(), "card".into());
+    let expected = vec![to("Trip/Card 1", "Trip"), to("Trip/Card 2", "Trip/Card 1")];
+
+    graph::full_reindex(&conn, "full", &notes, "20260101000000000", "startup").unwrap();
+    assert_eq!(joined("full"), expected);
+    // Saved one by one, a card can come before its parent.
+    for (title, fields) in &notes {
+        graph::incremental_upsert(&conn, "saved", title, fields, "20260101000000000").unwrap();
+    }
+    assert_eq!(joined("saved"), expected);
+
+    let detail = graph::node_detail(&conn, "full", "Trip", &notes).unwrap();
+    assert!(detail.backlinks.is_empty());
 }

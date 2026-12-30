@@ -67,6 +67,13 @@ describe("a window for one note", () => {
     expect(closeWindow).not.toHaveBeenCalled();
   });
 
+  it("opens the first link in another window, when the story did not change at start", () => {
+    const { openWindow, show, story } = start({ note: "Ana", canOpenWindows: true });
+    show("Le Guin", "Ana");
+    expect(openWindow).toHaveBeenCalledExactlyOnceWith("Le Guin");
+    expect(story()).toEqual(["Ana"]);
+  });
+
   it("opens a link in another window", () => {
     const { openWindow, show, story } = noteWindow();
     show("Ana", "Le Guin");

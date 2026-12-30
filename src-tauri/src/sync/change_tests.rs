@@ -109,6 +109,13 @@ fn diff_lists_changed_and_removed_fields_only() {
 }
 
 #[test]
+fn the_place_of_an_org_file_stays_on_this_device() {
+    let old = fields(&[("org-path", "Trip.org")]);
+    let new = fields(&[("org-path", "sub/Trip.org")]);
+    assert!(diff_fields(Some(&old), &new).is_empty());
+}
+
+#[test]
 fn per_device_and_draft_tiddlers_are_not_synced() {
     for title in [
         "$:/StoryList",
@@ -147,6 +154,7 @@ fn change_round_trips_through_bytes() {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -172,6 +180,7 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
             text: Some(vec![0, 1, 2, 255]),
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     };
     let bytes = change.to_bytes();

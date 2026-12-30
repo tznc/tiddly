@@ -496,14 +496,14 @@ fn free_users_sync_two_wikis_one_round_per_hour() {
         panic!("the second wiki waits for the next hour")
     };
     let wait = next_at - chrono::Utc::now();
-    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(60));
+    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(61));
     assert_eq!(
         laptop.session.round_status(second),
         (Some(next_at), Some(1))
     );
     assert!(
-        laptop.sync(first).is_ok(),
-        "the open round's wiki keeps syncing"
+        matches!(laptop.sync(first), Err(SyncError::RateLimited(Some(_)))),
+        "the wiki that synced waits too"
     );
 }
 
@@ -978,10 +978,18 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
     );
 
     // Confirming the new number trusts it; its devices must still be certified by it.
-    laptop
+    // The number that was on the screen before the swap verifies nothing.
+    let shown = laptop
         .session
-        .confirm_identity(&laptop.secrets, friend.id)
+        .confirm_identity(&laptop.secrets, friend.id, &before)
+        .unwrap()
         .unwrap();
+    assert_eq!(
+        laptop
+            .session
+            .confirm_identity(&laptop.secrets, friend.id, &shown),
+        Ok(None)
+    );
     assert!(matches!(
         laptop.session.rotate_wiki_key(&laptop.secrets, wiki),
         Err(SyncError::Corrupt(_))

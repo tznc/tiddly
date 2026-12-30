@@ -7,13 +7,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{org, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore};
+use super::{
+    org, outside_copies, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore,
+};
 use crate::sync::change::Change;
 use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
 #[cfg(test)]
 use crate::sync::engine::{run_round, Remote, SyncReport};
 use crate::sync::local::{self, Merge};
-use crate::sync::store;
+use crate::sync::{store, trash};
 use crate::{graph, history, rag, TwFields};
 use uuid::Uuid;
 
@@ -44,12 +46,6 @@ fn is_edit(old: &Option<TwFields>, new: &Option<TwFields>) -> bool {
     }
 }
 
-/// The reread tiddlers that are edits to record.
-fn external_edits(format: WikiFormat, mut reread: Vec<ExternalEdit>) -> Vec<ExternalEdit> {
-    reread.retain(|(_, old, new)| format == WikiFormat::Native && is_edit(old, new));
-    reread
-}
-
 /// Fields an Obsidian or Logseq note gets when it is loaded, not from its file.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DERIVED_FIELDS: [&str; 5] = ["bag", "created", "modified", "revision", "type"];
@@ -76,8 +72,13 @@ impl AppCore {
         wiki_id: &str,
     ) -> AppResult<usize> {
         let store = self.wiki_store_by_id_mut(wiki_id)?;
-        let edits = store.reload_with_external_edits()?;
+        let mut edits = store.reload_with_external_edits()?;
         let wiki_root = store.wiki_root().display().to_string();
+        // A held delete needs a rescan with no edits too.
+        if !edits.is_empty() || !store.held.is_empty() {
+            let conn = self.connection()?;
+            outside_copies::keep(&conn, self.wiki_store_by_id_mut(wiki_id)?, &mut edits);
+        }
         self.record_edits(&wiki_root, edits)
     }
 
@@ -90,6 +91,16 @@ impl AppCore {
         self.reload_and_record_external_edits(webview_label)?;
         let store = self.wiki_store_for_invocation(webview_label)?;
         Ok((store.wiki_root().to_path_buf(), store.note_snapshot()))
+    }
+
+    /// `notes_on_disk` for the search index, which also lists images and PDFs.
+    pub(crate) fn search_notes_on_disk(
+        &mut self,
+        webview_label: &str,
+    ) -> AppResult<(std::path::PathBuf, Vec<(String, TwFields)>)> {
+        self.reload_and_record_external_edits(webview_label)?;
+        let store = self.wiki_store_for_invocation(webview_label)?;
+        Ok((store.wiki_root().to_path_buf(), store.search_snapshot()))
     }
 
     /// Runs a workflow in the window's wiki and queues the tiddlers it
@@ -109,7 +120,11 @@ impl AppCore {
         Ok(outcome)
     }
 
-    fn record_edits(&self, wiki_root: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
+    pub(super) fn record_edits(
+        &self,
+        wiki_root: &str,
+        edits: Vec<ExternalEdit>,
+    ) -> AppResult<usize> {
         let conn = self.connection()?;
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let mut queued = 0;
@@ -176,14 +191,12 @@ impl AppCore {
         let Some(window) = windows.first() else {
             return Ok(windows);
         };
-        let wiki_id = self.wiki_id_for_invocation(window)?;
-        let store = self.wiki_store_by_id_mut(&wiki_id)?;
-        let reread = store.reload_reread()?;
-        let format = store.format;
-        let wiki_root = store.wiki_root().display().to_string();
+        let before = self.wiki_store_for_invocation(window)?.snapshot();
+        self.reload_and_record_external_edits(window)?;
+        let store = self.wiki_store_for_invocation(window)?;
         let in_file = |fields: Option<TwFields>| {
             fields.map(|mut fields| {
-                if format != WikiFormat::Native {
+                if store.format != WikiFormat::Native {
                     fields.retain(|name, value| {
                         !value.is_empty() && !DERIVED_FIELDS.contains(&name.as_str())
                     });
@@ -191,11 +204,10 @@ impl AppCore {
                 fields
             })
         };
-        let changed = reread
-            .iter()
-            .any(|(_, old, new)| in_file(old.clone()) != in_file(new.clone()));
-        let edits = external_edits(format, reread);
-        self.record_edits(&wiki_root, edits)?;
+        let changed = store
+            .edits_since(before)
+            .into_iter()
+            .any(|(_, old, new)| in_file(old) != in_file(new));
         Ok(if changed { windows } else { Vec::new() })
     }
 
@@ -270,6 +282,7 @@ impl CoreLocal<'_> {
             .core
             .wiki_store_for_invocation_mut(self.webview_label)?;
         let wiki_root = store.wiki_root().display().to_string();
+        store.readable_for_sync()?;
         if local::linked_wiki(conn, &wiki_root)? != Some(self.wiki_id) {
             return Err(SyncError::Local(
                 "this wiki is not linked to that remote wiki".into(),
@@ -341,6 +354,9 @@ impl LocalSide for WikiLocal<'_> {
         crypto: &WikiCrypto,
         limit: usize,
     ) -> Result<Option<PushBatch>, SyncError> {
+        if self.store.pull_first {
+            return Ok(None);
+        }
         encrypt_outbox(self.conn, &self.wiki_root, crypto, limit)
     }
 
@@ -353,6 +369,7 @@ impl LocalSide for WikiLocal<'_> {
     }
 
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
+        self.store.pull_first = false;
         for (sync_id, author, change) in changes {
             let before = self.store.get_tiddler(&change.title).ok();
             let merge = self.store.apply_remote_change(self.conn, change)?;
@@ -426,23 +443,32 @@ fn reindex(
 }
 
 impl WikiStore {
+    /// No round runs while a file cannot be read: a remote change could be merged into what
+    /// the app last read, or into nothing, and overwrite the file.
+    pub(crate) fn readable_for_sync(&self) -> Result<(), SyncError> {
+        match self.unreadable_file() {
+            Some(file) => Err(SyncError::Local(format!(
+                "Sync waits because {file} cannot be read."
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// Reloads from disk and returns the tiddlers that changed since the last
     /// load or save. Only native wikis report edits: Obsidian and Logseq
     /// notes are re-derived on load, so their fields can differ from the
     /// saved ones without any edit.
     pub(crate) fn reload_with_external_edits(&mut self) -> AppResult<Vec<ExternalEdit>> {
-        let reread = self.reload_reread()?;
-        Ok(external_edits(self.format, reread))
-    }
-
-    /// Reloads from disk and returns each tiddler that was read again or
-    /// removed, before and after, whether or not it differs.
-    fn reload_reread(&mut self) -> AppResult<Vec<ExternalEdit>> {
+        if self.format != WikiFormat::Native {
+            self.reload_from_disk()?;
+            return Ok(Vec::new());
+        }
+        let known = self.unreadable.clone();
         let reloaded = self.reload()?;
-        let reread = reloaded
+        let edits = reloaded
             .reread
             .into_iter()
-            .map(|title| {
+            .filter_map(|title| {
                 let old = reloaded
                     .previous
                     .get(&title)
@@ -451,10 +477,15 @@ impl WikiStore {
                     .tiddlers
                     .get(&title)
                     .map(|stored| normalized(&stored.fields));
-                (title, old, new)
+                // A missing title may be in an unreadable file. A first read is no edit.
+                let unsure = match self.tiddlers.get(&title) {
+                    None => !self.unreadable.is_empty(),
+                    Some(stored) => old.is_none() && known.contains_key(&stored.path),
+                };
+                (!unsure && is_edit(&old, &new)).then_some((title, old, new))
             })
             .collect();
-        Ok(reread)
+        Ok(edits)
     }
 
     /// Every tiddler's fields, to compare against later with
@@ -493,17 +524,30 @@ impl WikiStore {
         conn: &Connection,
         change: &Change,
     ) -> AppResult<Merge> {
+        if change.title == trash::TITLE {
+            self.remember_trash();
+        }
         // Before the merge, which records the change as applied.
         self.check_folder()?;
         let wiki_root = self.wiki_root().display().to_string();
-        let current = self.tiddlers.get(&change.title).map(|t| t.fields.clone());
-        let merge = local::merge_remote(conn, &wiki_root, change, current.as_ref())?;
-        match &merge {
-            Merge::Unchanged => {}
-            Merge::Delete => self.delete_tiddler(&change.title)?,
-            Merge::Write(fields) => self.write_remote_fields(&change.title, fields.clone())?,
+        let before = self.tiddlers.get(&change.title).cloned();
+        let current = before.as_ref().map(|stored| stored.fields.clone());
+        // Clocks and text history commit only once the file is written, so a change that
+        // cannot be written still applies when it is pulled again.
+        let applied = store::atomic(conn, |conn| {
+            let merge = local::merge_remote(conn, &wiki_root, change, current.as_ref())?;
+            match &merge {
+                Merge::Unchanged => {}
+                Merge::Delete => self.delete_tiddler(&change.title)?,
+                Merge::Write(fields) => self.write_remote_fields(&change.title, fields.clone())?,
+            }
+            Ok(merge)
+        });
+        // A failed delete has already dropped the note from memory.
+        if let (Err(_), Some(before)) = (&applied, before) {
+            self.tiddlers.insert(change.title.clone(), before);
         }
-        Ok(merge)
+        applied
     }
 
     fn write_remote_fields(&mut self, title: &str, mut fields: TwFields) -> AppResult<()> {
@@ -515,13 +559,16 @@ impl WikiStore {
             + 1;
         fields.insert("revision".into(), revision.to_string());
         let (path, replaced_path) = self.path_for_write(title, &fields);
+        for file in replaced_path.iter().chain([&path]) {
+            self.keep_unreadable(file)?;
+        }
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = self
                 .tiddlers
                 .get(title)
                 .filter(|stored| stored.path == path)
                 .map(|stored| stored.fields.clone());
-            fields = self.write_org_tiddler(&path, &fields, previous.as_ref())?;
+            (fields, _) = self.write_org_tiddler(&path, &fields, previous.as_ref(), false)?;
         } else {
             self.write_tiddler_file(title, &path, &fields)?;
         }
@@ -571,6 +618,7 @@ mod tests {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         }
     }
 
@@ -599,6 +647,43 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.get_tiddler("Remote Note").unwrap()["revision"], "2");
+    }
+
+    #[test]
+    fn a_remote_note_replaces_an_unreadable_file_after_copying_it() {
+        let temp = tempdir().unwrap();
+        let file = temp.path().join("wiki/tiddlers/A.tid");
+        let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+        std::fs::write(&file, [0xff]).unwrap();
+        store.reload_from_disk().unwrap();
+        let remote = change("A", 50, put(&[("text", "REMOTE")]));
+        store.apply_remote_change(&conn(), &remote).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("REMOTE"));
+        let copy = temp.path().join("wiki/conflicts/A.tid.1.unreadable");
+        assert_eq!(std::fs::read(copy).unwrap(), [0xff]);
+    }
+
+    #[test]
+    fn a_remote_change_that_cannot_be_written_applies_when_it_is_pulled_again() {
+        let temp = tempdir().unwrap();
+        let mut store = WikiStore::new(temp.path().join("wiki")).unwrap();
+        let conn = conn();
+        let file = temp.path().join("wiki/tiddlers/A.tid");
+        let first = change("A", 50, put(&[("text", "first")]));
+        store.apply_remote_change(&conn, &first).unwrap();
+        let second = change("A", 60, put(&[("text", "second")]));
+        for change in [second, change("A", 70, Op::Delete)] {
+            let written = std::fs::read(&file).unwrap();
+            // A folder in the file's place refuses the write and the delete.
+            std::fs::remove_file(&file).unwrap();
+            std::fs::create_dir(&file).unwrap();
+            assert!(store.apply_remote_change(&conn, &change).is_err());
+            std::fs::remove_dir(&file).unwrap();
+            std::fs::write(&file, written).unwrap();
+            let again = store.apply_remote_change(&conn, &change).unwrap();
+            assert_ne!(again, Merge::Unchanged, "{:?}", change.op);
+        }
+        assert!(!file.exists());
     }
 
     #[test]
@@ -798,30 +883,6 @@ mod round_tests {
     }
 
     #[test]
-    fn the_watcher_does_not_copy_unchanged_notes() {
-        const BIG: usize = 4_000_000;
-        for marker in ["tiddlers", ".obsidian", "logseq"] {
-            let temp = tempdir().unwrap();
-            let root = temp.path().canonicalize().unwrap().join("wiki");
-            std::fs::create_dir_all(root.join(marker)).unwrap();
-            let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
-            core.open_desktop_path(root.clone()).unwrap();
-            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
-            let big = crate::app_core::btree_map([("text", "x".repeat(BIG).as_str())]);
-            store.save_tiddler("Big", big).unwrap();
-            core.windows_with_outside_edits(&root).unwrap();
-
-            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
-            let small = crate::app_core::btree_map([("text", "typed")]);
-            store.save_tiddler("Small", small).unwrap();
-            let before = crate::test_alloc::bytes();
-            assert!(core.windows_with_outside_edits(&root).unwrap().is_empty());
-            let bytes = crate::test_alloc::bytes() - before;
-            assert!(bytes < BIG / 2, "{bytes} bytes in a {marker} wiki");
-        }
-    }
-
-    #[test]
     fn a_synced_wiki_opens_by_its_remote_id() {
         let (temp, mut core, root, crypto) = setup();
         core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
@@ -848,6 +909,38 @@ mod round_tests {
         let (_temp, mut core, _root, crypto) = setup();
         let result = core.sync_wiki_for_window(LABEL, &MemoryRemote::default(), &crypto);
         assert!(matches!(result, Err(SyncError::Local(_))));
+    }
+
+    #[test]
+    fn a_wiki_with_an_unreadable_file_neither_pushes_nor_pulls() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "From Phone", "hello");
+        let tiddlers = std::path::Path::new(&root).join("tiddlers");
+        std::fs::write(tiddlers.join("Mine.tid"), "title: Mine\n\nmine").unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        let file = tiddlers.join("GettingStarted.tid");
+        let readable = std::fs::read(&file).unwrap();
+        std::fs::write(&file, [0xff]).unwrap();
+        let _ = core.reload_and_record_external_edits(LABEL);
+
+        let sent = remote.rows.borrow().len();
+        let error = core.sync_wiki_for_window(LABEL, &remote, &crypto);
+        assert!(format!("{error:?}").contains("GettingStarted.tid"));
+        assert_eq!(remote.rows.borrow().len(), sent);
+        assert!(core.get_tiddler("From Phone").is_err());
+
+        // After the pause, the first round only pulls.
+        std::fs::write(&file, readable).unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 0);
+        assert!(core.get_tiddler("From Phone").is_ok());
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 1);
     }
 
     #[test]

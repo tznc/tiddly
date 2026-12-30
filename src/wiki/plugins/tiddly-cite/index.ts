@@ -10,6 +10,7 @@ import { citeBridge } from "./bridge";
 import { STYLE_CONFIG } from "./config";
 import { cachedIntext, savedReferences } from "./references";
 import { createCiteQueue } from "./render-queue";
+import { safeCiteHtml } from "./safe-html";
 
 type CiteBridge = Pick<TauriBridge, "cite_render">;
 
@@ -42,7 +43,7 @@ class CiteWidget extends BaseWidget {
     this.computeAttributes();
     this.execute();
     const source = this.getAttribute("source", "");
-    const span = document.createElement("span");
+    const span = this.document.createElement("span");
     span.className = "tiddly-cite";
     span.textContent = source;
     parent.insertBefore(span, nextSibling);
@@ -59,7 +60,7 @@ class CiteWidget extends BaseWidget {
       getTiddlerText(title: string, fallback?: string): string;
       getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     };
-    if (!api?.cite_render) {
+    if (!api?.cite_render || this.document.isTiddlyWikiFakeDom) {
       const cached = cachedIntext(
         items,
         (title) => wiki.getTiddler(title)?.fields["cite-intext"] as string | undefined,
@@ -83,8 +84,7 @@ class CiteWidget extends BaseWidget {
           // A bare @word that is not a citation key stays plain text.
           if (items.length === 1 && items[0].authorInText) return;
         }
-        // Weavon's HTML writer escapes library text, so its output is safe to insert.
-        span.innerHTML = html;
+        span.replaceChildren(...safeCiteHtml(html));
       })
       .catch((error: unknown) => {
         span.classList.add("tiddly-cite-error");

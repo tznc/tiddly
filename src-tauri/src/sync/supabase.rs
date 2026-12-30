@@ -265,7 +265,7 @@ impl SupabaseRemote {
             .map_err(|e| SyncError::Network(format!("bad create_device_wiki response: {e}")))
     }
 
-    /// Starts or continues the free plan's hourly round on the wiki
+    /// Starts the free plan's hourly round on the wiki
     /// (`sync_round_begin`). Returns when the round's window closes, or
     /// `None` when the owner pays and no round is needed.
     pub fn begin_round(
@@ -775,6 +775,21 @@ impl SupabaseRemote {
 }
 
 impl Remote for SupabaseRemote {
+    fn is_viewer(&self, wiki_id: Uuid) -> Result<bool, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            role: String,
+        }
+        let path = format!(
+            "wiki_members?select=role&wiki_id=eq.{wiki_id}&user_id=eq.{}",
+            self.user_id()?
+        );
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .first()
+            .is_some_and(|r| r.role == "viewer"))
+    }
+
     fn push(
         &self,
         wiki_id: Uuid,

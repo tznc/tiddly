@@ -7,7 +7,7 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { buildGraphModel, describeNode, type GraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
-export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
+export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" | "card" };
 export type GraphNetworkLite = {
   nodes: GraphNodeLite[];
   edges: GraphEdgeLite[];
@@ -234,6 +234,9 @@ function SelectedNode({ model }: { model: GraphModel }): ReactElement {
   const outgoing = detail?.outgoing.filter((title) => title !== selectedTitle) ?? [];
   const backlinks = detail?.backlinks.filter(({ title }) => title !== selectedTitle) ?? [];
   const tagged = network?.edges.filter((edge) => edge.relation === "tag" && edge.target === selectedTitle) ?? [];
+  const cards = network?.edges.filter((edge) => edge.relation === "card" && edge.source !== edge.target) ?? [];
+  const parents = cards.filter((edge) => edge.source === selectedTitle).map((edge) => edge.target);
+  const children = cards.filter((edge) => edge.target === selectedTitle).map((edge) => edge.source);
   return (
     <>
       <Section>
@@ -253,6 +256,20 @@ function SelectedNode({ model }: { model: GraphModel }): ReactElement {
         <Section title="Notes with this tag">
           {tagged.map((edge) => (
             <NodeRow key={edge.source} title={edge.source} />
+          ))}
+        </Section>
+      ) : null}
+      {parents.length > 0 ? (
+        <Section title="Card under">
+          {parents.map((title) => (
+            <NodeRow key={title} title={title} />
+          ))}
+        </Section>
+      ) : null}
+      {children.length > 0 ? (
+        <Section title="Child cards">
+          {children.map((title) => (
+            <NodeRow key={title} title={title} />
           ))}
         </Section>
       ) : null}
@@ -292,7 +309,11 @@ function SelectedNode({ model }: { model: GraphModel }): ReactElement {
 function Overview({ model }: { model: GraphModel }): ReactElement | null {
   const { network, networkError } = useGraphStore();
   // Links alone, so the numbers agree with the counts on the page and with a note's own "3 links".
-  const notes = useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: false }), [network]);
+  const [notes, joined] = useMemo(() => {
+    const all = network ?? EMPTY_NETWORK;
+    const links = { ...all, edges: all.edges.filter((edge) => edge.relation === "wikilink") };
+    return [links, all].map((shown) => buildGraphModel(shown, { links: true, tags: false }));
+  }, [network]);
   const linked = notes.nodes
     .filter((node) => node.degree > 0)
     .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
@@ -301,7 +322,7 @@ function Overview({ model }: { model: GraphModel }): ReactElement | null {
     ["Notes", notes.nodes.length],
     ["Links", notes.edges.length],
     ["Tags", model.nodes.filter((node) => node.kind === "tag").length],
-    ["Not linked", notes.nodes.filter((node) => node.degree === 0).length],
+    ["Not linked", joined.nodes.filter((node) => node.degree === 0).length],
   ];
   if (!network) {
     if (!networkError) return null;

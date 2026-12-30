@@ -116,11 +116,16 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: tauriDispatch,
 }));
 
-/** Handlers whose `unlisten` ran; `emitEvent` skips them like Tauri would. */
-const unlistened = new WeakSet<object>();
-const listenMock = vi.fn((_event: string, handler: object) => Promise.resolve(() => unlistened.add(handler)));
+type Listener = [event: string, handler: (event: { payload: unknown }) => void];
+
+/** Listeners until their `unlisten` runs. Not a `vi.fn`, which keeps every handler, and with it each wiki. */
+const listeners = new Set<Listener>();
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: listenMock,
+  listen: (event: string, handler: Listener[1]) => {
+    const listener: Listener = [event, handler];
+    listeners.add(listener);
+    return Promise.resolve(() => listeners.delete(listener));
+  },
 }));
 
 /** The plugin bundles its own `@tauri-apps/api`, which the mocks above do not reach. */
@@ -128,6 +133,21 @@ vi.mock("@tauri-apps/plugin-deep-link", () => ({
   getCurrent: vi.fn(async () => null),
   onOpenUrl: vi.fn(async () => () => {}),
 }));
+
+type JsdomWindow = { _document?: unknown; _currentOriginData: { windowsInSameOrigin: JsdomWindow[] } };
+
+/**
+ * jsdom lists every frame's window for `storage` events and never takes one off the list, so each
+ * wiki a test boots stayed in memory, about 80 MB, until the whole file ended.
+ */
+function forgetClosedFrameWindows() {
+  const { jsdom } = globalThis as unknown as { jsdom?: { window: JsdomWindow } };
+  /* Some test files run in Node. */
+  if (!jsdom) return;
+  const windows = jsdom.window._currentOriginData.windowsInSameOrigin;
+  /* `close()` deletes a window's document. */
+  windows.splice(0, windows.length, ...windows.filter((each) => each._document));
+}
 
 let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
 let prevAsyncUtilTimeout: number;
@@ -154,6 +174,7 @@ beforeEach(() => {
 afterEach(() => {
   // Testing Library does not unmount by itself here, and a tree left mounted fails the run once jsdom is gone.
   cleanup();
+  forgetClosedFrameWindows();
   configure({
     getElementError: prevGetElementError,
     asyncUtilTimeout: prevAsyncUtilTimeout,
@@ -161,11 +182,7 @@ afterEach(() => {
 });
 
 export const emitEvent = (eventName: string, payload: unknown) => {
-  listenMock.mock.calls.map((call) => {
-    if (call[0] === eventName && !unlistened.has(call[1])) {
-      (call[1] as (event: { payload: unknown }) => void)({ payload });
-    }
-  });
+  for (const [event, handler] of Array.from(listeners)) if (event === eventName) handler({ payload });
 };
 
 export function setCommandHandler(command: string, handler: CommandHandler) {

@@ -43,6 +43,8 @@ const retype = (from: string, to: string) => {
   return line;
 };
 
+const unlinkOutside = () => tw.wiki.addTiddler({ title: "Outside" });
+const madeByOutline = { title: "Book hotel", text: "near the station", "outline-made": "yes" };
 const trash = () => JSON.parse(tw.wiki.getTiddlerText("$:/TiddlyTrash") || '{"items":{}}').items;
 
 it("renames the line's note and keeps what is in it", () => {
@@ -58,13 +60,15 @@ it("renames the line's note and keeps what is in it", () => {
 it("changes nothing when the name is taken", () => {
   const line = retype("Book hotel", "Outside");
   fireEvent.blur(line);
-  expect(line).toHaveProperty("value", "Book hotel");
+  expect(line).toHaveProperty("value", "Outside");
   expect(tw.wiki.getTiddlerText("Book hotel")).toBe("near the station");
   expect(tw.wiki.getTiddlerText("Outside")).toBe("see [[Book hotel]]");
   expect(tw.wiki.getTiddler("Root")?.fields.list).toEqual(["Book hotel"]);
 });
 
 it("puts an emptied line's note in Trash", () => {
+  unlinkOutside();
+  tw.wiki.addTiddler(madeByOutline);
   fireEvent.keyDown(retype("Book hotel", ""), { key: "Backspace" });
   expect(tw.wiki.getTiddler("Book hotel")).toBeUndefined();
   expect(trash()["Book hotel"].fields.text).toBe("near the station");
@@ -74,7 +78,8 @@ it.each<[string, Record<string, string>]>([
   ["a custom field", { price: "90" }],
   ["a card in its tree", {}],
 ])("puts an emptied line's note with %s in Trash", (what, fields) => {
-  tw.wiki.addTiddler({ title: "Book hotel", ...fields });
+  unlinkOutside();
+  tw.wiki.addTiddler({ ...madeByOutline, ...fields });
   if (what === "a card in its tree") tw.wiki.addTiddler({ title: "Card", "tree-root": "Book hotel" });
   fireEvent.keyDown(retype("Book hotel", ""), { key: "Backspace" });
   expect(tw.wiki.getTiddler("Book hotel")).toBeUndefined();
@@ -82,6 +87,7 @@ it.each<[string, Record<string, string>]>([
 });
 
 it("hard-deletes an emptied line that has nothing in it", () => {
+  unlinkOutside();
   const synced = { bag: "default", revision: "3" };
   const empty = { list: "", type: "text/vnd.tiddlywiki", created: "20260101000000000", modified: "20260101000000000" };
   tw.wiki.addTiddler({
@@ -89,6 +95,7 @@ it("hard-deletes an emptied line that has nothing in it", () => {
     text: "",
     tags: "",
     "outline-done": "yes",
+    "outline-made": "yes",
     "outline-parent": "",
     ...empty,
     ...synced,
@@ -110,7 +117,7 @@ it.each([" Call Ann", "Call Ann "])("leaves a line titled '%s' alone when nothin
   fireEvent.focus(line);
   fireEvent.change(line, { target: { value: "Call Bob" } });
   fireEvent.blur(line);
-  expect(line).toHaveProperty("value", title);
+  expect(line).toHaveProperty("value", "Call Bob");
   expect(tw.wiki.getTiddlerText(title)).toBe("keep me");
   expect(tw.wiki.getTiddler("Call Bob")).toBeUndefined();
 });
