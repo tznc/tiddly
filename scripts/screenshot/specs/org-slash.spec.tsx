@@ -57,7 +57,7 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
     name: "org-slash-01-menu",
     expectations: [
       "The toolbar of 'Renew passport' shows a 'TODO' chip and a '#A' priority chip.",
-      "A slash menu lists only 'Deadline' for the typed '/dead' (jsdom has no layout, so the menu sits at the top-left corner).",
+      "A slash menu lists only 'Set deadline…' for the typed '/dead' (jsdom has no layout, so the menu sits at the top-left corner).",
     ],
   });
 
