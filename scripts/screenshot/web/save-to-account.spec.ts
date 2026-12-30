@@ -70,6 +70,8 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   const [{ id }] = await admin(`/rest/v1/wikis?select=id&created_by=eq.${userId}`);
   expect(page.url()).toContain(`/web/?wiki=${id}`);
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
+  const synced = wiki(page).getByRole("button", { name: "Sync: Synced" });
+  await expect(synced).toBeInViewport({ ratio: 1, timeout: 30_000 });
   await page.waitForTimeout(3_000);
   await expect(saveButton).toBeHidden();
   expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
@@ -90,9 +92,12 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
     name: `save-to-account-03-account-wiki-${info.project.name}`,
     expectations: [
       'The page is the account wiki: its header reads "My wiki", not "Unsaved wiki".',
-      'No "Save to account" button in the top bar.',
+      'The top bar has a "Synced" button with a cloud, and no "Save to account" button.',
     ],
   });
+  await synced.click();
+  await expect(panel(page).getByText("Sync is on")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   await page.reload();
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
@@ -106,6 +111,11 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
     name: `save-to-account-04-try-starts-fresh-${info.project.name}`,
     expectations: ['/web/ opens a new "Unsaved wiki" with the "Save to account" button again.'],
   });
+
+  await wiki(page).locator(".tb-title").click();
+  await wiki(page).getByRole("menu", { name: "Wiki selector" }).getByRole("button", { name: "My wiki" }).click();
+  await page.waitForURL(new RegExp(`\\?wiki=${id}`), { timeout: 30_000 });
+  await expect(synced).toBeVisible({ timeout: 30_000 });
 
   const other = await browser.newPage({ baseURL, colorScheme, viewport, deviceScaleFactor: 1 });
   await signInAs(other, email, password);
