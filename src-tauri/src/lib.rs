@@ -1913,6 +1913,9 @@ fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<Bab
         .map_err(|error| error.to_string())?
         .connection()?;
     babel_trust::set_enabled(&connection, enabled)?;
+    if !enabled {
+        babel_driver::SESSIONS.end_all();
+    }
     Ok(BabelSettings { enabled })
 }
 
@@ -3320,8 +3323,13 @@ pub fn run() {
     #[cfg(feature = "e2e")]
     let builder = e2e::register(builder);
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                babel_driver::SESSIONS.end_all();
+            }
+        });
 }
 
 #[cfg(desktop)]

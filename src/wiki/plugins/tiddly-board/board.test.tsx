@@ -481,6 +481,30 @@ describe("BoardView", () => {
     expect(await screen.findByRole("menuitem", { name: "Move left" })).toBeTruthy();
   });
 
+  it.each([
+    [false, "smooth"],
+    [true, "instant"],
+  ])("scrolls to a new column, with reduced motion %s: %s", async (reduced, behavior) => {
+    const user = await open();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      await user.click(screen.getByRole("button", { name: "Add column" }));
+      expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior }));
+      expect(document.activeElement).toBe(field());
+      expect(focus.mock.calls[focus.mock.contexts.indexOf(field())]).toEqual([{ preventScroll: true }]);
+      scroll.mockClear();
+      await user.type(field(), "L");
+      expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ behavior: "instant" }));
+    } finally {
+      focus.mockRestore();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("says what to do on a board without columns", async () => {
     const user = await open("");
     const line = "No columns yet. Add a column, then add notes to it as cards.";

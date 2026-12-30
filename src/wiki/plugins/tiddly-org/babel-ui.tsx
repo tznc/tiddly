@@ -71,6 +71,12 @@ const RunConfirm = ({ prompt, close }: { prompt: ConfirmPrompt; close: (choice: 
           <dd className="font-mono">{prompt.interpreter}</dd>
           <dt className="text-muted-foreground">Working folder</dt>
           <dd className="font-mono">{prompt.dir || "wiki folder"}</dd>
+          {prompt.session && (
+            <>
+              <dt className="text-muted-foreground">Session</dt>
+              <dd>{prompt.session}, which keeps what earlier blocks set</dd>
+            </>
+          )}
         </dl>
         <pre
           ref={box}

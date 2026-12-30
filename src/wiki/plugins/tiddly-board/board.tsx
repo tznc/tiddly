@@ -218,6 +218,9 @@ function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
   const [name, setName] = useState(value);
   const [problem, setProblem] = useState("");
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  // A new column is scrolled to smoothly. The browser would jump to its field first.
+  useLayoutEffect(() => input.current?.focus({ preventScroll: !value }), []);
   const save = () => {
     const typed = name.replace(/\s+/g, " ").trim();
     if (typed === value || !others.includes(typed)) onDone(name);
@@ -229,7 +232,6 @@ function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
         aria-describedby={problem ? id : undefined}
         aria-invalid={Boolean(problem)}
         aria-label="Column name"
-        autoFocus
         className="h-7 text-[14px] pointer-coarse:h-(--control-h) md:text-[14px]"
         onBlur={save}
         onChange={(event) => {
@@ -244,6 +246,7 @@ function ColumnName({ value, others, onDone }: ColumnNameProps): ReactElement {
           if (event.key === "Escape") onDone(null);
         }}
         placeholder="Column name"
+        ref={input}
         value={name}
       />
       {problem && (
@@ -566,14 +569,18 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     cards: [],
   };
   const isEmpty = !board.columns.length && !adding;
+  const showNewColumn = (behavior: ScrollBehavior) => {
+    if (adding) addColumnButton.current?.scrollIntoView?.({ behavior, block: "nearest", inline: "nearest" });
+  };
   useLayoutEffect(() => {
-    // The focused field scrolls only itself into view, which can leave the end of its column cut off.
-    if (adding) addColumnButton.current?.scrollIntoView?.({ behavior: "instant", block: "nearest", inline: "nearest" });
+    showNewColumn(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
   }, [adding]);
 
   return (
     <div
       className="tiddly-board tiddly-wide space-y-2"
+      // The browser shows the caret at each key, which would stop a smooth scroll halfway. So a key ends it.
+      onInput={() => showNewColumn("instant")}
       onKeyDown={(event) => {
         const typing = (event.target as Element).closest("input, textarea, [contenteditable=true]");
         if (typing || event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey) return;

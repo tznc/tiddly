@@ -213,19 +213,19 @@ describe("Typing that is not saved when the note changes outside", () => {
     write("Host", convert(outside));
     await pastTheSaveDelay();
     editor.state.doc.check();
+    await waitFor(() => expect([saved].flat().map(convert)).toContain(read()));
     const merged = read();
-    expect([saved].flat().map(convert)).toContain(merged);
 
     let undos = 0;
     for (; editor.can().undo() && undos < 20; undos++) editor.commands.undo();
     editor.state.doc.check();
     await pastTheSaveDelay();
-    if (undone !== "") expect([undone ?? outside].flat().map(convert)).toContain(read());
+    if (undone !== "") await waitFor(() => expect([undone ?? outside].flat().map(convert)).toContain(read()));
 
     while (undos-- > 0) editor.commands.redo();
     editor.state.doc.check();
     await pastTheSaveDelay();
-    expect(read()).toBe(merged);
+    await waitFor(() => expect(read()).toBe(merged));
   });
 
   it.each([

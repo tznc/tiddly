@@ -21,6 +21,11 @@ const endFreeSyncHour = (userId: string) =>
     method: "PATCH",
     body: JSON.stringify({ started_at: new Date(Date.now() - 61 * 60_000).toISOString() }),
   });
+const subscribe = (userId: string) =>
+  admin("/rest/v1/entitlements", {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId, status: "active", current_period_end: "2099-01-01T00:00:00Z" }),
+  });
 
 test("save-to-account: an unsaved wiki moves to a free account", async ({
   browser,
@@ -29,7 +34,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   colorScheme,
   viewport,
 }, info) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const email = `qa-${crypto.randomUUID()}@test.local`;
   const password = crypto.randomUUID();
   const { id: userId } = await admin("/auth/v1/admin/users", {
@@ -70,8 +75,8 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   const [{ id }] = await admin(`/rest/v1/wikis?select=id&created_by=eq.${userId}`);
   expect(page.url()).toContain(`/web/?wiki=${id}`);
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
-  const synced = wiki(page).getByRole("button", { name: "Sync: Synced" });
-  await expect(synced).toBeInViewport({ ratio: 1, timeout: 30_000 });
+  const waiting = wiki(page).getByRole("button", { name: "Sync: Waiting to sync" });
+  await expect(waiting).toBeInViewport({ ratio: 1, timeout: 30_000 });
   await page.waitForTimeout(3_000);
   await expect(saveButton).toBeHidden();
   expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
@@ -92,11 +97,11 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
     name: `save-to-account-03-account-wiki-${info.project.name}`,
     expectations: [
       'The page is the account wiki: its header reads "My wiki", not "Unsaved wiki".',
-      'The top bar has a "Synced" button with a cloud, and no "Save to account" button.',
+      'The top bar has a "Waiting to sync" button (the save used the free sync of the hour), and no "Save to account" button.',
     ],
   });
-  await synced.click();
-  await expect(panel(page).getByText("Sync is on")).toBeVisible();
+  await waiting.click();
+  await expect(panel(page).getByText("Waiting for the next free sync")).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.reload();
@@ -115,7 +120,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   await wiki(page).locator(".tb-title").click();
   await wiki(page).getByRole("menu", { name: "Wiki selector" }).getByRole("button", { name: "My wiki" }).click();
   await page.waitForURL(new RegExp(`\\?wiki=${id}`), { timeout: 30_000 });
-  await expect(synced).toBeVisible({ timeout: 30_000 });
+  await expect(waiting).toBeVisible({ timeout: 30_000 });
 
   const other = await browser.newPage({ baseURL, colorScheme, viewport, deviceScaleFactor: 1 });
   await signInAs(other, email, password);
@@ -143,6 +148,17 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
     ],
   });
   await other.close();
+
+  await subscribe(userId);
+  await page.reload();
+  const synced = wiki(page).getByRole("button", { name: "Sync: Synced" });
+  await expect(synced).toBeInViewport({ ratio: 1, timeout: 30_000 });
+  await capture(page, {
+    name: `save-to-account-07-subscribed-${info.project.name}`,
+    expectations: ['After an upgrade the top bar has a "Synced" button with a cloud.'],
+  });
+  await synced.click();
+  await expect(panel(page).getByText("Sync is on")).toBeVisible();
 });
 
 const deviceKeys = (page: Page) =>

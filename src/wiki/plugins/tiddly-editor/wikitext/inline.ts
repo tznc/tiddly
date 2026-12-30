@@ -1,6 +1,6 @@
 import {
-  CODE_RE,
-  readCodes,
+  CODES_RE,
+  readCode,
   srsMarkerSource,
   textNode,
   writeCodes,
@@ -35,7 +35,7 @@ const TOKEN_RE = new RegExp(
     "``(?!``)(?<wideCode>[^]+?)``",
     "`(?!`)(?<code>[^`]+)`",
     String.raw`(?<lineBreak><br\s*\/?>)`,
-    `(?<entities>${CODE_RE})`,
+    CODES_RE,
     `~?${ADDRESS}`,
     String.raw`\[ext\[[^]*?\]\]`,
     String.raw`\[img[^\[\]]*\[[^\]]+\]\]`,
@@ -242,7 +242,8 @@ const withMarks = (node: WikiNodeJSON, marks: WikiMarkJSON[]): WikiNodeJSON =>
   marks.length > 0 ? { ...node, marks } : node;
 
 /** The node that a token stands for, or null when its source stays text. */
-function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJSON[]): WikiNodeJSON | null {
+function tokenNode(token: RegExpExecArray, marks: WikiMarkJSON[]): WikiNodeJSON | null {
+  const groups: Record<string, string | undefined> = token.groups!;
   const { image, label, target, code = groups.wideCode, lineBreak } = groups;
   if (groups.srs) return withMarks({ type: "srsMarker", attrs: { id: groups.srs, space: groups.srsSpace } }, marks);
   if (image !== undefined) {
@@ -252,7 +253,11 @@ function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJS
   }
   if (label !== undefined) return textNode(label, [...marks, { type: "link", attrs: { href: target || label } }]);
   if (code !== undefined) return textNode(code, [...marks, { type: "code" }]);
-  if (groups.entities) return textNode(readCodes(groups.entities), [...marks, { type: "entity" }]);
+  const character = groups.entity && readCode(groups.entity);
+  if (character) {
+    const text = token[0].replaceAll(groups.entity!, character);
+    return textNode(text, [...marks, { type: "entity", attrs: { code: groups.entity } }]);
+  }
   if (lineBreak !== undefined) return withMarks({ type: "hardBreak" }, marks);
   return null;
 }
@@ -294,7 +299,7 @@ function readRun(
     }
     let found: WikiNodeJSON[] = [];
     if (delimiter === undefined) {
-      const node = tokenNode(match.groups!, marks);
+      const node = tokenNode(match, marks);
       if (node) found = [node];
     } else if (!unclosed.has(start)) {
       const type = MARK_BY_DELIMITER.get(delimiter)!;
@@ -334,7 +339,8 @@ function leafText(node: WikiNodeJSON): string {
     return href && href !== text ? `[[${text}|${href}]]` : `[[${text}]]`;
   }
   const has = (type: string) => node.marks?.some((mark) => mark.type === type);
-  if (!has("code")) return has("entity") ? writeCodes(text) : text;
+  const entity = node.marks?.find((mark) => mark.type === "entity");
+  if (!has("code")) return entity ? writeCodes(text, entity) : text;
   return text.includes("`") ? `\`\`${text}\`\`` : `\`${text}\``;
 }
 
