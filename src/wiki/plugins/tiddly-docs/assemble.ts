@@ -200,30 +200,30 @@ const expandCards = (wiki: DocWiki, root: string, path: string[], redraw: Redraw
   return treeCards(wiki, root).flatMap((card) => expand(wiki, card, inside, redraw));
 };
 
-/** A code block or a comment, which are skipped, or a board that has its lines to itself. */
-const MARKDOWN_BOARDS =
-  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$tiddly-board(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$tiddly-board>))[ \t]*$/gm;
+/** A code block or a comment, which are skipped, or a board or a user's plugin that has its lines to itself. */
+const MARKDOWN_WIDGETS =
+  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$(tiddly-board|user-[\w.-]+)(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$\4>))[ \t]*$/gm;
 
 /** Markdown would read this text after a list as a part of the list. In a list item, it can be the next item. */
 const JOINS_LIST = /^\s*\n(?: {2}|\t| ?(?:[-*+]|\d+[.)])[ \t])/;
 
 const escapeMarkdown = (text: string): string => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
 
-/** Markdown with its boards written out as headings and lists. The rest stays one text, so its footnotes still work. */
-const writeBoards = (wiki: DocWiki, owner: string, text: string, trees: string[]): string =>
-  text.replace(MARKDOWN_BOARDS, (part, _fence, indent, board, at: number) => {
-    if (!board) return part;
+/** Markdown with its boards and plugin tags written out. The rest stays one text, so its footnotes still work. */
+const writeWidgets = (wiki: DocWiki, owner: string, text: string, trees: string[]): string =>
+  text.replace(MARKDOWN_WIDGETS, (part, _fence, indent, tag, name, at: number) => {
+    if (!tag) return part;
     const { body } = new DOMParser().parseFromString(
-      renderWikitext(wiki, owner, `${board}\n`, trees).source,
+      renderWikitext(wiki, owner, `${tag}\n`, trees).source,
       "text/html",
     );
     const marks: Record<string, string> = { H3: "\n### ", LI: "- " };
+    const isBoard = name === "tiddly-board";
     const lines = [...body.querySelectorAll("h3, li, p")].flatMap((element) => {
       const line = `${marks[element.tagName] ?? ""}${escapeMarkdown(element.textContent ?? "")}`;
       return element.matches("h3 + ul > li:first-child") ? ["", line] : [line];
     });
-    const drawn = lines
-      .join("\n")
+    const drawn = (isBoard ? lines.join("\n") : escapeMarkdown(body.textContent ?? ""))
       .trim()
       .replace(/^(?=.)/gm, indent);
     return `\n${drawn}\n${!indent && JOINS_LIST.test(text.slice(at + part.length)) ? "\n<!-- -->\n" : ""}`;
@@ -291,7 +291,7 @@ const expand = (wiki: DocWiki, title: string, path: string[], redraw: Redraw): D
     if (format !== "html") {
       let source = block.text;
       if (format === "markdown")
-        return drawTables(wiki, title, withPictures(wiki, writeBoards(wiki, title, source, trees).trim(), redraw));
+        return drawTables(wiki, title, withPictures(wiki, writeWidgets(wiki, title, source, trees).trim(), redraw));
       if (format === "org") source = orgTasksAsText(source);
       const images = format === "org" ? orgImages(wiki, source, redraw) : {};
       return [{ title: null, format, source, ...(Object.keys(images).length && { images }) }];

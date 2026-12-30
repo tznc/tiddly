@@ -221,6 +221,36 @@ describe("buildDocRequest", () => {
     });
   });
 
+  describe("a plugin's tag in a Markdown note", () => {
+    const TAG = "<$user-reading-list/>";
+    const source = (text: string) => {
+      const wiki = fakeWiki({ Plan: { type: "text/x-markdown", text } });
+      wiki.renderText = (_output, _type, tag) =>
+        `<p><div>(&lt;${tag.trim().split(/[ />]/)[0].slice(1)}/&gt; shows only in Tiddly.)</div></p>`;
+      return buildDocRequest(wiki, "Plan")
+        .sections.map((section) => section.source)
+        .join("");
+    };
+
+    it.each([
+      [TAG, "user-reading-list"],
+      ['<$user-reading-list tag="a > b"/>', "user-reading-list"],
+      ["<$user-reading-list></$user-reading-list>", "user-reading-list"],
+      ["<$user-books.Chart/>", "user-books\\.Chart"],
+    ])("is written as the line a wikitext note gets: %j", (tag, name) => {
+      const line = `\\(\\<\\$${name.replaceAll("-", "\\-")}\\/\\> shows only in Tiddly\\.\\)`;
+      expect(source(`Before\n\n${tag}\n\nAfter`)).toBe(`Before\n\n\n${line}\n\n\nAfter`);
+      expect(source(`- a\n\n  ${tag}`)).toBe(`- a\n\n\n  ${line}`);
+    });
+
+    it.each([`\`\`\`\n${TAG}\n\`\`\``, `Inline ${TAG}`, `a\n\n    ${TAG}`, "<$user-a></$user-b>"])(
+      "is left as written in a sample or a sentence: %j",
+      (text) => {
+        expect(source(text)).toBe(text);
+      },
+    );
+  });
+
   it("renders wikitext blocks through TiddlyWiki with the body's pragmas and its own currentTiddler", () => {
     const wiki = fakeWiki({
       Paper: {
