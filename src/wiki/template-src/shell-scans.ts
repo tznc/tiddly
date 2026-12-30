@@ -10,7 +10,8 @@ import { INBOX_LABEL, parseStore, TRASH_STORE_TITLE } from "../plugins/tiddly-tr
 import { DASHBOARD_TAG, HOME_TITLE } from "./shell-home";
 
 type Fields = Record<string, unknown>;
-type Version = { tiddler?: { fields: Fields } };
+/** `exists` is false for a tiddler that only a plugin holds. */
+type Version = { exists?: boolean; tiddler?: { fields: Fields } };
 
 declare const $tw: {
   wiki: InboxWiki &
@@ -49,7 +50,8 @@ function onStoreChange(change: { old: Version; new: Version }): void {
   if ((!before || before["draft.of"]) && (!after || after["draft.of"])) return;
   texts.clear();
   // A system tiddler can be a store or a setting, where the text is what counts.
-  if (before && after && !title.startsWith("$:/") && onlyTextChanged(before, after)) return;
+  const stays = change.old.exists && change.new.exists;
+  if (stays && before && after && !title.startsWith("$:/") && onlyTextChanged(before, after)) return;
   lists.clear();
 }
 

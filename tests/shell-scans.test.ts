@@ -10,7 +10,15 @@ const globals = globalThis as { $tw?: unknown };
 describe("shell scans cache", () => {
   let scans: Scans;
   let loadReview: typeof import("../src/wiki/plugins/tiddly-srs/wiki-cards").loadReview;
-  let wiki: Record<"addTiddler" | "deleteTiddler" | "renameTiddler", (...args: unknown[]) => void> & {
+  let wiki: Record<
+    | "addTiddler"
+    | "deleteTiddler"
+    | "renameTiddler"
+    | "readPluginInfo"
+    | "registerPluginTiddlers"
+    | "unpackPluginTiddlers",
+    (...args: unknown[]) => void
+  > & {
     filterTiddlers(filter: string): string[];
   };
   let listed: number;
@@ -79,6 +87,20 @@ describe("shell scans cache", () => {
     expect(read().dashboards).toEqual(["Gamma"]);
     wiki.deleteTiddler("Gamma");
     expect(read()).toEqual({ titles: ["Alpha"], tags: ["play 1"], dashboards: [], inbox: 0 });
+  });
+
+  it("lists a note that a plugin ships only while the user has a copy of it", () => {
+    const shipped = { GettingStarted: { title: "GettingStarted", text: "shipped" } };
+    const plugin = { title: "$:/plugins/x", type: "application/json", "plugin-type": "plugin" };
+    wiki.addTiddler({ ...plugin, text: JSON.stringify({ tiddlers: shipped }) });
+    wiki.readPluginInfo();
+    wiki.registerPluginTiddlers("plugin");
+    wiki.unpackPluginTiddlers();
+    expect(read()).toEqual(first);
+    wiki.addTiddler({ title: "GettingStarted", text: "mine" });
+    expect(read().titles).toContain("GettingStarted");
+    wiki.deleteTiddler("GettingStarted");
+    expect(read()).toEqual(first);
   });
 
   it("counts a snoozed note again when it is due, with no change to it", () => {
