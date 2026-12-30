@@ -14,9 +14,9 @@ Finding ids are area plus position in `results.json`.
 | watcher (on #814) | core3 | app_core/sync.rs | #1393 |
 | history-size | core4 | history.rs | #1391 |
 | web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | next, after the high ones; #1270 is merged |
-| autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | autosave-delay in progress; others later |
+| autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | autosave-delay in rework after review; others later |
 | source-editor | type5 | SourceNote.tid | next, after the high ones |
-| shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | in progress |
+| shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | in review; meets #960 |
 | palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | after the high ones |
 | tag-index | hunt3 refresh7 | startup patch of the TiddlyWiki tag index and keyboard manager | after the high ones |
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | #1405; views1 done by #1131 |

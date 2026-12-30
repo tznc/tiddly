@@ -194,7 +194,7 @@
         "Each list tile still runs its filter over all notes on each change",
         "Note tiles and cards other than Notes are mounted again on each change"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "history-size": {
       "findings": [
@@ -207,7 +207,7 @@
       "left": [
         "An older build that restores such a version gives an empty file"
       ],
-      "state": "draft"
+      "state": "ready, marked by the owner"
     },
     "watcher": {
       "findings": [
@@ -232,7 +232,7 @@
       "left": [
         "About 57 ms remains at 10,000 notes, probably the check of each file"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "all-rows": {
       "findings": [
