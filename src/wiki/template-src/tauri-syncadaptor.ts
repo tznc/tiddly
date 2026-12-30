@@ -179,6 +179,10 @@ type LocalAdaptorInstance = SyncAdaptor & {
   pendingSaveQueue: Record<string, PendingSaveEntry>;
   flushTimer: ReturnType<typeof setTimeout> | null;
   flushInProgress: Promise<void> | null;
+  /** True while a saved note calls back: a save that arrives then was already waiting in the syncer. */
+  inSaveCallback: boolean;
+  /** Writes and deletes that reached the disk, so that leaving the wiki sees them go on. */
+  written: number;
   saveError: Error | null;
   hasPendingEdits: boolean;
   /** Fetched by `getUpdatedTiddlers` but changed here since, so `loadTiddler` answers for them. */
@@ -475,8 +479,15 @@ type PendingSaveEntry = {
               revision: result.revision,
               savedPath: result.savedPath,
             });
-            for (const cb of entry.callbacks) {
-              cb(null, { bag: result.bag || entry.bag }, result.revision);
+            instance.written += 1;
+            // The syncer starts its next task inside these calls.
+            instance.inSaveCallback = !title.startsWith("$:/");
+            try {
+              for (const cb of entry.callbacks) {
+                cb(null, { bag: result.bag || entry.bag }, result.revision);
+              }
+            } finally {
+              instance.inSaveCallback = false;
             }
             // After the callbacks, which record what the syncer saved. The saved fields carry the date too.
             if (result.fields) takeSaved(instance, title, entry, result.fields);
@@ -502,7 +513,7 @@ type PendingSaveEntry = {
       ),
     )
       .then(() => {
-        instance.hasPendingEdits = false;
+        instance.hasPendingEdits = Object.keys(instance.pendingSaveQueue).length > 0;
         instance.logger.log("flushPendingSaves: ok", { reason, count: entries.length });
       })
       .catch((payload: unknown) => {
@@ -519,6 +530,10 @@ type PendingSaveEntry = {
       })
       .finally(() => {
         instance.flushInProgress = null;
+        // A save that arrived during this flush can have spent its timer on it.
+        if (!instance.flushTimer && Object.values(instance.pendingSaveQueue).some((entry) => entry.callbacks.length)) {
+          scheduleFlush(instance, 0);
+        }
       });
     return instance.flushInProgress;
   }
@@ -537,13 +552,14 @@ type PendingSaveEntry = {
     info.changeCount = wiki.getChangeCount(title);
   }
 
-  function scheduleDebouncedFlush(instance: LocalAdaptorInstance): void {
+  function scheduleFlush(instance: LocalAdaptorInstance, delayMs: number): void {
     clearFlushTimer(instance);
     instance.flushTimer = setTimeout(() => {
+      instance.flushTimer = null;
       void flushPendingSaves(instance, "debounce");
-    }, SAVE_DEBOUNCE_MS);
-    instance.logger.log("saveTiddler: queued debounce flush", {
-      debounceMs: SAVE_DEBOUNCE_MS,
+    }, delayMs);
+    instance.logger.log("saveTiddler: queued flush", {
+      delayMs,
       pending: Object.keys(instance.pendingSaveQueue).length,
     });
   }
@@ -563,6 +579,8 @@ type PendingSaveEntry = {
     this.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
     this.flushTimer = null;
     this.flushInProgress = null;
+    this.inSaveCallback = false;
+    this.written = 0;
     this.saveError = null;
     this.hasPendingEdits = false;
     this.prefetched = new Map();
@@ -793,7 +811,9 @@ type PendingSaveEntry = {
     const changeCount = this.wiki.getChangeCount(title);
     const queue = () => {
       queuePendingSave(this, title, outgoing, bag, changeCount, done);
-      scheduleDebouncedFlush(this);
+      // The pause is for the first save after quiet. With more notes waiting it would be paid for
+      // each one. State tiddlers such as $:/StoryList always wait.
+      scheduleFlush(this, this.inSaveCallback && !title.startsWith("$:/") ? 0 : SAVE_DEBOUNCE_MS);
       this.logger.log("saveTiddler: queued", title, {
         pending: Object.keys(this.pendingSaveQueue).length,
       });
@@ -873,6 +893,7 @@ type PendingSaveEntry = {
     flushPendingSaves(this, "before-delete")
       .then(() => getBridge().tw_delete_tiddler(title))
       .then(() => {
+        this.written += 1;
         this.logger.log("deleteTiddler: ok", title);
         callback(null, null);
       })

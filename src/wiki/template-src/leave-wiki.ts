@@ -8,6 +8,8 @@ export interface LeavingAdaptor {
   hasStatus: boolean;
   /** Writes the queued saves at once. Rejects when one fails. */
   flush(): Promise<void>;
+  /** Goes up with each write or delete. */
+  written: number;
 }
 
 interface LeavingSyncer {
@@ -45,14 +47,21 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 const saveAll = async (syncer: LeavingSyncer): Promise<void> => {
   const { throttleInterval } = syncer;
-  const deadline = Date.now() + SAVE_TIMEOUT_MS;
+  const { syncadaptor } = syncer;
+  let { written } = syncadaptor;
+  let deadline = Date.now() + SAVE_TIMEOUT_MS;
   // The syncer otherwise waits a second between two saves of the same note.
   syncer.throttleInterval = -1;
   try {
     while (syncer.isDirty()) {
+      // Many notes can take longer than the limit. Give up only when nothing gets saved.
+      if (syncadaptor.written !== written) {
+        written = syncadaptor.written;
+        deadline = Date.now() + SAVE_TIMEOUT_MS;
+      }
       if (Date.now() > deadline) throw new Error("Saving takes too long.");
       syncer.processTaskQueue();
-      await Promise.race([syncer.syncadaptor.flush(), sleep(1000)]);
+      await Promise.race([syncadaptor.flush(), sleep(1000)]);
       await sleep(10);
     }
   } finally {
