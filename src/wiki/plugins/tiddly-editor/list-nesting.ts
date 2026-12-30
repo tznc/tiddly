@@ -1,7 +1,7 @@
 import { commands, Extension, getNodeType, type RawCommands } from "@tiptap/core";
 import { Fragment, type Node, type NodeRange } from "@tiptap/pm/model";
 import { liftListItem } from "@tiptap/pm/schema-list";
-import { EditorState, Plugin, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { canJoin, type Transform } from "@tiptap/pm/transform";
 
 // Tiptap moves list items only between lists of one item type, and a task list has its own (`taskItem`).
@@ -167,20 +167,26 @@ function liftOutOfItem(tr: Transaction, range: NodeRange): void {
   if (!rest.length) joinAt(tr, movedStart + blocks[1].nodeSize);
 }
 
+/** Nodes never change, so a subtree once found to hold no such block needs no second look. */
+const inOrder = new WeakSet<Node>();
+
 /** The first block of a list item that follows a nested list in it. A list in a table cell is saved as HTML. */
-function textBelowList(doc: Node): { pos: number; above: Node } | null {
-  let found: { pos: number; above: Node } | null = null;
-  doc.descendants((node, pos) => {
-    if (found || node.type.name === "table") return false;
-    if (!ITEMS.has(node.type.name)) return;
-    let at = pos + 1;
-    children(node).forEach((child, index) => {
-      if (!found && !isList(child) && isList(node.maybeChild(index - 1)))
-        found = { pos: at, above: node.child(index - 1) };
-      at += child.nodeSize;
-    });
-  });
-  return found;
+function textBelowList(node: Node, start = 0): { pos: number; above: Node } | null {
+  if (node.isTextblock || node.type.name === "table" || inOrder.has(node)) return null;
+  const blocks = children(node);
+  let pos = start;
+  for (let index = 1; ITEMS.has(node.type.name) && index < blocks.length; index++) {
+    pos += blocks[index - 1].nodeSize;
+    if (!isList(blocks[index]) && isList(blocks[index - 1])) return { pos, above: blocks[index - 1] };
+  }
+  let at = start;
+  for (const block of blocks) {
+    const found = textBelowList(block, at + 1);
+    if (found) return found;
+    at += block.nodeSize;
+  }
+  inOrder.add(node);
+  return null;
 }
 
 /**
@@ -259,6 +265,7 @@ export const TextOrder = Extension.create({
   },
   addProseMirrorPlugins: () => [
     new Plugin({
+      key: new PluginKey("textOrder"),
       appendTransaction: (transactions, _before, state) => {
         if (!transactions.some((transaction) => transaction.docChanged)) return null;
         const tr = keepTextInOrder(state);
