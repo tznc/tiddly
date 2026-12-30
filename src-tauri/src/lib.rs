@@ -3564,3 +3564,35 @@ mod tests {
         assert!(runtime.contains("__TIDDLY_STATIC_RUNTIME__"));
     }
 }
+
+/// Bytes this thread has allocated, for tests that bound what a step copies.
+#[cfg(test)]
+pub(crate) mod test_alloc {
+    use std::{
+        alloc::{GlobalAlloc, Layout, System},
+        cell::Cell,
+    };
+
+    thread_local!(static BYTES: Cell<usize> = const { Cell::new(0) });
+
+    struct Counting;
+
+    // SAFETY: every call goes to `System` unchanged.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            BYTES.with(|bytes| bytes.set(bytes.get() + layout.size()));
+            System.alloc(layout)
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            System.dealloc(ptr, layout)
+        }
+    }
+
+    #[global_allocator]
+    static ALLOCATOR: Counting = Counting;
+
+    pub(crate) fn bytes() -> usize {
+        BYTES.with(Cell::get)
+    }
+}

@@ -44,6 +44,12 @@ fn is_edit(old: &Option<TwFields>, new: &Option<TwFields>) -> bool {
     }
 }
 
+/// The reread tiddlers that are edits to record.
+fn external_edits(format: WikiFormat, mut reread: Vec<ExternalEdit>) -> Vec<ExternalEdit> {
+    reread.retain(|(_, old, new)| format == WikiFormat::Native && is_edit(old, new));
+    reread
+}
+
 /// Fields an Obsidian or Logseq note gets when it is loaded, not from its file.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DERIVED_FIELDS: [&str; 5] = ["bag", "created", "modified", "revision", "type"];
@@ -170,12 +176,14 @@ impl AppCore {
         let Some(window) = windows.first() else {
             return Ok(windows);
         };
-        let before = self.wiki_store_for_invocation(window)?.snapshot();
-        self.reload_and_record_external_edits(window)?;
-        let store = self.wiki_store_for_invocation(window)?;
+        let wiki_id = self.wiki_id_for_invocation(window)?;
+        let store = self.wiki_store_by_id_mut(&wiki_id)?;
+        let reread = store.reload_reread()?;
+        let format = store.format;
+        let wiki_root = store.wiki_root().display().to_string();
         let in_file = |fields: Option<TwFields>| {
             fields.map(|mut fields| {
-                if store.format != WikiFormat::Native {
+                if format != WikiFormat::Native {
                     fields.retain(|name, value| {
                         !value.is_empty() && !DERIVED_FIELDS.contains(&name.as_str())
                     });
@@ -183,10 +191,11 @@ impl AppCore {
                 fields
             })
         };
-        let changed = store
-            .edits_since(before)
-            .into_iter()
-            .any(|(_, old, new)| in_file(old) != in_file(new));
+        let changed = reread
+            .iter()
+            .any(|(_, old, new)| in_file(old.clone()) != in_file(new.clone()));
+        let edits = external_edits(format, reread);
+        self.record_edits(&wiki_root, edits)?;
         Ok(if changed { windows } else { Vec::new() })
     }
 
@@ -422,15 +431,18 @@ impl WikiStore {
     /// notes are re-derived on load, so their fields can differ from the
     /// saved ones without any edit.
     pub(crate) fn reload_with_external_edits(&mut self) -> AppResult<Vec<ExternalEdit>> {
-        if self.format != WikiFormat::Native {
-            self.reload_from_disk()?;
-            return Ok(Vec::new());
-        }
+        let reread = self.reload_reread()?;
+        Ok(external_edits(self.format, reread))
+    }
+
+    /// Reloads from disk and returns each tiddler that was read again or
+    /// removed, before and after, whether or not it differs.
+    fn reload_reread(&mut self) -> AppResult<Vec<ExternalEdit>> {
         let reloaded = self.reload()?;
-        let edits = reloaded
+        let reread = reloaded
             .reread
             .into_iter()
-            .filter_map(|title| {
+            .map(|title| {
                 let old = reloaded
                     .previous
                     .get(&title)
@@ -439,10 +451,10 @@ impl WikiStore {
                     .tiddlers
                     .get(&title)
                     .map(|stored| normalized(&stored.fields));
-                is_edit(&old, &new).then_some((title, old, new))
+                (title, old, new)
             })
             .collect();
-        Ok(edits)
+        Ok(reread)
     }
 
     /// Every tiddler's fields, to compare against later with
@@ -782,6 +794,30 @@ mod round_tests {
                 .windows_with_outside_edits(&elsewhere)
                 .unwrap()
                 .is_empty());
+        }
+    }
+
+    #[test]
+    fn the_watcher_does_not_copy_unchanged_notes() {
+        const BIG: usize = 4_000_000;
+        for marker in ["tiddlers", ".obsidian", "logseq"] {
+            let temp = tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap().join("wiki");
+            std::fs::create_dir_all(root.join(marker)).unwrap();
+            let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+            core.open_desktop_path(root.clone()).unwrap();
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let big = crate::app_core::btree_map([("text", "x".repeat(BIG).as_str())]);
+            store.save_tiddler("Big", big).unwrap();
+            core.windows_with_outside_edits(&root).unwrap();
+
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let small = crate::app_core::btree_map([("text", "typed")]);
+            store.save_tiddler("Small", small).unwrap();
+            let before = crate::test_alloc::bytes();
+            assert!(core.windows_with_outside_edits(&root).unwrap().is_empty());
+            let bytes = crate::test_alloc::bytes() - before;
+            assert!(bytes < BIG / 2, "{bytes} bytes in a {marker} wiki");
         }
     }
 
