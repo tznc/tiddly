@@ -1,5 +1,6 @@
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { ARCHIVE_LABEL, INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
+import { treeOf } from "../lib/tree-family";
 import { isProtectedTitle } from "../shared-utils";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
 import { BOARD_TAG } from "../tiddly-board/board-core";
@@ -88,39 +89,62 @@ export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string)
   if ([AGENT_TASK_TAG, BOARD_TAG, CANVAS_TAG, DASHBOARD_TAG, REFERENCE_TAG].some((tag) => systemTags.includes(tag)))
     return false;
   if (isSnoozedUntilFuture(fields[SNOOZE_UNTIL_FIELD], nowIso)) return false;
-  if (isAppNote(title, fields)) return tagsFromFields(fields).includes(INBOX_LABEL);
+  // A tree card is sorted in its tree.
+  if (isAppNote(title, fields) || treeOf(wiki, title)) return tagsFromFields(fields).includes(INBOX_LABEL);
   return effectiveInboxTags(fields).includes(INBOX_LABEL);
+}
+
+const NOTES = "[all[tiddlers]!is[system]!has[draft.of]sort[title]]";
+
+/** Newest first. Notes with no valid `created` date come last, in the order given. */
+function newestFirst(wiki: InboxWiki, titles: string[]): string[] {
+  const time = (title: string) => {
+    const created = wiki.getTiddler(title)?.fields?.created;
+    return (created instanceof Date && created.getTime()) || Number.MIN_SAFE_INTEGER;
+  };
+  return titles.sort((a, b) => time(b) - time(a));
 }
 
 export function listInboxTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((title) => isInboxCandidate(wiki, title, nowIso));
+  const titles = wiki.filterTiddlers(NOTES).filter((title) => isInboxCandidate(wiki, title, nowIso));
+  return newestFirst(wiki, titles);
 }
 
 export function listSnoozedTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]").filter((title) => {
+  const titles = wiki.filterTiddlers(NOTES).filter((title) => {
     if (isProtectedTitle(title)) return false;
     const tiddler = wiki.getTiddler(title);
     if (!tiddler) return false;
     return isSnoozedUntilFuture(tiddler.fields?.[SNOOZE_UNTIL_FIELD], nowIso);
   });
+  return newestFirst(wiki, titles);
 }
 
-/** `today, 3:05 PM`, `tomorrow, 10:52 AM` or `Jan 3, 9:00 AM`. A value that is no date stays as it is. */
+/** `today, 3:05 PM`, `yesterday, 8:00 PM`, `tomorrow, 10:52 AM` or `Jan 3, 9:00 AM`. A value that is no date stays as it is. */
 export function whenLabel(iso: string, now = new Date()): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
   const isOn = (day: Date) => date.toDateString() === day.toDateString();
   const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
   const day = isOn(now)
     ? "today"
     : isOn(tomorrow)
       ? "tomorrow"
-      : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
+      : isOn(yesterday)
+        ? "yesterday"
+        : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year });
   return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/** `Today, 1:07 PM` or `Dec 23, 2026`. Empty for a note with no valid `created` date. */
+export function addedLabel(created: unknown, now = new Date()): string {
+  if (!(created instanceof Date) || Number.isNaN(created.getTime())) return "";
+  if (created.toDateString() === now.toDateString()) return whenLabel(created.toISOString(), now).replace("t", "T");
+  return created.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }

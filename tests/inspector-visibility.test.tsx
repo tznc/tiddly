@@ -52,13 +52,30 @@ describe("tiddler inspector visibility", () => {
     await waitFor(async () => expect((await properties()).getAllByText("Groceries")).toHaveLength(2));
   }, 30000);
 
+  it("counts the words of a tree with those of its cards", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin } = await wiki.open();
+    const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
+    const words = async () => (await iframeQueries.findByText("Words")).nextElementSibling?.textContent;
+    const card = { "tree-root": "Trip", "tree-parent": "Trip" };
+    tw.addTiddler({ title: "Trip", tags: "$:/tags/TreeRoot", text: "My plan" });
+    tw.addTiddler({ title: "Trip/Card 1", text: "Book the ferry", ...card });
+    tw.addTiddler({ title: "Draft of 'Trip/Card 1'", "draft.of": "Trip/Card 1", text: "Book the ferry", ...card });
+    tw.addTiddler({ title: "$:/StoryList", list: "Trip" });
+    await waitFor(async () => expect(await words()).toBe("5"));
+
+    tw.addTiddler({ title: "$:/StoryList", list: "[[Trip/Card 1]]" });
+    await waitFor(async () => expect(await words()).toBe("3"));
+  }, 30000);
+
   it("offers no Details for a plugin page on a phone", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeQueries, iframeWin, user } = await wiki.open({ phone: true });
     const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
     tw.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-reminders/ui/RemindersView" });
-    await iframeQueries.findByText(/Schedule a one-off/);
+    await iframeQueries.findByText(/No reminders/);
 
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
     expect(await iframeQueries.findByRole("menuitem", { name: "Copy" })).toBeTruthy();

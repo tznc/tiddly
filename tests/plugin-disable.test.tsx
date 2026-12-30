@@ -1,13 +1,14 @@
 import { render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { TestWiki } from "./test-utils";
+import { openNote, TestWiki } from "./test-utils";
 
 type BootedTw = {
   wiki: {
     addTiddler: (fields: Record<string, string>) => void;
     getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined;
     isShadowTiddler: (title: string) => boolean;
+    filterTiddlers: (filter: string) => string[];
   };
   modules: { titles: Record<string, unknown> };
 };
@@ -35,7 +36,7 @@ describe("disabled first-party plugins", () => {
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(false);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
-    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/ui/TreeView")).toBe(true);
+    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/tree.js")).toBe(true);
     expect(iframeQueries.queryByLabelText("Calendar view")).toBeNull();
   });
 
@@ -53,15 +54,59 @@ describe("disabled first-party plugins", () => {
     expect(tw.modules.titles["$:/plugins/tiddly-editor/widgets"]).toBeUndefined();
   });
 
+  it.each([
+    ["off", ["$:/plugins/tiddly-srs"], false],
+    ["on", [], true],
+  ])("counts due cards for the sidebar only while Review is shown: %s", async (_name, disabled, counts) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries } = await wiki.open({
+      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`,
+    });
+    await iframeQueries.findByText("All", { selector: "button *" });
+    const tw = twOf(iframeWin);
+    const filters = vi.spyOn(tw.wiki, "filterTiddlers");
+
+    tw.wiki.addTiddler({ title: "$:/StoryList", list: "Trip" });
+    tw.wiki.addTiddler({ title: "Trip", text: "Hotel :: Ritz" });
+
+    const sidebarRender = "[list[$:/StoryList]]";
+    await waitFor(() => expect(filters).toHaveBeenCalledWith(sidebarRender));
+    expect(filters.mock.calls.some(([filter]) => filter.startsWith("[prefix[$:/srs/"))).toBe(counts);
+  });
+
   it("registers every plugin and shows every entry when none are disabled", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeWin, iframeQueries } = await wiki.open();
 
     await waitFor(() => expect(iframeQueries.getByLabelText("Calendar view")).toBeTruthy());
+    expect(iframeQueries.getByRole("button", { name: "Open command menu" })).toBeTruthy();
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(true);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeDefined();
+  });
+
+  it("leaves no missing widget or dead search button while Command palette and Tag editor are off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const disabled = ["$:/plugins/tiddly-cmdk", "$:/plugins/tiddly-tag-editor"];
+    const search = `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`;
+    const { iframeWin, iframeBody, iframeQueries, user } = await wiki.open({ search });
+    await iframeQueries.findByText("Settings", { selector: "button *" });
+    const tw = twOf(iframeWin);
+    tw.wiki.addTiddler({ title: "Draft of 'Shelf'", "draft.of": "Shelf", tags: "old [[two words]]" });
+    openNote(iframeWin, "Draft of 'Shelf'");
+
+    const tags = await iframeQueries.findByRole("textbox", { name: "Tags" });
+    expect((tags as HTMLInputElement).value).toBe("old [[two words]]");
+    await user.type(tags, " new [[[[one more]]");
+    expect((tags as HTMLInputElement).value).toBe("old [[two words]] new [[one more]]");
+    await waitFor(() =>
+      expect(tw.wiki.getTiddler("Draft of 'Shelf'")?.fields.tags).toEqual(["old", "two words", "new", "one more"]),
+    );
+    expect(iframeBody.textContent).not.toContain("Undefined widget");
+    expect(iframeQueries.queryByRole("button", { name: "Open command menu" })).toBeNull();
   });
 
   const AGENT_BOARD = "$:/plugins/tiddly-ai/ui/BoardView";
@@ -101,6 +146,16 @@ describe("disabled first-party plugins", () => {
     const search = `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-ai"]))}`;
     const { iframeWin, iframeQueries } = await wiki.open({ search });
     await iframeQueries.findByText("Settings", { selector: "button *" });
+    const tw = twOf(iframeWin);
+    tw.wiki.addTiddler({ title: "Tidy up", tags: "$:/tags/AgentTask", "agent-status": "todo" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(tw.wiki.getTiddler("Tidy up")?.fields["agent-status"]).toBe("todo");
+  });
+
+  it("starts no agent in a note window, which has no dock to show or stop it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open({ note: "GettingStarted" });
     const tw = twOf(iframeWin);
     tw.wiki.addTiddler({ title: "Tidy up", tags: "$:/tags/AgentTask", "agent-status": "todo" });
     await new Promise((resolve) => setTimeout(resolve, 500));

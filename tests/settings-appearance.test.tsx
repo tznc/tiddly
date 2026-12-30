@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
@@ -14,9 +15,11 @@ import {
 } from "../src/lib/api";
 import { LAYOUT_TAG, STYLE_CONFIG_TITLE, STYLE_TAG, TIDDLY_THEME, tiddlyStyleTitle } from "../src/themes/contract";
 import { THEME_CONFIG_TITLE } from "../src/themes/first-party";
-import { emitEvent } from "./setup";
+import { THEME_MODE_STORAGE_KEY } from "../src/wiki/theme-mode";
+import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
+const native = createRequire(import.meta.url)("../src-tauri/target/index.cjs");
 const DUSK = "$:/themes/user/dusk";
 const EMBER = `${DUSK}/styles/ember`;
 const FOCUS = `${DUSK}/layouts/focus`;
@@ -56,6 +59,8 @@ describe("settings appearance", () => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
     delete document.documentElement.dataset.tiddlyTheme;
+    localStorage.removeItem(THEME_MODE_STORAGE_KEY);
+    resetTauriMocks();
   });
 
   const openSettings = async () => {
@@ -90,11 +95,39 @@ describe("settings appearance", () => {
 
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-    await user.click(await within(dialog).findByRole("radio", { name: /Nord/ }));
+    await within(dialog).findByRole("radio", { name: /^Tiddly/, checked: true });
+    await user.click(within(dialog).getByRole("radio", { name: /Nord/ }));
 
     await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"));
     expect(await textOf(STYLE_CONFIG_TITLE)).toBe(tiddlyStyleTitle("nord"));
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"));
+  }, 30000);
+
+  it("offers light, dark and system in place of the header's button, and starts on system", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries } = await wiki.open();
+    expect(iframeQueries.queryByRole("button", { name: /Switch to (dark|light)/ })).toBeNull();
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    const mode = within(await within(dialog).findByRole("radiogroup", { name: "Mode" }));
+    const modes = mode.getAllByRole("radio").map((radio) => radio.closest("label")!.querySelector("span.font-medium"));
+    expect(modes.map((name) => name?.textContent)).toEqual(["Light", "Dark", "System"]);
+    await mode.findByRole("radio", { name: /System/, checked: true });
+
+    for (const [name, saved, theme] of [
+      [/Dark/, "false", "dark"],
+      [/Light/, "true", "light"],
+      [/Dark/, "false", "dark"],
+      [/System/, null, "light"],
+    ] as const) {
+      await user.click(mode.getByRole("radio", { name }));
+      expect(localStorage.getItem(THEME_MODE_STORAGE_KEY)).toBe(saved);
+      expect(document.documentElement.dataset.theme).toBe(theme);
+      await waitFor(() => expect(iframeDoc.documentElement.dataset.theme).toBe(theme));
+    }
   }, 30000);
 
   it("returns to the default theme", async () => {
@@ -149,7 +182,8 @@ describe("settings appearance", () => {
 
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-    await user.click(await within(dialog).findByRole("radio", { name: /^Vanilla/ }));
+    await within(dialog).findByRole("radio", { name: /^Tiddly/, checked: true });
+    await user.click(within(dialog).getByRole("radio", { name: /^Vanilla/ }));
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("tiddlywiki"));
     expect(await textOf(STYLE_CONFIG_TITLE)).toBe("");
 
@@ -186,6 +220,7 @@ describe("settings appearance", () => {
     await user.click(dusk);
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));
     await waitFor(() => expect(dusk.getAttribute("aria-checked")).toBe("true"));
+    expect(within(dialog).getByRole<HTMLButtonElement>("radio", { name: /^System/ }).disabled).toBe(true);
     const layouts = within(dialog).getByRole("radiogroup", { name: "Layout" });
     await user.click(within(layouts).getByRole("radio", { name: /Focus/ }));
     await waitFor(async () => expect(await textOf("$:/layout")).toBe(FOCUS));
@@ -196,6 +231,37 @@ describe("settings appearance", () => {
 
     await user.click(within(styles).getByRole("radio", { name: /^Sepia/ }));
     await waitFor(async () => expect(await textOf("$:/layout")).toBe(""));
+  }, 30000);
+
+  it("keeps a layout chosen while the theme is still being saved", async () => {
+    const user = userEvent.setup();
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    writeDuskPack(wiki);
+    await openDesktopPath(wiki.rootPath);
+    await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
+    render(<App />);
+    await wiki.open({ bootPlugins: (await pluginBootState()).approved });
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    const dusk = await within(dialog).findByRole("radio", { name: /^Dusk ?Dark only/ });
+    let finishStyleSave = () => {};
+    const styleSave = new Promise<void>((resolve) => (finishStyleSave = resolve));
+    const savedLayouts: string[] = [];
+    setCommandHandler("tw_put_tiddler", async (args) => {
+      const { title, fields } = args as { title: string; fields: { text: string } };
+      if (title === STYLE_CONFIG_TITLE) await styleSave;
+      if (title === "$:/layout") savedLayouts.push(fields.text);
+      return native.invoke("tw_put_tiddler", args);
+    });
+
+    await user.click(dusk);
+    const layouts = await within(dialog).findByRole("radiogroup", { name: "Layout" });
+    await user.click(within(layouts).getByRole("radio", { name: /Focus/ }));
+    finishStyleSave();
+
+    await waitFor(() => expect(savedLayouts).toEqual(["", FOCUS]));
+    await waitFor(async () => expect(await textOf("$:/layout")).toBe(FOCUS));
   }, 30000);
 
   it("uses a theme as soon as its review is approved", async () => {
@@ -212,5 +278,40 @@ describe("settings appearance", () => {
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));
+  }, 30000);
+
+  it("saves how notes open, and shows TiddlyWiki's own setting when it matches no style", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const inWiki = () =>
+      ["openLinkFromInsideRiver", "openLinkFromOutsideRiver"].map((name) =>
+        $tw.wiki.getTiddlerText(`$:/config/Navigation/${name}`),
+      );
+    const focusedInWiki = () => $tw.wiki.getTiddlerText("$:/config/Tiddly/FocusedNote");
+
+    let dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    const notes = await within(dialog).findByRole("radiogroup", { name: "Notes" });
+    const radio = (name: RegExp) => within(notes).getByRole("radio", { name });
+    await waitFor(() => expect(radio(/^Top/).getAttribute("aria-checked")).toBe("true"));
+    expect(within(notes).getAllByRole("radio")).toHaveLength(3);
+
+    await user.click(radio(/^Bottom/));
+    await waitFor(() => expect(inWiki()).toEqual(["bottom", "bottom"]));
+    await user.click(radio(/^Focused/));
+    await waitFor(() => expect([...inWiki(), focusedInWiki()]).toEqual(["top", "top", "yes"]));
+    await user.click(radio(/^Top/));
+    await waitFor(() => expect(focusedInWiki()).toBe("no"));
+
+    await twPutTiddler("$:/config/Navigation/openLinkFromInsideRiver", { text: "above" });
+    await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await within(dialog).findByText(/set in TiddlyWiki's settings/);
+    const again = within(dialog).getByRole("radiogroup", { name: "Notes" });
+    expect(within(again).queryByRole("radio", { checked: true })).toBeNull();
   }, 30000);
 });

@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { Editor } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -42,18 +43,18 @@ describe("a transclusion card", () => {
 
   it("shows a note that is created, changed and deleted after the card was drawn", async () => {
     render(<NoteWithCard />);
-    await screen.findByText("Missing tiddler");
+    await screen.findByText("Note not found");
 
     wiki.addTiddler({ title: "Appendix", text: "Field notes", type: "text/x-markdown" });
     await screen.findByText("Field notes");
     expect(screen.getByText("Markdown")).toBeTruthy();
-    expect(screen.queryByText("Missing tiddler")).toBeNull();
+    expect(screen.queryByText("Note not found")).toBeNull();
 
     wiki.addTiddler({ title: "Appendix", text: "Site photos", type: "text/x-markdown" });
     await screen.findByText("Site photos");
 
     wiki.deleteTiddler("Appendix");
-    await screen.findByText("Missing tiddler");
+    await screen.findByText("Note not found");
   });
 
   it("shows the note as missing once it is renamed", async () => {
@@ -63,6 +64,99 @@ describe("a transclusion card", () => {
 
     wiki.renameTiddler("Appendix", "Annex");
     await waitFor(() => expect(screen.queryByText("Field notes")).toBeNull());
-    expect(screen.getByText("Missing tiddler")).toBeTruthy();
+    expect(screen.getByText("Note not found")).toBeTruthy();
+  });
+});
+
+describe("a drawing in a wikitext note", () => {
+  let editor: Editor;
+
+  const NoteWithDrawing = ({ template, next }: { template: string | null; next?: boolean }) => {
+    const created = useEditor({
+      extensions: [StarterKit, TranscludeBlock],
+      content: {
+        type: "doc",
+        content: [
+          { type: "transcludeBlock", attrs: { title: "Drawing", template } },
+          ...(next ? [{ type: "transcludeBlock", attrs: { title: "Drawing", template: "Frame" } }] : []),
+        ],
+      },
+      onCreate: (event) => {
+        editor = event.editor;
+      },
+    });
+    return <EditorContent editor={created} />;
+  };
+
+  const select = () =>
+    act(async () => {
+      editor.view.focus();
+      editor.commands.setNodeSelection(0);
+    });
+
+  beforeEach(() => {
+    const nodeOnly = { browser: null, boot: { argv: ["--version"] } };
+    const tw = require("tiddlywiki").TiddlyWiki(bootprefix(nodeOnly)) as Tw;
+    tw.boot.boot();
+    (globalThis as { $tw?: Tw }).$tw = tw;
+    tw.wiki.addTiddler({ title: "Drawing", type: "application/vnd.excalidraw+json", text: "{}" });
+  });
+
+  afterEach(() => {
+    cleanup();
+    delete (globalThis as { $tw?: Tw }).$tw;
+  });
+
+  it("stays a picture with a ring when selected, and Backspace removes it", async () => {
+    render(<NoteWithDrawing template={null} />);
+    const preview = await screen.findByTestId("wikitext-preview");
+
+    fireEvent.click(preview);
+    await select();
+    expect(screen.queryByPlaceholderText("Note title")).toBeNull();
+    expect(screen.getByTestId("wikitext-preview")).toBe(preview);
+    expect(preview.closest('[data-block="transcludeBlock"]')!.className).toContain("ring-3");
+
+    act(() => void editor.commands.keyboardShortcut("Backspace"));
+    expect(screen.queryByTestId("wikitext-preview")).toBeNull();
+    expect(editor.getJSON().content?.some((node) => node.type === "transcludeBlock")).toBe(false);
+  });
+
+  it("keeps the keys in the note after a click on an already selected drawing and Backspace", async () => {
+    render(<NoteWithDrawing template={null} next />);
+    const [preview] = await screen.findAllByTestId("wikitext-preview");
+    await select();
+    await act(async () => void fireEvent.click(preview));
+
+    await act(async () => void editor.commands.keyboardShortcut("Backspace"));
+    screen.getByPlaceholderText("Note title");
+    expect(document.activeElement).toBe(editor.view.dom);
+  });
+
+  it("leaves the form open while a title typed into it names a drawing", async () => {
+    render(<NoteWithDrawing template={null} />);
+    await screen.findByTestId("wikitext-preview");
+    await select();
+    act(() => void editor.commands.updateAttributes("transcludeBlock", { title: "" }));
+    await select();
+    const input = screen.getByPlaceholderText("Note title");
+    act(() => input.focus());
+    fireEvent.change(input, { target: { value: "Drawing" } });
+    expect(screen.getByPlaceholderText("Note title")).toBe(input);
+  });
+
+  it("keeps the form of a field that names no note", async () => {
+    render(<NoteWithDrawing template={null} />);
+    await screen.findByTestId("wikitext-preview");
+    act(() => void editor.commands.command(({ tr }) => Boolean(tr.setNodeAttribute(0, "title", "!!caption"))));
+    await select();
+    screen.getByPlaceholderText("Note title");
+  });
+
+  it("keeps the form when it has a template", async () => {
+    render(<NoteWithDrawing template="Frame" />);
+    await screen.findByTestId("wikitext-preview");
+    await select();
+    screen.getByPlaceholderText("Note title");
   });
 });

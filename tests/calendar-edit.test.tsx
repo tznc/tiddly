@@ -66,10 +66,24 @@ describe("calendar Edit event dialog", () => {
 
     await waitFor(() => expect(wiki.getTiddler("Planning")).toBeDefined());
     expect(wiki.getTiddler("Team sync")).toBeUndefined();
-    const { tags, ...fields } = wiki.getTiddler("Planning")!.fields;
+    const { tags, modified, modifier, ...fields } = wiki.getTiddler("Planning")!.fields;
+    expect([modified, modifier]).not.toContain(undefined);
     const { tags: _, ...expected } = { ...EVENT, ...theirs, title: "Planning", "calendar-source": "" };
     expect(tags).toEqual(["CalendarEvent", "work", "urgent"]);
     expect(fields).toEqual(expected);
+  });
+
+  it("updates links to an event that gets a new title, and leaves tags alone", async () => {
+    const { wiki, field, save, user } = await openEvent();
+    wiki.addTiddler({ title: "Wikitext note", text: "See [[Team sync]].", tags: ["Team sync"] });
+    wiki.addTiddler({ title: "Markdown note", type: "text/x-markdown", text: "See [notes](#Team%20sync)." });
+    await user.clear(await field("Title"));
+    await user.type(await field("Title"), "Planning");
+    await save();
+
+    await waitFor(() => expect(wiki.getTiddler("Wikitext note")!.fields.text).toBe("See [[Planning]]."));
+    expect(wiki.getTiddler("Markdown note")!.fields.text).toBe("See [notes](#Planning).");
+    expect(wiki.getTiddler("Wikitext note")!.fields.tags).toEqual(["Team sync"]);
   });
 
   it("clears a location that the user empties", async () => {
@@ -79,6 +93,28 @@ describe("calendar Edit event dialog", () => {
 
     await waitFor(() => expect(wiki.getTiddler("Team sync")!.fields["calendar-location"]).toBe(""));
     expect(wiki.getTiddler("Team sync")!.fields).toMatchObject({ type: "text/x-markdown", "x-custom": "kept" });
+  });
+
+  it("dates a new event, and an edit keeps its created date", async () => {
+    const { wiki, field, save, user, iframeQueries } = await openEvent();
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    await user.click(iframeQueries.getByRole("button", { name: "New event" }));
+    await user.type(await field("Title"), "Lunch");
+    await user.click(iframeQueries.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(wiki.getTiddler("Lunch")?.fields.created).toBeDefined());
+    expect(wiki.getTiddler("Lunch")!.fields.modified).toBeDefined();
+
+    const old = "20200101000000000";
+    wiki.addTiddler({ ...wiki.getTiddler("Lunch")!.fields, created: old, modified: old });
+    const { created, modified } = wiki.getTiddler("Lunch")!.fields;
+    await user.click(await iframeQueries.findByRole("button", { name: "Lunch" }));
+    await user.type(await field("Location"), "Cafe");
+    await save();
+
+    await waitFor(() => expect(wiki.getTiddler("Lunch")!.fields["calendar-location"]).toBe("Cafe"));
+    expect(wiki.getTiddler("Lunch")!.fields.created).toEqual(created);
+    expect(wiki.getTiddler("Lunch")!.fields.modified).not.toEqual(modified);
   });
 
   it("does not bring back an event that was deleted while the dialog was open", async () => {

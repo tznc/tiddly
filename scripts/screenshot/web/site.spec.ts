@@ -11,7 +11,7 @@ test("home: the hero", async ({ page }, info) => {
     "macOS",
     "Windows",
     "Linux",
-    "iOS Preview",
+    "iOS Soon",
     "Android Preview",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
@@ -25,7 +25,30 @@ test("home: the hero", async ({ page }, info) => {
   const [l, h] = [await logo.boundingBox(), await h1.boundingBox()];
   expect(l!.y + l!.height).toBeLessThanOrEqual(h!.y);
   expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
-  await expect(page.getByRole("link", { name: "Download Tiddly" }).first()).toHaveAttribute("href", "/download/");
+  const hero = page.getByTestId("hero-actions");
+  await expect(hero.getByRole("link")).toHaveText(["Open Tiddly Web", "Read the docs"]);
+  await expect(hero.getByRole("link", { name: "Open Tiddly Web" })).toHaveAttribute("href", "/web/");
+  await expect(page.getByRole("link", { name: "Join the Community" })).toHaveAttribute("href", DISCORD_INVITE_URL);
+  for (const [name, id] of [
+    ["macOS", "macos"],
+    ["Windows", "windows"],
+    ["Linux", "linux"],
+    ["Android Preview", "android"],
+  ]) {
+    await expect(page.getByRole("link", { name: `Download for ${name}`, exact: true })).toHaveAttribute(
+      "href",
+      `/download/?platform=${id}`,
+    );
+  }
+  await expect(page.getByRole("list", { name: "Platforms" }).getByRole("link")).toHaveCount(4);
+  await expect(page.locator("[aria-disabled=true]"), "iOS is shown but not linked").toHaveText("iOS Soon");
+  await expect(page.getByText("Or download the full app:", { exact: true })).toBeVisible();
+  const icons = await page
+    .getByRole("list", { name: "Platforms" })
+    .locator("svg path")
+    .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+  expect(icons).toHaveLength(5);
+  expect(new Set(icons).size, "macOS and iOS share the Apple mark").toBe(4);
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
   const stage = page.getByTestId("hero-stage");
@@ -46,7 +69,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms, iOS and Android each with a small Preview tag.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });
@@ -319,6 +342,20 @@ test.describe("download: a macOS visitor", () => {
 
 test.describe("download: a Linux visitor", () => {
   test.use({ userAgent: UA.linux });
+
+  test("download: the platform picked in the hero comes first", async ({ page }, info) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Download for Windows" }).click();
+    await expect(page.getByRole("heading", { level: 2, name: "Download for Windows" })).toBeVisible();
+    await expect(page.getByText("Your system")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["macOS", "Linux", "iOS", "Android"]);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 2, name: "Download for Windows" })).toBeVisible();
+    await capture(page, {
+      name: `download-05-picked-${info.project.name}`,
+      expectations: ["The raised frame is Windows, with no Your system tag, though the visitor is on Linux."],
+    });
+  });
 
   test("download: Linux first", async ({ page }, info) => {
     await page.goto("/download/");

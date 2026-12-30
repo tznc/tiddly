@@ -1,6 +1,6 @@
 [package]
 name = "tiddly"
-version = "0.1.1"
+version = "0.1.3"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -34,6 +34,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 log = "0.4"
 regex-lite = "0.1"
+# Its tokenizer reads the HTML of Anki fields as a browser does.
+html5ever = "0.29"
 chrono = { version = "0.4", features = ["clock"] }
 rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
 tauri = { version = "2", features = [] }

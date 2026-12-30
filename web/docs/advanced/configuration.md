@@ -21,6 +21,7 @@ This lists stored configuration titles. It excludes settings that exist only as 
 | `$:/SiteTitle` | Visible wiki name, including in published output |
 | `$:/DefaultTiddlers` | Startup selection and whether the targets still exist |
 | `$:/StoryList` | Currently open notes in the story |
+| `$:/config/Navigation/openLinkFrom…` | Where notes open. **Settings › Appearance** writes both, and `$:/config/Tiddly/FocusedNote` |
 | `$:/config/tiddly/MarkdownStorage` | Whether future saves may change file format |
 | `$:/state/…` | Temporary selections used by controls |
 

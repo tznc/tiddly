@@ -10,8 +10,8 @@ export const SCHEDULED_FIELD = "scheduled" as const;
 export const DEADLINE_FIELD = "deadline" as const;
 export const CLOSED_FIELD = "closed" as const;
 export const LAST_REPEAT_FIELD = "last-repeat" as const;
-/** Done flag written by tiddly-bullets before the shared model existed. */
-const LEGACY_DONE_FIELD = "outline-done";
+/** Done flag of tiddly-bullets, which predates the shared model. */
+export const OUTLINE_DONE_FIELD = "outline-done" as const;
 
 export type TodoSequence = { active: string[]; done: string[] };
 
@@ -61,7 +61,7 @@ export const isDoneKeyword = (keyword: string, seq: TodoSequence): boolean => se
 export const effectiveTodo = (fields: Fields): string => {
   const todo = str(fields[TODO_FIELD]);
   if (todo) return todo;
-  return str(fields[LEGACY_DONE_FIELD]) === "yes" ? "DONE" : "";
+  return str(fields[OUTLINE_DONE_FIELD]) === "yes" ? "DONE" : "";
 };
 
 /** Org `C-c C-t` order: none → each active → each done → none. */

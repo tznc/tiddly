@@ -62,22 +62,18 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
   });
 
   await user.keyboard("{Enter}");
-  const dateInput = await waitFor(() => {
-    const el = iframeDoc.querySelector<HTMLInputElement>('input[aria-label="Deadline date"]');
+  const picker = await waitFor(() => {
+    const el = iframeDoc.querySelector<HTMLElement>(".tiddly-org-date-picker");
     expect(el).toBeTruthy();
-    return el as HTMLInputElement;
+    return el as HTMLElement;
   });
-  await user.clear(dateInput);
-  await user.type(dateInput, "2026-12-20");
   await captureDocument(iframeDoc, {
     name: "org-slash-02-date-picker",
-    expectations: [
-      "A small popover holds a date field with 'Set' and 'Clear' buttons (top-left in jsdom; the typed value is a DOM property, so the capture shows the empty mm/dd/yyyy mask).",
-    ],
+    expectations: ["A popover headed 'Deadline' holds a calendar of the current month and a 'Clear' button."],
   });
 
-  await user.click(within(iframeDoc.querySelector(".tiddly-org-date-picker") as HTMLElement).getByText("Set"));
-  await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
+  await user.click(within(picker).getAllByRole("gridcell")[14].firstElementChild as HTMLElement);
+  await waitFor(() => expect(fields().deadline).toMatch(/^\d{4}-\d{2}-\d{2}$/));
   await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
   await waitFor(() => expect(fields().todo).toBe("NEXT"));
   expect(String(fields().text ?? "").trim()).toBe("");
