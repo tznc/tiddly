@@ -95,7 +95,7 @@ export const findOrgBlocks = (text: string): OrgBlock[] => {
     }
     const named = name;
     name = "";
-    const drawer = drawers && DRAWER.test(line);
+    const drawer: boolean = drawers && DRAWER.test(line);
     drawers = drawer || /^\*+ /.test(line) || (drawers && PLANNING.test(line));
     const begin = BEGIN.exec(line);
     const kind = begin?.[1].toLowerCase() ?? "";
