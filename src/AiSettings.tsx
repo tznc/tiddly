@@ -30,6 +30,14 @@ const KEY_PROVIDERS: { id: ByokProvider; label: string; placeholder: string }[] 
   { id: "custom", label: "Custom endpoint", placeholder: "Optional" },
 ];
 
+const origin = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+};
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 /** Per-token prices can be fractions of a cent per million: $0.125, $0.011. */
@@ -39,7 +47,28 @@ const day = (iso: string) =>
 /** Opens the Sync panel, which signs in. */
 const openSync = () => window.postMessage({ type: "tiddly:open-sync" }, "*");
 
-const HostedPlan = ({ usage, error }: { usage: AiUsage | null; error: string | null }) => {
+/** `ai_usage` says this when no one is signed in; HTTP 401 is a session the server no longer accepts. */
+const isSignedOut = (error: string) => error === "Sign in to use hosted models." || error.startsWith("HTTP 401");
+
+const HostedPlan = ({
+  usage,
+  error,
+  onRetry,
+}: {
+  usage: AiUsage | null;
+  error: string | null;
+  onRetry: () => void;
+}) => {
+  if (error && !isSignedOut(error)) {
+    return (
+      <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span className="min-w-0 break-words">{error}</span>
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
   if (error) {
     return (
       <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
@@ -141,6 +170,11 @@ const KeyRow = ({
   const [baseUrl, setBaseUrl] = useState("");
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const custom = provider.id === "custom";
+  const savedUrl = status?.baseUrl;
+
+  useEffect(() => setBaseUrl(savedUrl ?? ""), [savedUrl]);
+  // The saved key stays only while the URL names the same server.
+  const keepsKey = custom && status?.configured && origin(baseUrl) === origin(savedUrl ?? "");
 
   const run = async (action: () => Promise<string | null>) => {
     setNote(null);
@@ -177,7 +211,7 @@ const KeyRow = ({
         <Input
           aria-label="Custom endpoint base URL"
           onChange={(event) => setBaseUrl(event.target.value)}
-          placeholder={status?.baseUrl ?? "http://localhost:11434/v1"}
+          placeholder="http://localhost:11434/v1"
           value={baseUrl}
         />
       )}
@@ -186,7 +220,7 @@ const KeyRow = ({
           aria-label={`${provider.label} API key`}
           autoComplete="off"
           onChange={(event) => setKey(event.target.value)}
-          placeholder={provider.placeholder}
+          placeholder={keepsKey ? "Saved. Leave empty to keep it" : provider.placeholder}
           type="password"
           value={key}
         />
@@ -243,17 +277,22 @@ const DesktopAiSettings = () => {
     aiKeyStatus().then(setStatuses, () => setStatuses([]));
   }, []);
 
-  useEffect(() => {
+  const loadHosted = useCallback(() => {
+    setUsageError(null);
     aiUsage().then(setUsage, (error: unknown) => setUsageError(message(error)));
     aiHostedModels().then(setModels, () => setModels([]));
+  }, []);
+
+  useEffect(() => {
+    loadHosted();
     refreshKeys();
-  }, [refreshKeys]);
+  }, [loadHosted, refreshKeys]);
 
   return (
     <>
       <section className="space-y-2">
         <h3 className="text-sm font-medium">Tiddly AI</h3>
-        <HostedPlan usage={usage} error={usageError} />
+        <HostedPlan usage={usage} error={usageError} onRetry={loadHosted} />
       </section>
       {models.length > 0 && (
         <section className="space-y-2">

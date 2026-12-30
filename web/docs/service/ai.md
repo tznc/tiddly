@@ -50,7 +50,7 @@ When you reach the limit, hosted calls stop until the next billing date. Your ow
 
 ## Your own provider
 
-Under **Your API keys**, choose the provider. Enter the key, or the base URL and any required key for a custom endpoint. Choose **Save**, then **Test** to check the model list. Tiddly keeps keys in this device's keychain. **Remove** clears the saved configuration on this device. To invalidate a key, revoke it with the issuer.
+Under **Your API keys**, choose the provider. Enter the key, or the base URL and any required key for a custom endpoint. For a saved custom endpoint, leave the key empty to keep it. If you change the scheme, host or port of the base URL, Tiddly forgets the saved key, so enter the key for the new server. Choose **Save**, then **Test** to check the model list. Tiddly keeps keys in this device's keychain. **Remove** clears the saved configuration on this device. To invalidate a key, revoke it with the issuer.
 
 ## What leaves the device
 

@@ -119,6 +119,16 @@ fn valid_base_url(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && url.len() > "http://".len()
 }
 
+/// Scheme, host and port, read by the parser that sends the request.
+fn origin(url: &str) -> Option<(String, String, u16)> {
+    let uri: ureq::http::Uri = url.parse().ok()?;
+    let scheme = uri.scheme_str()?.to_ascii_lowercase();
+    let port = uri
+        .port_u16()
+        .unwrap_or(if scheme == "https" { 443 } else { 80 });
+    Some((scheme, uri.host()?.to_ascii_lowercase(), port))
+}
+
 pub fn save_key(
     store: &dyn SecretStore,
     provider: ByokProvider,
@@ -137,7 +147,19 @@ pub fn save_key(
                     .into(),
             );
         }
+        // A saved key belongs to its server. Forget it before the URL moves to another one.
+        let same_server = store
+            .get(CUSTOM_BASE_URL)?
+            .is_some_and(|old| origin(&old).is_some_and(|old| Some(old) == origin(url)));
+        let keep = same_server && store.get(provider.account())?.is_some();
+        if !keep {
+            store.set(provider.account(), "")?;
+        }
         store.set(CUSTOM_BASE_URL, url)?;
+        // The app never gets a saved key back, so an empty one here means "keep it".
+        if key.is_empty() {
+            return Ok(());
+        }
     } else if key.is_empty() {
         return Err("Enter an API key.".into());
     }
@@ -251,6 +273,47 @@ mod tests {
                 base_url: Some("http://localhost:11434/v1".into())
             })
         );
+    }
+
+    #[test]
+    fn saving_a_custom_url_without_a_key_keeps_the_saved_key() {
+        let store = MemoryStore::default();
+        let save = |key, url| save_key(&store, ByokProvider::Custom, key, Some(url)).unwrap();
+        save("k1", "https://llm.local/v1");
+        save(" ", "https://llm.local/v2");
+        assert_eq!(
+            credentials(&store, ByokProvider::Custom).unwrap(),
+            Some(ProviderCredentials {
+                key: "k1".into(),
+                base_url: Some("https://llm.local/v2".into())
+            })
+        );
+    }
+
+    #[test]
+    fn a_saved_custom_key_does_not_follow_the_url_to_another_server() {
+        let key_after = |url| {
+            let store = MemoryStore::default();
+            let save = |key, url| save_key(&store, ByokProvider::Custom, key, Some(url)).unwrap();
+            save("k1", "https://a.example/v1");
+            save("", url);
+            credentials(&store, ByokProvider::Custom)
+                .unwrap()
+                .unwrap()
+                .key
+        };
+        for url in ["https://A.example:443/v2", "https://a.example"] {
+            assert_eq!(key_after(url), "k1", "{url}");
+        }
+        for url in [
+            "https://b.example/v1",
+            "http://a.example/v1",
+            "https://a.example:8443/v1",
+            "https://a.example@b.example/v1",
+            "https://a.example\\@b.example/v1",
+        ] {
+            assert_eq!(key_after(url), "", "{url}");
+        }
     }
 
     #[test]
