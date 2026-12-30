@@ -1,4 +1,5 @@
 /** Notes about web pages in the live wiki. */
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { clipMarkup, findRefs } from "./note-markup";
 import { pageKey, trimHalves } from "./page-ref";
 
@@ -69,6 +70,8 @@ const noteTitle = (pageTitle: string): string => {
 /** Adds what `markup` returns for the note's type at the end of the note. "" starts a note named after the page. */
 export const addToNote = (note: string, pageTitle: string, markup: (type: string) => string): string => {
   const { wiki, Tiddler } = $tw;
+  // An open editor holds what was just typed, and would write it over the addition.
+  globalThis.dispatchEvent?.(new Event(SAVE_NOW_EVENT));
   const title = note || wiki.generateNewTitle(noteTitle(pageTitle));
   if (!takesText(title)) throw new Error(`${title} is not a text note`);
   // Text goes into the draft of a note that is being edited, or saving the draft would lose it.

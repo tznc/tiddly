@@ -1,9 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { Editor as TiptapEditor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BrowserEvent } from "../../../lib/api";
-import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
+import Editor from "../tiddly-editor/Editor";
+import { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { BROWSER_STATE_TITLE, openBrowser, readBrowser } from "./browser-state";
 import type { ToPage } from "./messages";
 import { notesCiting } from "./notes";
@@ -545,4 +547,26 @@ it("says where pages open when there is no app", () => {
   openBrowser(PAGE);
   render(<BrowserPane script="" state={readBrowser()!} wikiVersion={0} onOpenNote={onOpenNote} />);
   expect(screen.getByText("Web pages open only in the Tiddly app.")).toBeTruthy();
+});
+
+it("keeps what was just typed in the note when a clip is added to it", async () => {
+  const fields = { title: "Trip", type: "text/x-markdown", text: "Start" };
+  store.set("Trip", new FakeTiddler(fields));
+  Object.assign((globalThis as unknown as { $tw: object }).$tw, {
+    Wiki: { parsers: {} },
+    utils: { isLinkExternal: () => false, decodeURIComponentSafe: decodeURIComponent },
+  });
+  const { container } = render(<Editor tiddler={{ fields }} tiddlerTitle="Trip" />);
+  const { editor } = container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor };
+  store.set("$:/StoryList", new FakeTiddler({ title: "$:/StoryList", list: ["Trip"] }));
+  openPage();
+  await userEvent.click(button("Clip"));
+  // The editor writes what was typed a moment later.
+  act(() => void editor.commands.insertContentAt(editor.state.doc.content.size - 1, " typed"));
+  expect(textOf("Trip")).toBe("Start");
+  say({ type: "clip", rect: { x: 0, y: 0, width: 9, height: 9, viewWidth: 300 }, place: null });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Clip added to Trip"));
+  act(() => void editor.emit("outsideChange", undefined));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(textOf("Trip")).toContain("Start typed\n\n{{A page clip.png}}");
 });
