@@ -224,6 +224,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const pressingRef = useRef(false);
   // Where a card was before a toolbar button moved it up or down.
   const keepTopRef = useRef<number>();
+  // An arrow key is held down: a smooth scroll cannot keep up with it.
+  const heldRef = useRef(false);
   // Counts those moves. Selecting the selected card again commits nothing, so the effect below would not run.
   const [moves, setMoves] = useState(0);
 
@@ -252,8 +254,9 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const position = selected ? `${path.join("\n")}\n${childrenOf(nodes, nodes[selected].parent).indexOf(selected)}` : "";
   useLayoutEffect(() => {
     for (const title of path) lastChildRef.current.set(nodes[title].parent, title);
-    if (container) alignColumns(container, lineUp, path.length - 1, keepTopRef.current);
+    if (container) alignColumns(container, lineUp, path.length - 1, keepTopRef.current, heldRef.current);
     keepTopRef.current = undefined;
+    heldRef.current = false;
     // Runs when the selected card changes or moves, never while typing or when a sync changes other cards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [container, height, position, moves]);
@@ -530,6 +533,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     // Keys on a link, a checkbox or a nested board in a card are theirs, not the board's.
     if (editingTitle || inside(event.currentTarget, event.target as Element, "[data-card-view]")) return;
+    const onCard = (event.target as Element).matches("[data-card]");
     switch (event.key) {
       // Tab indents here, so the toolbar needs a key of its own.
       case "F10": {
@@ -543,6 +547,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       case "ArrowUp":
       case "ArrowDown": {
         event.preventDefault();
+        heldRef.current = event.repeat;
         const column = cardColumns[Math.max(path.length - 1, 0)] ?? [];
         const next = selected ? column.indexOf(selected) + (event.key === "ArrowUp" ? -1 : 1) : 0;
         if (column[next]) select(column[next]);
@@ -563,7 +568,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       }
       case "Enter": {
         // An "+ Add card" button has the focus and adds to its own group.
-        if (!(event.target as Element).matches("[data-card]")) break;
+        if (!onCard) break;
         event.preventDefault();
         if (event.metaKey || event.ctrlKey) {
           if (selected) addSiblingAfter(selected);
@@ -573,6 +578,11 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
         } else {
           addFirstCard();
         }
+        break;
+      }
+      // Space scrolls the page, which moves the tree out of view.
+      case " ": {
+        if (onCard) event.preventDefault();
         break;
       }
       // Without a selected card, Tab moves on to the next control on the page.
@@ -588,6 +598,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
       }
       case "Backspace":
       case "Delete": {
+        // A button has the focus, not the selected card.
+        if (!onCard) break;
         event.preventDefault();
         if (selected && !event.repeat) void deleteCard(selected);
         break;
@@ -851,7 +863,8 @@ function Column({
           </div>
         ))}
       </div>
-      <div aria-hidden className="h-full" />
+      {/* The last card stays in view however far the column is scrolled. */}
+      <div aria-hidden className="h-[calc(100%-80px)]" />
     </div>
   );
 }
