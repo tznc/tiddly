@@ -304,6 +304,8 @@ pub struct AppCore {
     window_active_subwiki: BTreeMap<String, String>,
     /// Why the app started at onboarding, until a wiki opens.
     startup_error: Option<String>,
+    /// Opened wikis whose search index and graph are not built yet.
+    unindexed: BTreeSet<String>,
 }
 
 #[derive(Serialize)]
@@ -335,6 +337,7 @@ impl AppCore {
             window_main_root: BTreeMap::new(),
             window_active_subwiki: BTreeMap::new(),
             startup_error: None,
+            unindexed: BTreeSet::new(),
         };
         if let Err(error) = core.initialize() {
             // Mobile has no onboarding to say what happened.
@@ -601,7 +604,11 @@ impl AppCore {
     }
 
     fn init_schema(&self) -> AppResult<()> {
-        let connection = self.connection()?;
+        let database = self.connection()?;
+        // One transaction: each one waits for the disk, which is slow on a phone.
+        let connection = database
+            .unchecked_transaction()
+            .map_err(|error| error.to_string())?;
         connection
             .execute_batch(
                 "
@@ -626,7 +633,32 @@ impl AppCore {
         crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
         crate::babel_trust::init_schema(&connection)?;
-        Ok(())
+        connection.commit().map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn has_unindexed_wikis(&self) -> bool {
+        !self.unindexed.is_empty()
+    }
+
+    /// The database, once the search index and graph of each opened wiki are in place.
+    /// Every command that reads the graph takes its connection from here.
+    pub fn indexed_connection(&mut self) -> AppResult<Connection> {
+        let connection = self.connection()?;
+        for wiki_id in std::mem::take(&mut self.unindexed) {
+            let Ok(store) = self.wiki_store_by_id(&wiki_id) else {
+                continue;
+            };
+            let now = tw_timestamp_now();
+            let _ = rag::ensure_index(store.wiki_root(), &store.search_snapshot(), &now);
+            let _ = graph::full_reindex(
+                &connection,
+                &store.wiki_root().display().to_string(),
+                &store.note_snapshot(),
+                &now,
+                "startup",
+            );
+        }
+        Ok(connection)
     }
 
     pub(crate) fn connection(&self) -> AppResult<Connection> {
@@ -650,23 +682,7 @@ impl AppCore {
             let store = WikiStore::new(record.root_path.clone())?;
             self.wiki_stores.insert(record.id.clone(), store);
         }
-        let store = self.wiki_store_by_id(&record.id)?;
-        let notes_for_graph = store.note_snapshot();
-        let _ = rag::ensure_index(
-            store.wiki_root(),
-            &store.search_snapshot(),
-            &tw_timestamp_now(),
-        );
-        let wiki_root_for_graph = store.wiki_root().display().to_string();
-        if let Ok(connection) = self.connection() {
-            let _ = graph::full_reindex(
-                &connection,
-                &wiki_root_for_graph,
-                &notes_for_graph,
-                &tw_timestamp_now(),
-                "startup",
-            );
-        }
+        self.unindexed.insert(record.id.clone());
         self.window_wiki.insert(window, record.id);
         self.startup_error = None;
         self.window_main_root.insert(

@@ -7,6 +7,7 @@ import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import { openNotes } from "./NoteLinks";
 import { ShareDialog } from "./ShareDialog";
+import { StartProgress } from "./StartProgress";
 import Wiki from "./Wiki";
 import { useWikiDeepLinks } from "./deep-link";
 import {
@@ -180,9 +181,9 @@ function App() {
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Starting</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Preparing your workspace</h1>
-            <p className="mt-4 leading-relaxed text-muted-foreground">
-              Loading wiki metadata and selecting the active folder.
-            </p>
+            <div className="mt-6">
+              <StartProgress step="workspace" />
+            </div>
           </section>
         </main>
         {recentPickerModal}
