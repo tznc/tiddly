@@ -287,6 +287,7 @@
    "Needs the fork Ziinc/weavon, branch tiddly-weavon-pdf-0.3.1, until a Weavon release has the fix",
    "A heading can stay at the foot of a page when its table moves to the next one",
    "A table nested in a table cell still shows its words only"
-  ]
+  ],
+  "artifact": "https://claude.ai/artifact/R7AbJeoUKBJC1LiS9sstTm"
  }
 }
