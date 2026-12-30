@@ -392,7 +392,7 @@ impl WebCore {
 
     fn round_with_cached_key(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
         let (remote, crypto) = (
-            self.sync.remote()?,
+            self.sync.round_remote(wiki_id)?,
             self.sync.wiki_crypto(&self.secrets, wiki_id)?,
         );
         let wiki_root = self.wiki_root();
