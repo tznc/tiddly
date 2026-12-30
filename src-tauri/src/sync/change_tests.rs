@@ -217,3 +217,17 @@ fn a_put_with_a_field_this_version_does_not_know_still_parses() {
         matches!(change.op, Op::Put { ref fields, .. } if fields.get("tags") == Some(&Some("x".to_string())))
     );
 }
+
+#[test]
+fn a_full_counter_moves_the_clock_on_a_millisecond() {
+    let full = Hlc {
+        wall_ms: 10,
+        counter: u32::MAX,
+        device: device(2),
+    };
+    let mut clock = HlcClock::new(device(1));
+    clock.observe(full, 0);
+    assert!(clock.last() > full);
+    let observed = clock.last();
+    assert!(clock.now(5) > observed);
+}

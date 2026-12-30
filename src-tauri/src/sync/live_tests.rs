@@ -1311,3 +1311,27 @@ fn a_new_synced_wiki_gets_its_slug_and_name() {
         "the dashboard reads the plaintext name"
     );
 }
+
+#[test]
+fn notes_over_the_response_limit_reach_a_second_device() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    let medium = "a medium note ".repeat(4_000);
+    for i in 0..200 {
+        laptop.save(&format!("Note {i}"), &[("text", &medium)]);
+    }
+    laptop.save("Big", &[("text", &"a big note".repeat(500_000))]);
+    let wiki = laptop.enable();
+    assert_eq!(laptop.sync(wiki).unwrap().pushed, 201);
+
+    let mut desktop = Device::new(&stack, &user);
+    let recovery = laptop.recovery.as_deref().unwrap();
+    desktop
+        .session
+        .restore_keys(&desktop.secrets, recovery)
+        .unwrap();
+    desktop.join(wiki);
+    assert_eq!(desktop.sync(wiki).unwrap().pulled, 201);
+    assert_eq!(desktop.disk, laptop.disk);
+}

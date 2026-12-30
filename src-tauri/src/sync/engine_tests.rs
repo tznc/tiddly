@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::change::Change;
+use super::change::{Change, Hlc, Op};
 use std::sync::Arc;
 
 use super::crypto::WikiKey;
@@ -693,4 +693,100 @@ fn a_role_that_cannot_be_read_does_not_stop_a_push() {
     editor.save("Plan", "text", 10);
     let report = editor.sync(&remote, &wiki_key()).unwrap();
     assert_eq!((report.pushed, report.view_only), (1, false));
+}
+
+#[test]
+fn a_page_over_the_response_limit_is_pulled_in_smaller_pages() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    for i in 0..9 {
+        a.save(&format!("Note {i}"), &"x".repeat(1_000), 10 + i);
+    }
+    a.sync(&remote, &key).unwrap();
+    remote.page_bytes.set(Some(1_000));
+
+    assert_eq!(b.sync(&remote, &key).unwrap().pulled, 9);
+    assert_eq!(b.disk, a.disk);
+}
+
+fn push_change(remote: &FakeRemote, key: &WikiCrypto, change: &Change) {
+    let tiddler_key = key.key.tiddler_key(&change.title);
+    let signed = key.sign(&tiddler_key, &change.to_bytes()).unwrap();
+    let payload = key.key.seal(WIKI.as_bytes(), &tiddler_key, &signed);
+    let batch = [(tiddler_key.to_vec(), payload)];
+    remote.push(WIKI, Uuid::nil(), 1, &batch).unwrap();
+}
+
+fn hostile_text_change(wall_ms: u64, counter: u32, update: Vec<u8>) -> Change {
+    Change {
+        title: "Hostile".into(),
+        hlc: Hlc {
+            wall_ms,
+            counter,
+            device: Uuid::from_u128(9),
+        },
+        op: Op::Put {
+            fields: BTreeMap::new(),
+            text: Some(update),
+            asset: None,
+            text_asset: None,
+            entries: BTreeMap::new(),
+        },
+    }
+}
+
+#[test]
+fn a_member_cannot_stop_sync_with_a_text_update_that_does_not_decode() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    push_change(&remote, &key, &hostile_text_change(5, 0, vec![1, 2, 3]));
+    a.save("Good", "after it", 10);
+    a.sync(&remote, &key).unwrap();
+
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(b.text("Good"), Some("after it"));
+}
+
+#[test]
+fn a_member_cannot_push_every_clock_to_its_end() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let mut b = Device::new();
+    let clock_at_end = hostile_text_change(u64::MAX, u32::MAX, vec![]);
+    push_change(&remote, &key, &clock_at_end);
+
+    assert_eq!(b.sync(&remote, &key).unwrap().skipped, 1);
+    b.save("Mine", "still saves", 50);
+    let queued = store::outbox(&b.conn, ROOT, 1).unwrap();
+    assert_eq!(queued[0].1.hlc.wall_ms, 50);
+}
+
+#[test]
+fn a_change_whose_asset_was_never_uploaded_is_skipped_unless_the_server_hides_both() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let picture: TwFields = [
+        ("title".to_string(), "Pic".to_string()),
+        ("type".to_string(), "image/png".to_string()),
+        ("text".to_string(), "AAECAw==".to_string()),
+    ]
+    .into();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    local::record_save(&a.conn, ROOT, "Pic", None, &picture, 10).unwrap();
+    a.save("Good", "after it", 20);
+    a.sync(&remote, &key).unwrap();
+    remote.assets.borrow_mut().clear();
+
+    remote.hide_after_asset.set(true);
+    assert!(b.sync(&remote, &key).is_err());
+    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 0);
+
+    remote.hide_after_asset.set(false);
+    remote.hidden.set(false);
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(b.text("Good"), Some("after it"));
 }

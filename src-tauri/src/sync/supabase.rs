@@ -15,16 +15,18 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
-use super::engine::{Remote, RemoteRow, SyncError};
+use super::engine::{Remote, RemoteRow, SyncError, MAX_PAYLOAD_BYTES};
 #[cfg(not(target_arch = "wasm32"))]
 use super::http::UreqHttp;
-use super::http::{Http, HttpRequest, HttpResponse, MAX_BODY_BYTES};
+use super::http::{Http, HttpRequest, HttpResponse, BODY_TOO_LARGE, MAX_BODY_BYTES};
 use super::identity::{DeviceCert, DevicePublic};
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
 const ASSET_BUCKET: &str = "wiki-assets";
 /// Largest asset body read back; the bucket's own limit is 50 MiB.
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
+/// Largest answer to a pull of one row: its payload in hex, and the other columns.
+const MAX_ROW_BODY_BYTES: u64 = 2 * MAX_PAYLOAD_BYTES as u64 + 64 * 1024;
 
 /// A linked device's answer to a link request: two raw byte payloads.
 pub type LinkAnswer = (Vec<u8>, Vec<u8>);
@@ -82,10 +84,17 @@ impl SupabaseRemote {
     }
 
     fn send(&self, request: HttpRequest) -> Result<String, SyncError> {
-        let response = self
-            .http
-            .send(request, MAX_BODY_BYTES)
-            .map_err(SyncError::Network)?;
+        self.send_up_to(request, MAX_BODY_BYTES)
+    }
+
+    fn send_up_to(&self, request: HttpRequest, max_body: u64) -> Result<String, SyncError> {
+        let response =
+            self.http
+                .send(request, max_body)
+                .map_err(|message| match message.as_str() {
+                    BODY_TOO_LARGE => SyncError::ResponseTooLarge,
+                    _ => SyncError::Network(message),
+                })?;
         let status = response.status;
         let body = String::from_utf8_lossy(&response.body).into_owned();
         if (200..300).contains(&status) {
@@ -130,8 +139,16 @@ impl SupabaseRemote {
     }
 
     fn get_rows<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<Vec<T>, SyncError> {
+        self.get_rows_up_to(path, MAX_BODY_BYTES)
+    }
+
+    fn get_rows_up_to<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        max_body: u64,
+    ) -> Result<Vec<T>, SyncError> {
         let request = self.request("GET", format!("{}/{path}", self.rest_url));
-        let body = self.send(request)?;
+        let body = self.send_up_to(request, max_body)?;
         serde_json::from_str(&body)
             .map_err(|e| SyncError::Network(format!("bad response from {path}: {e}")))
     }
@@ -819,7 +836,12 @@ impl Remote for SupabaseRemote {
             key_version: i32,
             payload: String,
         }
-        let rows: Vec<Row> = self.get_rows(&path)?;
+        let max_body = if limit == 1 {
+            MAX_ROW_BODY_BYTES
+        } else {
+            MAX_BODY_BYTES
+        };
+        let rows: Vec<Row> = self.get_rows_up_to(&path, max_body)?;
         rows.into_iter()
             .map(|row| {
                 let corrupt = |e: String| SyncError::Corrupt(format!("row {}: {e}", row.sync_id));
@@ -872,6 +894,7 @@ impl Remote for SupabaseRemote {
             let body = String::from_utf8_lossy(&body);
             return Err(match status {
                 401 | 403 => SyncError::Unauthorized,
+                400 | 404 if body.contains("not_found") => SyncError::AssetMissing(object.into()),
                 _ => SyncError::Network(format!("HTTP {status}: {body}")),
             });
         }
