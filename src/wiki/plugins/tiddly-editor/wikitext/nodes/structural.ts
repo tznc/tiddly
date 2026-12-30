@@ -93,10 +93,19 @@ export const Highlight = Mark.create({
 export const Entity = Mark.create({
   name: "entity",
   inclusive: false,
+  addAttributes() {
+    return {
+      code: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-entity"),
+        renderHTML: ({ code }) => ({ "data-entity": code }),
+      },
+    };
+  },
   parseHTML() {
     return [{ tag: "span[data-entity]" }];
   },
-  renderHTML() {
-    return ["span", { "data-entity": "" }, 0];
+  renderHTML({ HTMLAttributes }) {
+    return ["span", HTMLAttributes, 0];
   },
 });

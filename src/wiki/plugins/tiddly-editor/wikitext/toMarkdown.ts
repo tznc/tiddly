@@ -54,7 +54,8 @@ function inline(nodes: WikiNodeJSON[] = []): string {
       if (marks.some((mark) => !MARK_TYPES.has(mark.type))) throw new Unsupported();
       const raw = node.text ?? "";
       const has = (type: string) => marks.some((mark) => mark.type === type);
-      let text = has("code") ? `\`${raw}\`` : has("entity") ? writeCodes(raw) : inlineText(raw);
+      const entity = marks.find((mark) => mark.type === "entity");
+      let text = has("code") ? `\`${raw}\`` : entity ? writeCodes(raw, entity) : inlineText(raw);
       if (has("strike")) text = `~~${text}~~`;
       if (has("italic")) text = `*${text}*`;
       if (has("bold")) text = `**${text}**`;
