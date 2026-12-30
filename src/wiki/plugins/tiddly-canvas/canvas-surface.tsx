@@ -2,6 +2,7 @@ import { LinkIcon, MinusIcon, PlusIcon, UnlinkIcon, XIcon } from "lucide-react";
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type DragEvent,
@@ -49,8 +50,6 @@ const HOVER_GAP = 28;
 /** One arrow key press: a card moves in world px, the view pans in screen px. With Shift, five times as far. */
 const MOVE_STEP = 10;
 const PAN_STEP = 40;
-/** The room that the bar with the zoom buttons takes at the bottom, in screen px. */
-const BAR_ROOM = 60;
 const ARROWS: Record<string, Point> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -108,7 +107,7 @@ type CanvasSurfaceProps = {
   onLocated?: () => void;
   /** Called when a tiddler is dropped on the canvas, with the card's top-left in world space. */
   onPlace?: (title: string, point: Point) => void;
-  onMove?: (title: string, point: Point) => void;
+  onMove?: (title: string, point: Point, byKey?: boolean) => void;
   onRemove?: (title: string) => void;
   /** Called to draw a canvas link from one card to another. */
   onConnect?: (from: string, to: string) => void;
@@ -141,16 +140,40 @@ export const CanvasSurface = ({
   const unhover = useRef(0);
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
+  const [, setRenders] = useState(0);
+  const worldRef = useRef<HTMLDivElement>(null);
+  /** The cards that need more room than usual: their height, and where the title ends. */
+  const grown = useRef<Record<string, { height: number; titleEnd: number }>>({});
+  const barRef = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState({ key: "", height: 0 });
 
   const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
-  const fit = () => setView(fitView(layout, size()));
   const focusOn = (element?: HTMLElement | null) => element?.focus({ preventScroll: true });
   /** For a focused button that is about to leave: the selected card takes the focus, else the surface. */
   const keepFocus = () =>
     focusOn(surfaceRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? surfaceRef.current);
   // Its card can leave the canvas during link mode, and a link must not be written into it then.
   if (connectFrom && !(connectFrom in layout)) setConnectFrom("");
+  /** The cards with their real height, for geometry. */
+  const boxes = (at: Layout) =>
+    Object.fromEntries(Object.entries(at).map(([title, point]) => [title, { ...point, ...grown.current[title] }]));
+  const fit = () => setView(fitView(boxes(layout), size()));
+
+  // A card's height follows its title and text, not the view, so the render that measuring causes settles at once.
+  useLayoutEffect(() => {
+    const cards = worldRef.current!.querySelectorAll<HTMLElement>("button[aria-pressed]");
+    const next: typeof grown.current = {};
+    Object.keys(layout).forEach((title, i) => {
+      const name = cards[i].firstElementChild as HTMLElement;
+      const [height, titleEnd] = [cards[i].offsetHeight, name.offsetTop + name.offsetHeight];
+      if (height > CARD_HEIGHT || titleEnd > CARD_HEIGHT / 2)
+        next[title] = { height: Math.max(CARD_HEIGHT, height), titleEnd };
+    });
+    if (JSON.stringify(next) === JSON.stringify(grown.current)) return;
+    grown.current = next;
+    setRenders((n) => n + 1);
+  });
 
   // Fit once per canvas, when the surface has a size to fit into.
   useEffect(() => {
@@ -159,13 +182,23 @@ export const CanvasSurface = ({
   }, [canvas]);
 
   useEffect(() => {
-    const card = locate ? layout[locate] : undefined;
+    const card = locate ? boxes(layout)[locate] : undefined;
     if (!locate || !card) return;
     setView((v) => centreOn(v, card, size()));
     setSelected(locate);
     onLocated?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per locate request.
   }, [locate]);
+
+  // The buttons stay inside the pane, so a resize must place them again. A font that arrives late rewraps titles.
+  useEffect(() => {
+    const render = () => setRenders((n) => n + 1);
+    document.fonts?.ready.then(render);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(render);
+    observer.observe(surfaceRef.current!);
+    return () => observer.disconnect();
+  }, []);
 
   // React's onWheel is passive, so it cannot keep a pinch from zooming the whole page.
   useEffect(() => {
@@ -271,23 +304,23 @@ export const CanvasSurface = ({
   };
 
   /** Centres a card that is not wholly in the pane above the bottom bar. */
-  const reveal = (card: Point, height = CARD_HEIGHT) => {
+  const reveal = (card: Point & { height?: number }) => {
     if (!size().width) return; // No size yet, so nothing to judge by.
     setView((v) => {
       const [left, top] = [v.x + card.x * v.zoom, v.y + card.y * v.zoom];
-      const [right, bottom] = [left + CARD_WIDTH * v.zoom, top + height * v.zoom];
-      const shown = left >= 0 && top >= 0 && right <= size().width && bottom <= size().height - BAR_ROOM;
+      const [right, bottom] = [left + CARD_WIDTH * v.zoom, top + (card.height ?? CARD_HEIGHT) * v.zoom];
+      const shown = left >= 0 && top >= 0 && right <= size().width && bottom <= size().height - barHeight - 16;
       return shown ? v : centreOn(v, card, size());
     });
   };
-  const onCardKeyDown = (title: string, from: Point) => (event: KeyboardEvent<HTMLElement>) => {
+  const onCardKeyDown = (title: string, from: Point) => (event: KeyboardEvent) => {
     const by = arrowBy(event, MOVE_STEP);
     if (!by || !onMove) return;
     takeKey(event);
     const to = { x: from.x + by.x, y: from.y + by.y };
-    onMove(title, to);
+    onMove(title, to, true);
     setSelected(title);
-    reveal(to, event.currentTarget.offsetHeight);
+    reveal({ ...cards[title], ...to });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape" && (connectFrom || selected)) {
@@ -306,8 +339,96 @@ export const CanvasSurface = ({
 
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
   const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
+  const cards = boxes(positions);
   const edges = edgesOf(canvas, layout);
 
+  // Buttons live in the world, but are sized and placed in screen px on the pane.
+  const style = surfaceRef.current && getComputedStyle(surfaceRef.current);
+  const icon = parseFloat(style?.getPropertyValue("--icon-button") ?? "") || 24; // 44 on touch.
+  const pane = size();
+  // The bottom bar wraps, so its height (with padding) is measured. The last height is assumed until it proves wrong:
+  // then it may shrink once for a new state, and after that only grows, so that this settles.
+  const barKey = JSON.stringify([selected, view, pane, positions]);
+  const barHeight = Math.max(icon + 8, bar.height);
+  useLayoutEffect(() => {
+    const height = Math.max(icon + 8, barRef.current!.offsetHeight);
+    if (bar.key === barKey ? height > barHeight : height !== barHeight) setBar({ key: barKey, height });
+  });
+  /** The top edge of the bar, which sits at most 8px above the bottom of the pane. */
+  const barTop = pane.height - barHeight - 8;
+  /** Whether a box shows in the pane. */
+  const inPane = (left: number, top: number, width = 0, height = 0) =>
+    left < pane.width && left + width > 0 && top < pane.height && top + height > 0;
+  /** Where a button box goes: in the pane above the bottom bar, while what it belongs to is in the pane. */
+  const place = (x: number, y: number, width: number, shown: boolean): Point =>
+    shown
+      ? {
+          x: Math.max(0, Math.min(x, pane.width - width)),
+          // Above a bar of one row. A taller bar is not moved above: the buttons join it.
+          y: Math.max(0, Math.min(y, pane.height - Math.min(barHeight, 2 * icon + 8) - 8 - icon)),
+        }
+      : { x, y };
+  /** Whether a box covers no bar and no card's title or middle, so takes no click meant for them. */
+  const clear = ({ x, y }: Point, width: number) =>
+    !(inPane(x, y, width, icon) && y + icon > barTop) &&
+    Object.entries(positions).every(([title, card]) => {
+      const left = view.x + (card.x + 12) * view.zoom;
+      const top = view.y + (card.y + 12) * view.zoom;
+      const keep = Math.max(CARD_HEIGHT / 2, grown.current[title]?.titleEnd ?? 0) - 12;
+      const [right, bottom] = [left + (CARD_WIDTH - 24) * view.zoom, top + keep * view.zoom];
+      return x + width <= left || x >= right || y + icon <= top || y > bottom;
+    });
+  /** Style for a button that keeps its screen size at every zoom. */
+  const pinned = (x: number, y: number) => ({
+    left: (x - view.x) / view.zoom,
+    top: (y - view.y) / view.zoom,
+    transform: `scale(${1 / view.zoom})`,
+  });
+
+  // Link and Remove sit side by side above the selected card, or below it. Without room they join the bottom bar.
+  const linkable =
+    onConnect && $tw.wiki.tiddlerExists(selected) && canHoldLinks($tw.wiki.getTiddler(selected)?.fields.type);
+  const group = 2 * icon + 4;
+  const card = connectFrom ? undefined : cards[selected];
+  let buttons: Point | undefined;
+  if (card) {
+    const left = view.x + card.x * view.zoom;
+    const top = view.y + card.y * view.zoom;
+    const [width, height] = [CARD_WIDTH * view.zoom, (card.height ?? CARD_HEIGHT) * view.zoom];
+    buttons = [top - 4 - icon, top + height + 4]
+      .filter((at, below) => below || at >= 0)
+      .map((at) => place(left + width - group, at, group, inPane(left, top, width, height)))
+      .find((at) => clear(at, group));
+  }
+  /** Link and Remove for the selected card: beside it, or without a place in the bottom bar. */
+  const action = (label: string, Icon: typeof XIcon, dx: number, onClick: () => void) => (
+    <Button
+      key={label}
+      aria-label={label}
+      data-leaves
+      size="icon"
+      className={buttons && "pointer-events-auto absolute origin-top-left transition-colors"}
+      style={buttons && pinned(buttons.x + dx, buttons.y)}
+      onClick={onClick}
+    >
+      <Icon aria-hidden />
+    </Button>
+  );
+  const actions = [
+    linkable &&
+      action(`Link ${selected} to another card`, LinkIcon, 0, () => {
+        setRefused("");
+        setConnectFrom(selected);
+        // This button leaves with link mode, and the keys must stay on the canvas.
+        keepFocus();
+      }),
+    onRemove &&
+      action(`Remove ${selected} from canvas`, XIcon, icon + 4, () => {
+        setSelected("");
+        focusOn(surfaceRef.current);
+        onRemove(selected);
+      }),
+  ];
   const links = edges.filter(
     (edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect && !connectFrom,
   );
@@ -319,7 +440,7 @@ export const CanvasSurface = ({
     clearTimeout(unhover.current);
     const rect = surfaceRef.current!.getBoundingClientRect();
     const point = screenToWorld(view, { x: event.clientX - rect.left, y: event.clientY - rect.top });
-    const ends = edgeEnds(positions[from], positions[to]);
+    const ends = edgeEnds(cards[from], cards[to]);
     const [dx, dy] = [ends.to.x - ends.from.x, ends.to.y - ends.from.y];
     const length = Math.hypot(dx, dy) || 1;
     const pointer = ((point.x - ends.from.x) * dx + (point.y - ends.from.y) * dy) / length ** 2;
@@ -335,7 +456,7 @@ export const CanvasSurface = ({
   const removable = edges.find(
     ({ from, to, kind }) => canDisconnect && kind === "canvas" && from === hovered?.from && to === hovered.to,
   );
-  const removableEnds = removable && edgeEnds(positions[removable.from], positions[removable.to]);
+  const removableEnds = removable && edgeEnds(cards[removable.from], cards[removable.to]);
 
   const surface = (
     <div
@@ -355,13 +476,14 @@ export const CanvasSurface = ({
       onKeyDown={onKeyDown}
     >
       <div
+        ref={worldRef}
         data-testid="canvas-world"
         className="pointer-events-none absolute top-0 left-0 origin-top-left [&>button:not([aria-pressed])]:z-3"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
         <svg aria-hidden className="absolute top-0 left-0 overflow-visible" width="1" height="1">
           {edges.map(({ from, to, kind }) => {
-            const ends = edgeEnds(positions[from], positions[to]);
+            const ends = edgeEnds(cards[from], cards[to]);
             return (
               <Fragment key={`${from}→${to}`}>
                 <line
@@ -429,7 +551,7 @@ export const CanvasSurface = ({
               onPointerUp={onCardPointerUp}
               onPointerCancel={onCardPointerCancel}
               onKeyDown={onCardKeyDown(title, placed)}
-              onFocus={({ currentTarget: card }) => card.matches(":focus-visible") && reveal(placed, card.offsetHeight)}
+              onFocus={(event) => event.currentTarget.matches(":focus-visible") && reveal(cards[title])}
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
@@ -453,55 +575,19 @@ export const CanvasSurface = ({
               }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
-              {!titleOnly && (
-                <span className="text-xs leading-snug text-muted-foreground">
-                  {exists
-                    ? cardExcerpt({
-                        type: $tw.wiki.getTiddler(title)?.fields.type,
-                        tags: $tw.wiki.getTiddler(title)?.fields.tags,
-                        text: $tw.wiki.getTiddlerText(title, ""),
-                      })
-                    : "Missing tiddler"}
-                </span>
-              )}
+              <span
+                className={`line-clamp-3 text-xs leading-snug text-muted-foreground ${titleOnly ? "invisible" : ""}`}
+              >
+                {exists
+                  ? cardExcerpt({
+                      type: $tw.wiki.getTiddler(title)?.fields.type,
+                      tags: $tw.wiki.getTiddler(title)?.fields.tags,
+                      text: $tw.wiki.getTiddlerText(title, ""),
+                    })
+                  : "Missing tiddler"}
+              </span>
             </button>,
-            selected === title && onRemove && (
-              <Button
-                key={`${title}-remove`}
-                variant="ghost"
-                aria-label={`Remove ${title} from canvas`}
-                data-leaves
-                size="icon"
-                className="pointer-events-auto absolute"
-                style={{ left: `calc(${x + CARD_WIDTH - 4}px - var(--icon-button))`, top: `${y + 4}px` }}
-                onClick={() => {
-                  setSelected("");
-                  focusOn(surfaceRef.current);
-                  onRemove(title);
-                }}
-              >
-                <XIcon aria-hidden />
-              </Button>
-            ),
-            selected === title && onConnect && exists && canHoldLinks($tw.wiki.getTiddler(title)?.fields.type) && (
-              <Button
-                key={`${title}-connect`}
-                variant="ghost"
-                aria-label={`Link ${title} to another card`}
-                data-leaves
-                size="icon"
-                className="pointer-events-auto absolute"
-                style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
-                onClick={() => {
-                  setRefused("");
-                  setConnectFrom(title);
-                  // This button leaves with link mode, and the keys must stay on the canvas.
-                  keepFocus();
-                }}
-              >
-                <LinkIcon aria-hidden />
-              </Button>
-            ),
+            selected === title && buttons && actions,
           ];
         })}
       </div>
@@ -534,7 +620,10 @@ export const CanvasSurface = ({
           </Button>
         </div>
       )}
-      <div className="absolute bottom-3 left-3 flex items-center gap-1">
+      <div
+        ref={barRef}
+        className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap-reverse items-center gap-1 p-1 *:pointer-events-auto"
+      >
         <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
         </Button>
@@ -543,6 +632,14 @@ export const CanvasSurface = ({
           <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>
+        {card && !buttons && (linkable || onRemove) && (
+          <>
+            <span className="ml-3 min-w-0 rounded-md border border-input bg-background px-2 py-1 text-xs wrap-anywhere shadow-sm">
+              {selected}
+            </span>
+            {actions}
+          </>
+        )}
         {links.length > 0 && (
           <DialogTrigger asChild>
             <Button data-leaves>Links ({links.length})</Button>
