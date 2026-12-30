@@ -45,10 +45,16 @@ function App() {
   const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
   // The event listeners outlive the render that added them.
   const latestTransition = useRef(runTransition);
+  const loadState = async () => {
+    setError(null);
+    try {
+      setSharedAppState(await getSharedAppState());
+    } catch (reason) {
+      setError(String(reason));
+    }
+  };
   const startup = async () => {
-    // fetch app initial state
-    const state = await getSharedAppState();
-    setSharedAppState(state);
+    await loadState();
 
     return Promise.all([
       listenInWindow<SharedAppState>("app-state-changed", (event) => setSharedAppState(event.payload)),
@@ -157,6 +163,9 @@ function App() {
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Error</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Could not open the workspace</h1>
             <p className="mt-4 leading-relaxed text-muted-foreground">{error}</p>
+            <Button className="mt-6" onClick={() => void loadState()} type="button">
+              Try again
+            </Button>
           </section>
         </main>
         {recentPickerModal}
