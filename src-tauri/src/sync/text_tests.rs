@@ -23,16 +23,6 @@ fn hlc(wall_ms: u64, device: u128) -> Hlc {
     }
 }
 
-fn local_edit(
-    conn: &Connection,
-    root: &str,
-    title: &str,
-    new_text: &str,
-    at: Hlc,
-) -> StoreResult<Option<Vec<u8>>> {
-    text::local_edit(conn, root, title, new_text, at, None)
-}
-
 fn apply_remote(
     conn: &Connection,
     root: &str,
@@ -48,7 +38,7 @@ fn text(conn: &Connection, root: &str, title: &str) -> StoreResult<Option<String
 }
 
 fn edit(conn: &Connection, text: &str, at: Hlc) -> Vec<u8> {
-    local_edit(conn, ROOT, TITLE, text, at)
+    text::local_edit(conn, ROOT, TITLE, text, at, None)
         .unwrap()
         .expect("the edit changed the text")
 }
@@ -70,7 +60,7 @@ fn an_edit_that_keeps_the_text_produces_no_update() {
     edit(&a, "hello", hlc(1, 1));
 
     assert_eq!(
-        local_edit(&a, ROOT, TITLE, "hello", hlc(2, 1)).unwrap(),
+        text::local_edit(&a, ROOT, TITLE, "hello", hlc(2, 1), None).unwrap(),
         None
     );
 }
