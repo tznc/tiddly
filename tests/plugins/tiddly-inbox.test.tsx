@@ -926,6 +926,19 @@ describe("inbox integration", () => {
     expect($tw.wiki.getTiddler("Note 101").fields.tag).toBe("archive");
   });
 
+  it("moves the focus on from the last line after a capture made the list longer", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    manyNotes($tw, 120);
+    await show();
+    await iframeQueries.findByText("120 items in inbox");
+    $tw.wiki.addTiddler({ title: "Capture", tag: "inbox", created: $tw.utils.stringifyDate(new Date()) });
+    await iframeQueries.findByText("Capture");
+
+    await user.click(within(lines(iframeDoc)[100]).getByRole("button", { name: "Done" }));
+    expect(lines(iframeDoc)[100].dataset.tiddlyTitle).toBe("Note 101");
+    expect(iframeDoc.activeElement).toBe(lines(iframeDoc)[100].querySelector("[aria-expanded]"));
+  });
+
   it("lists a note when its snooze ends, with the page left open", async () => {
     const { iframeQueries, $tw, show } = await openInbox();
     const until = new Date(Date.now() + 2000).toISOString();

@@ -832,6 +832,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
 
   const advance = (index: number, action: () => void) => {
     const next = titles[index + 1] ?? titles[index - 1];
+    // A list that grew past the limit keeps its length, so the next line is drawn and can take the focus.
+    if (index === shown.length - 1) place.last = next;
     action();
     rerender();
     if (container.querySelector("li")) focusInItem(container, next, "toggle");
