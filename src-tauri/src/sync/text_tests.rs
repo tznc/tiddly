@@ -2,7 +2,8 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::change::Hlc;
-use super::text::*;
+use super::store::StoreResult;
+use super::text::{self, init_schema};
 
 const ROOT: &str = "/wikis/a";
 const TITLE: &str = "Note";
@@ -20,6 +21,30 @@ fn hlc(wall_ms: u64, device: u128) -> Hlc {
         counter: 0,
         device: Uuid::from_u128(device),
     }
+}
+
+fn local_edit(
+    conn: &Connection,
+    root: &str,
+    title: &str,
+    new_text: &str,
+    at: Hlc,
+) -> StoreResult<Option<Vec<u8>>> {
+    text::local_edit(conn, root, title, new_text, at, None)
+}
+
+fn apply_remote(
+    conn: &Connection,
+    root: &str,
+    title: &str,
+    update: &[u8],
+    at: Hlc,
+) -> StoreResult<Option<String>> {
+    text::apply_remote(conn, root, title, update, at, None)
+}
+
+fn text(conn: &Connection, root: &str, title: &str) -> StoreResult<Option<String>> {
+    text::text(conn, root, title, None)
 }
 
 fn edit(conn: &Connection, text: &str, at: Hlc) -> Vec<u8> {
@@ -167,20 +192,26 @@ fn state_survives_a_restart() {
 }
 
 #[test]
-fn remove_forgets_the_history() {
+fn the_history_of_an_earlier_version_is_kept() {
     let a = device();
-    edit(&a, "hello", hlc(1, 1));
-    remove(&a, ROOT, TITLE).unwrap();
+    let first = edit(&a, "hello", hlc(1, 1));
+    a.execute_batch(
+        "CREATE TABLE sync_field_clocks (wiki_root TEXT, title TEXT, field TEXT, hlc TEXT);
+         CREATE TABLE sync_text_docs AS
+             SELECT wiki_root, title, snapshot, peer, latest_hlc AS origin_hlc
+             FROM sync_text_histories;
+         DELETE FROM sync_text_histories;",
+    )
+    .unwrap();
+    init_schema(&a).unwrap();
 
-    assert_eq!(text(&a, ROOT, TITLE).unwrap(), None);
-    // A recreated tiddler starts a new history.
-    let update = edit(&a, "again", hlc(5, 1));
+    let second = edit(&a, "hello world", hlc(2, 1));
     let b = device();
+    apply_remote(&b, ROOT, TITLE, &first, hlc(1, 1)).unwrap();
+    apply_remote(&b, ROOT, TITLE, &second, hlc(2, 1)).unwrap();
     assert_eq!(
-        apply_remote(&b, ROOT, TITLE, &update, hlc(5, 1))
-            .unwrap()
-            .as_deref(),
-        Some("again")
+        text(&b, ROOT, TITLE).unwrap().as_deref(),
+        Some("hello world")
     );
 }
 
