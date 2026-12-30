@@ -118,6 +118,20 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
     send({ type: "tiddly:workshop-log", run, level, text: own > 0 ? `${text} (line ${own})` : text });
   };
 
+  // Nobody has reviewed this code, and an imported draft runs as soon as it is opened. The wiki has loaded its own
+  // files by now, so from here on nothing may load from the network or be sent there.
+  const policy = document.createElement("meta");
+  policy.httpEquiv = "Content-Security-Policy";
+  policy.content = "default-src 'unsafe-inline' 'unsafe-eval' data: blob:; font-src 'self' data:";
+  document.head.append(policy);
+  /** What the policy stopped in this run. A plugin that renders again asks again. */
+  const stopped = new Set<string>();
+  document.addEventListener("securitypolicyviolation", ({ blockedURI }) => {
+    if (!/^(http|ws)s?:/.test(blockedURI) || stopped.has(blockedURI)) return;
+    stopped.add(blockedURI);
+    log("warn", `The preview has no network, so it did not load ${blockedURI}.`);
+  });
+
   // Only the wiki's own page is hidden: menus and dialogs a plugin opens are added to the body later.
   for (const element of Array.from(document.body.children)) (element as HTMLElement).style.display = "none";
   const page = document.createElement("main");
@@ -186,6 +200,7 @@ export const startFrame = (win: FrameWindow, tw: FrameTw) => {
     releaseFocus();
     run = message.run;
     firstLine = message.firstLine;
+    stopped.clear();
     loading = true;
     page.replaceChildren();
     document.documentElement.classList.toggle("dark", message.dark);
