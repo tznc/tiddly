@@ -895,6 +895,55 @@ main:has(.tiddly-graph-page) {
   overflow-wrap: anywhere;
 }
 
+/* TiddlyWiki puts an icon in the line of its text. Tailwind makes each one a block. */
+.tiddly-core-tabs .tc-sidebar-lists svg {
+  display: inline-block;
+  margin-right: 0.35em;
+  vertical-align: -0.2em;
+}
+
+.tiddly-core-tabs .tc-tiny-gap-left {
+  margin-left: 0.3em;
+}
+
+.tiddly-core-tabs .tc-sidebar-tools-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  column-gap: 10px;
+  padding: 6px 0;
+}
+
+/* What the tool does, below its name. */
+.tiddly-core-tabs .tc-sidebar-tools-item > i {
+  grid-column: 2;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-style: normal;
+}
+
+/* The import button lies below a file input that is there only for the click. */
+.tiddly-core-tabs .tc-file-input-wrapper {
+  position: relative;
+  overflow: hidden;
+}
+
+.tiddly-core-tabs .tc-file-input-wrapper input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.tiddly-core-tabs .tc-tree li {
+  padding: 3px 0;
+}
+
+.tiddly-core-tabs .tc-tree ol ol {
+  padding-left: 1em;
+}
+
 [data-tiddly-anchor^="sidebar-"] {
   display: flex;
   flex-direction: column;
