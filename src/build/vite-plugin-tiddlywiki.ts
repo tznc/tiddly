@@ -21,7 +21,8 @@ import { uniqueReactIds } from "./react-ids";
 import { inlineFontsourceCss } from "./font-faces";
 
 // TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
-// sets it: Cloudflare Pages serves files up to 25 MiB. The desktop build stays readable.
+// sets it, since Cloudflare Pages serves files up to 25 MiB, and so does `vite build` for the
+// app. Set it to 0 for a readable release build.
 const esbuildBuild = <T extends BuildOptions>(options: T) =>
   esbuildRawBuild({
     ...options,
@@ -1701,6 +1702,9 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
   return {
     name: "tiddlywiki-build",
     api: { build: queueBuild },
+    configResolved({ command }) {
+      if (command === "build") process.env.TIDDLY_MINIFY_WIKI ??= "1";
+    },
     async buildStart() {
       watchTargets.forEach((target) => {
         this.addWatchFile(target);
