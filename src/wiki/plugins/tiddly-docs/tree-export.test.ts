@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 
@@ -199,5 +200,54 @@ describe("exporting a tree", () => {
         expect(docChanged(wiki, deps, { [changed]: {} })).toBe(true);
       expect(docChanged(wiki, deps, { Elsewhere: {} })).toBe(false);
     }
+  });
+});
+
+describe("the note view of a tree", () => {
+  type View = { render(parent: unknown, next: null): void; refresh(changes: Record<string, object>): boolean };
+  type ViewWiki = DocWiki & {
+    addTiddler(fields: object): void;
+    makeTranscludeWidget(title: string, options: object): View;
+  };
+
+  const show = async (text: string, template?: string) => {
+    const tw = await bootWiki();
+    const wiki = tw.wiki as ViewWiki;
+    const file = readFileSync("src/wiki/template/tiddlers/$__plugins_tiddly-tree_ui_ViewTemplateBody.tid", "utf8");
+    wiki.addTiddler({ title: "Template", text: template ?? file.slice(file.indexOf("\n\n")) });
+    wiki.addTiddler({ title: "$:/plugins/tiddly-editor/ViewTemplateBody", text: "EDITOR" });
+    wiki.addTiddler({ title: "Thesis", tags: [TREE_ROOT_TAG], text });
+    wiki.addTiddler(card("Thesis/Card 1", "Thesis", 1000, "Opening argument"));
+    const { fakeDocument } = tw as unknown as { fakeDocument: { createElement(tag: string): { textContent: string } } };
+    const page = fakeDocument.createElement("div");
+    const view = wiki.makeTranscludeWidget("Template", {
+      document: fakeDocument,
+      variables: { currentTiddler: "Thesis" },
+    });
+    view.render(page, null);
+    const write = (next: string) => {
+      wiki.addTiddler({ title: "Thesis", tags: [TREE_ROOT_TAG], text: next });
+      view.refresh({ Thesis: { modified: true } });
+    };
+    return { page, write, hasEditor: () => page.textContent.includes("EDITOR") };
+  };
+
+  it("keeps the editor of the tree's text when the text is cleared", async () => {
+    const { write, hasEditor } = await show("My plan");
+    expect(hasEditor()).toBe(true);
+    write("");
+    expect(hasEditor()).toBe(true);
+  });
+
+  it("shows no editor for a tree without text, until it gets some", async () => {
+    const { write, hasEditor } = await show(" ");
+    expect(hasEditor()).toBe(false);
+    write("Typed elsewhere");
+    expect(hasEditor()).toBe(true);
+  });
+
+  it("shows the board of the current note when the board names no tree", async () => {
+    const { page } = await show("", "<$tiddly-tree-board/>");
+    expect(page.textContent).toContain("Opening argument");
   });
 });

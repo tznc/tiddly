@@ -18,8 +18,9 @@ type Host = {
   wiki: CardWiki;
   getVariable(name: string): string | undefined;
   setVariable(name: string, value: string): void;
-  makeChildWidgets(parseTreeNodes: unknown[]): void;
+  makeChildWidgets(parseTreeNodes?: unknown[]): void;
   renderChildren(parent: Element, nextSibling: Element | null): void;
+  refreshChildren(changedTiddlers: Record<string, boolean>): boolean;
 };
 
 /** The parse tree node that shows a card's text as blocks, in its own format. */
@@ -84,8 +85,12 @@ class TreeBoardWidget extends ReactTreeWidget {
   containerClass = "tiddly-wide h-[70vh] min-h-80";
   treeRoot = "";
 
+  private rootTitle(): string {
+    return this.getAttribute("tiddler", this.getVariable("currentTiddler") ?? "");
+  }
+
   view(): ReactElement {
-    this.treeRoot = this.getAttribute("tiddler", "");
+    this.treeRoot = this.rootTitle();
     if (shownAbove(this, this.treeRoot)) {
       return <p className="text-xs text-muted-foreground">This tree is already shown above.</p>;
     }
@@ -98,7 +103,7 @@ class TreeBoardWidget extends ReactTreeWidget {
 
   protected cards(): string[] {
     const host = this as unknown as Host;
-    const root = this.getAttribute("tiddler", "");
+    const root = this.rootTitle();
     const trees: string[] = JSON.parse(host.getVariable(TREES_VARIABLE) || "[]");
     if (trees.includes(root)) return [];
     host.setVariable(TREES_VARIABLE, JSON.stringify([...trees, root]));
@@ -106,6 +111,37 @@ class TreeBoardWidget extends ReactTreeWidget {
   }
 }
 
+/** Shows what is in it, the text of a tree, once there is some. Clearing the text must not take its editor away. */
+class TreeIntroWidget extends BaseWidget {
+  private open = false;
+
+  private hasText(): boolean {
+    const { wiki, getVariable } = this as unknown as Host;
+    const note = wiki.getTiddler(getVariable.call(this, "currentTiddler") ?? "");
+    return String(note?.fields.text ?? "").trim() !== "";
+  }
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.parentDomNode = parent;
+    this.execute();
+    (this as unknown as Host).renderChildren(parent, nextSibling);
+  }
+
+  execute(): void {
+    this.open ||= this.hasText();
+    (this as unknown as Host).makeChildWidgets(this.open ? undefined : []);
+  }
+
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
+    if (!this.open && this.hasText()) {
+      this.refreshSelf();
+      return true;
+    }
+    return (this as unknown as Host).refreshChildren(changedTiddlers);
+  }
+}
+
 if ($tw.browser) {
+  exports["tiddly-tree-intro"] = TreeIntroWidget;
   exports["tiddly-tree-board"] = TreeBoardWidget;
 }
