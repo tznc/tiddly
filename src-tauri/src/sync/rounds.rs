@@ -9,6 +9,9 @@ use uuid::Uuid;
 
 /// A wiki that stopped asking (its window closed) leaves the queue.
 const STALE_AFTER_MINUTES: i64 = 5;
+/// The device that had the last round waits this much longer, so that the
+/// user's other devices, which ask every 30 seconds, get a turn.
+const YIELD_MINUTES: i64 = 1;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Admit {
@@ -23,7 +26,8 @@ pub enum Admit {
 #[derive(Default)]
 pub struct RoundQueue {
     next_at: Option<DateTime<Utc>>,
-    open: Option<(Uuid, DateTime<Utc>)>,
+    /// This device had the last round it knows of.
+    had_last: bool,
     paid: HashSet<Uuid>,
     /// Wiki and when it last asked, oldest first.
     waiting: Vec<(Uuid, DateTime<Utc>)>,
@@ -32,9 +36,7 @@ pub struct RoundQueue {
 impl RoundQueue {
     /// Whether the wiki may ask the server for a round now.
     pub fn admit(&mut self, wiki: Uuid, now: DateTime<Utc>) -> Admit {
-        if self.paid.contains(&wiki)
-            || matches!(self.open, Some((w, until)) if w == wiki && until > now)
-        {
+        if self.paid.contains(&wiki) {
             return Admit::Go;
         }
         self.waiting
@@ -59,25 +61,29 @@ impl RoundQueue {
         }
     }
 
-    /// The server opened a round until `open_until`, or needs none (`None`:
-    /// the owner pays).
-    pub fn started(&mut self, wiki: Uuid, open_until: Option<DateTime<Utc>>) {
+    /// The server opened a round. It is not `free` when the owner pays.
+    pub fn started(&mut self, wiki: Uuid, free: bool) {
         self.waiting.retain(|(w, _)| *w != wiki);
-        match open_until {
-            Some(until) => {
-                self.paid.remove(&wiki);
-                self.open = Some((wiki, until));
-                self.next_at = None;
-            }
-            None => {
-                self.paid.insert(wiki);
-            }
+        if free {
+            self.paid.remove(&wiki);
+            self.had_last = true;
+            self.next_at = None;
+        } else {
+            self.paid.insert(wiki);
         }
     }
 
-    /// The server refused a round until `next_at`.
-    pub fn limited(&mut self, next_at: DateTime<Utc>) {
-        self.next_at = Some(next_at);
+    /// The server refused a round until `next_at`. Returns when this device
+    /// asks again.
+    pub fn limited(&mut self, next_at: DateTime<Utc>) -> DateTime<Utc> {
+        let wait = if std::mem::take(&mut self.had_last) {
+            YIELD_MINUTES
+        } else {
+            0
+        };
+        let at = next_at + Duration::minutes(wait);
+        self.next_at = Some(at);
+        at
     }
 
     /// Next allowed round and the wiki's queue position, for the Sync panel.
