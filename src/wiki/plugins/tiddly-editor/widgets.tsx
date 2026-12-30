@@ -5,11 +5,13 @@ import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } fro
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote } from "./Editor";
+import { drawLikeEditor } from "./drawn";
 import { addressFor, targetTitle } from "./note-links";
+import { lockReading, READING_CLASSES } from "./reading";
 import { TaskLine } from "./task-line";
 import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
-import { TEXT_STYLES } from "../lib/text-styles";
+import { DRAWN_STYLES } from "../lib/text-styles";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 import { orgEnabled } from "../tiddly-org/enabled";
@@ -198,15 +200,22 @@ class TiddlyEditorWidget extends BaseWidget {
     this.title = title;
     this.editorText = this.noteText();
     this.type = tiddler?.fields.type;
+    // A system note is a page of the app, such as Trash, which is read-only but has controls to use.
+    if (readonly && !title.startsWith("$:/")) {
+      container.className = READING_CLASSES;
+      lockReading(container);
+    }
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
     if (!note) {
       this.addEventListeners([{ type: "tm-tiddly-source", handler: this.onSourceButton }]);
       this.setVariable("currentTiddler", title);
-      this.setVariable("tiddly-text-styles", TEXT_STYLES);
+      this.setVariable("tiddly-text-styles", DRAWN_STYLES);
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
       this.renderChildren(container, null);
+      // Not on a page of the app, whose lists React draws.
+      if (!title.startsWith("$:/")) drawLikeEditor(container);
       if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
       return;
     }

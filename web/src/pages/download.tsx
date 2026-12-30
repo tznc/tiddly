@@ -1,4 +1,5 @@
 import Link from "@docusaurus/Link";
+import { useLocation } from "@docusaurus/router";
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import useIsBrowser from "@docusaurus/useIsBrowser";
 import Layout from "@theme/Layout";
@@ -8,6 +9,7 @@ import {
   RELEASES_HREF,
   detectPlatform,
   listPlatforms,
+  pickedPlatform,
   releaseAssets,
   type InstallerLink,
   type PlatformDownloads,
@@ -102,10 +104,11 @@ export default function DownloadPage(): ReactNode {
   const { siteConfig } = useDocusaurusContext();
   const version = String(siteConfig.customFields?.releaseVersion);
   const isBrowser = useIsBrowser();
-  // The server render has no user agent, so it shows macOS first. The visitor's platform moves
-  // to the front after hydration.
+  const { search } = useLocation();
+  // The server render has no user agent, so it shows macOS first. The platform picked in the
+  // link, or else the visitor's, moves to the front after hydration.
   const current = isBrowser ? detectPlatform(navigator.userAgent) : null;
-  const [focus, ...others] = listPlatforms(releaseAssets(version), current);
+  const [focus, ...others] = listPlatforms(releaseAssets(version), (isBrowser && pickedPlatform(search)) || current);
 
   return (
     <Layout title="Download" description="Download Tiddly for macOS, Windows, Linux, iOS and Android.">

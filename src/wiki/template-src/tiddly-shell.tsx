@@ -20,10 +20,8 @@ import {
   Link,
   List,
   Menu,
-  Moon,
   Search,
   Settings,
-  Sun,
   Trash2,
   Waypoints,
   Zap,
@@ -35,6 +33,7 @@ import { installTreeClone } from "./tree-clone";
 import { installDraftMerge } from "./draft-merge";
 import { installOrgTitle } from "./org-title";
 import { installOrgPlainText, OrgOffNotice } from "../plugins/components/org-off-notice";
+import { listenForDrawerSwipe } from "./drawer-swipe";
 import { fitHeaderEnd } from "./header-fit";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
@@ -54,7 +53,6 @@ import {
   applyThemeMode,
   applyThemeModeClass,
   readDarkModePreference,
-  storedThemeExplicit,
   subscribeSystemDarkMode,
   THEME_MODE_STORAGE_KEY,
 } from "../theme-mode";
@@ -72,6 +70,8 @@ import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
 import { ZETTELKASTEN_VIEW_TITLE } from "../plugins/tiddly-zettelkasten/zettel-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
+import { savedCardsOf } from "../plugins/lib/tree-family";
+import { TREE_ROOT_TAG } from "../plugins/tiddly-tree/tree-core";
 import {
   countActiveReminders,
   parseStore as parseReminderStore,
@@ -216,6 +216,8 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
 
 /** First-party views and user plugin pages show their `caption`, never the raw system title. */
 function crumbLabel(title: string): string {
+  const editing = $tw.wiki.getTiddler(title)?.fields["draft.title"];
+  if (typeof editing === "string" && editing) return editing;
   const captioned = /^\$:\/plugins\/(tiddly-|user\/[^/]+\/page$)/.test(title);
   const caption = captioned ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
   return VIEW_CRUMB_LABELS[title] ?? (typeof caption === "string" && caption ? caption : title);
@@ -426,6 +428,7 @@ function Header({
   useEffect(() => {
     const stop = onShellMessage((data) => {
       if (data.type === "tiddly:save-state") setSaveState((data.state as typeof saveState) ?? null);
+      if (data.type === "tiddly:theme-mode") setIsDarkMode(data.isDark === true);
       if (data.type === "tiddly:wiki-list") setBrowserWikis(data as unknown as typeof browserWikis);
     });
     window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
@@ -557,13 +560,6 @@ function Header({
 
   useEffect(() => {
     if (!$tw.browser) return;
-    let raw: string | null = null;
-    try {
-      raw = localStorage.getItem(THEME_MODE_STORAGE_KEY);
-    } catch {
-      raw = null;
-    }
-    if (storedThemeExplicit(raw) !== null) return;
     return subscribeSystemDarkMode(setIsDarkMode);
   }, []);
 
@@ -754,13 +750,13 @@ function Header({
         )}
         <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
         <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
-        <div
-          className="tb-seg [-webkit-app-region:no-drag]"
-          role="group"
-          aria-label="Header controls"
-          data-tiddly-part="header:controls"
-        >
-          {hasView(GRAPH_VIEW_TITLE) && (
+        {hasView(GRAPH_VIEW_TITLE) && (
+          <div
+            className="tb-seg [-webkit-app-region:no-drag]"
+            role="group"
+            aria-label="Header controls"
+            data-tiddly-part="header:controls"
+          >
             <button
               className="tb-icon"
               type="button"
@@ -771,20 +767,8 @@ function Header({
               <GraphIcon />
               <span>Graph</span>
             </button>
-          )}
-          {canToggleColorScheme && (
-            <Button
-              variant="ghost"
-              className="tb-icon tb-icon-only"
-              type="button"
-              aria-label={themeLabel}
-              title={themeLabel}
-              onClick={toggleColorScheme}
-            >
-              {nextIsDarkMode ? <Moon aria-hidden /> : <Sun aria-hidden />}
-            </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       {createOpen && (
         <div
@@ -1415,7 +1399,7 @@ function SidebarGroupToggle({ label, open, onToggle }: SidebarGroupToggleProps):
     <button
       type="button"
       aria-expanded={open}
-      className="flex items-center h-6 w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
+      className="flex items-center h-6 max-md:pointer-coarse:h-[44px] w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
       onClick={onToggle}
     >
       <span
@@ -1475,7 +1459,7 @@ function TagTreeItem({
   return (
     <>
       <div
-        className="relative flex items-center h-[26px] gap-1.5 pr-2.5 text-[12.5px] text-foreground/75 cursor-pointer select-none hover:bg-foreground/[0.04]"
+        className="relative flex items-center h-[26px] max-md:pointer-coarse:h-[44px] gap-1.5 pr-2.5 text-[12.5px] text-foreground/75 cursor-pointer select-none hover:bg-foreground/[0.04]"
         style={{ paddingLeft: `${0.5 + depth * 0.75}rem` }}
         onClick={() => navigate(node.path)}
       >
@@ -1483,7 +1467,7 @@ function TagTreeItem({
           <button
             type="button"
             className={cn(
-              "inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground/75",
+              "relative inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground/75 max-md:pointer-coarse:before:absolute max-md:pointer-coarse:before:-inset-[14px]",
               !isOpen && "-rotate-90",
             )}
             onClick={(event) => {
@@ -1589,6 +1573,7 @@ function SidebarDrawerListener(): null {
   // Else unfolding with the drawer open would bring it back on the next fold.
   useEffect(() => {
     if (!isMobile) setOpenMobile(false);
+    else return listenForDrawerSwipe(setOpenMobile);
   }, [isMobile, setOpenMobile]);
   useEffect(() => {
     const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
@@ -2030,11 +2015,13 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   const fields = wiki.getTiddler(focusedTitle)?.fields ?? {};
   const name = String(fields["draft.title"] ?? focusedTitle);
   const rawText = String(fields.text ?? "");
-  const wordCount = getWordCount(rawText);
   const rawFields = wiki.getTiddler(focusedTitle)?.getFieldStrings({ exclude: ["text"] }) ?? {};
 
   const tagsField = fields.tags;
   const tags = parseTwList(tagsField).filter((tag) => tag && !tag.startsWith("$:/"));
+  // The text of a tree is in its cards.
+  const cards = parseTwList(tagsField).includes(TREE_ROOT_TAG) ? savedCardsOf(wiki, focusedTitle) : [];
+  const wordCount = getWordCount([rawText, ...cards.map((card) => wiki.getTiddlerText(card, ""))].join("\n"));
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 

@@ -351,12 +351,39 @@ describe("editing a board", () => {
   });
 });
 
+describe("the text after a card's link", () => {
+  const note = (source: BoardSource) => parseBoard(source).columns[0].cards[0].note;
+
+  it.each([
+    ["by ''Friday'' with [[Ana|Call Ana]]", "by Friday with Ana"],
+    ["//soon//, see https://a.example/x", "soon, see https://a.example/x"],
+    ["2. floor, 3 * 4", "2. floor, 3 * 4"],
+    ["`''as typed''`", "''as typed''"],
+    ["{{Other}}", "{{Other}}"],
+  ])("reads %s without its marks in wikitext", (text, expected) => {
+    expect(note(wiki(`! A\n* [[x]] ${text}\n`))).toBe(expected);
+  });
+
+  it.each([
+    ["by **Friday** with [Ana](<#Call Ana>)", "by Friday with Ana"],
+    ["see [the site](https://a.example/x)", "see the site"],
+    ["\\*not\\* bold, 2\\. floor", "*not* bold, 2. floor"],
+    ["`**as typed** \\*`", "**as typed** \\*"],
+  ])("reads %s without its marks in Markdown", (text, expected) => {
+    expect(note(markdown(`# A\n\n- [[x]] ${text}\n`))).toBe(expected);
+  });
+
+  it("keeps the lines under the card apart", () => {
+    expect(note(wiki("! A\n* [[x]] ''one''\n** //two//\n"))).toBe("one\ntwo");
+  });
+});
+
 describe("a Markdown board as it is written", () => {
   it("shows names and card text without backslashes, and keeps them in code", () => {
     const source = markdown("# To\\_do \\[2026\\]\n- [[Alpha]] ask\\_sam \\*soon\\* `a\\_b`\n  file\\_name.txt\n");
     const [first] = parseBoard(source).columns;
     expect(first.name).toBe("To_do [2026]");
-    expect(first.cards[0].note).toBe("ask_sam *soon* `a\\_b`\nfile_name.txt");
+    expect(first.cards[0].note).toBe("ask_sam *soon* a\\_b\nfile_name.txt");
   });
 
   it("keeps a column name through add and rename", () => {
@@ -394,7 +421,7 @@ describe("a Markdown board as it is written", () => {
     for (const pad of [" ", "  ", "   "]) {
       const source = markdown(`# A\n${pad}- [[x]]\n${pad}  - [[in x]]\n\n${pad}  more\n${pad}- [[y]]\n`);
       expect(shape(source), pad).toEqual([["A", ["x", "y"]]]);
-      expect(parseBoard(source).columns[0].cards[0].note).toBe("[[in x]]\nmore");
+      expect(parseBoard(source).columns[0].cards[0].note).toBe("in x\nmore");
     }
     expect(shape(markdown("# A\n    - [[code]]\n"))).toEqual([["A", []]]);
     expect(shape(markdown("# A\n- plain\n  - [[under plain]]\n"))).toEqual([["A", []]]);
@@ -459,6 +486,14 @@ describe("a Markdown board as it is written", () => {
         expect(x.note, board.text).toBe("```\n<!-- C:\\_dir\n```");
       }
     }
+  });
+});
+
+describe("a card for a note whose title ends in a space", () => {
+  it("links to that note in Markdown", () => {
+    const text = addCard(markdown("# A\n"), column(markdown("# A\n"), "A"), "trail  ");
+    expect(text).toContain("(<#trail%20%20>)");
+    expect(shape(markdown(text))).toEqual([["A", ["trail  "]]]);
   });
 });
 
@@ -684,5 +719,33 @@ describe("a column's description", () => {
     expect(next.text).toContain(text);
     expect(shape(next)).toEqual(shape(source));
     expect(parseBoard(next).openFence).toBeUndefined();
+  });
+});
+
+describe("a Markdown heading that ends in # signs", () => {
+  const board = markdown("## To do ##\n\n- [[x]]\n\n## Done #  \n\n## C#\n\n## D \\#\n");
+
+  it("names its column without them", () => {
+    expect(shape(board)).toEqual([
+      ["To do", ["x"]],
+      ["Done", []],
+      ["C#", []],
+      ["D #", []],
+    ]);
+  });
+
+  it("keeps them when the column is renamed or moved", () => {
+    const renamed = renameColumn(board, column(board, "To do"), "Next");
+    expect(renamed.split("\n")[0]).toBe("## Next ##");
+    expect(moveColumn(board, column(board, "To do"), 1)).toContain("## To do ##\n\n- [[x]]\n");
+  });
+
+  it.each(["C #", "##", "a # b ##", "C#"])("keeps a column called %s", (name) => {
+    expect(parseBoard(markdown(addColumn(markdown(""), name))).columns[0].name).toBe(name);
+    for (const from of ["# A\n", "# C #a\n", "# A #\n"]) {
+      const source = markdown(from);
+      const renamed = renameColumn(source, parseBoard(source).columns[0].key, name);
+      expect(parseBoard(markdown(renamed)).columns[0].name).toBe(name);
+    }
   });
 });

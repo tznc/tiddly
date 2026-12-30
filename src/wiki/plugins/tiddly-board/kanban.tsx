@@ -33,6 +33,7 @@ export interface KanbanColumn {
   name: string;
   /** Whether cards may be dropped here. */
   droppable: boolean;
+  className?: string;
   cards: KanbanCard[];
   /** Shown in place of the name. */
   title?: ReactNode;
@@ -89,6 +90,7 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
       className={cn(
         "flex min-w-52 max-w-md flex-1 flex-col gap-2 rounded-md bg-muted/40 p-2",
         dropIndex !== null && "bg-accent",
+        column.className,
       )}
       data-kanban-column={column.id}
       data-kanban-droppable={column.droppable}

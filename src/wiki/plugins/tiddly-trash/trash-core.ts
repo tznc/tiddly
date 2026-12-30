@@ -22,6 +22,8 @@ export type TrashItemV1 = {
   cards?: Record<string, string | undefined>[];
   /** Snapshot of the draft, when the tiddler went to trash with unsaved changes. */
   draft?: Record<string, string | undefined>;
+  /** The dashboard was the start page when it went to trash. */
+  start?: true;
 };
 
 //@ skip
@@ -34,8 +36,8 @@ export function emptyStore(): TrashStoreV1 {
   return { version: 1, items: {} };
 }
 
-export function parseStore(raw: string | undefined | null): TrashStoreV1 {
-  if (!raw?.trim()) return emptyStore();
+/** The store in `raw`, or null when the text is damaged or has another version. */
+function readStoreText(raw: string): TrashStoreV1 | null {
   try {
     const parsed = JSON.parse(raw) as Partial<TrashStoreV1>;
     if (
@@ -48,9 +50,18 @@ export function parseStore(raw: string | undefined | null): TrashStoreV1 {
       return { version: 1, items: parsed.items as Record<string, TrashItemV1> };
     }
   } catch {
-    /* invalid JSON — reset */
+    /* invalid JSON */
   }
-  return emptyStore();
+  return null;
+}
+
+export function isReadable(raw: string): boolean {
+  return !raw.trim() || readStoreText(raw) !== null;
+}
+
+/** A store that cannot be read counts as empty here. Save with `writeStore`, which keeps its text. */
+export function parseStore(raw: string | undefined | null): TrashStoreV1 {
+  return (raw?.trim() && readStoreText(raw)) || emptyStore();
 }
 
 export function serializeStore(store: TrashStoreV1): string {

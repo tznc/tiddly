@@ -315,6 +315,19 @@ describe("flashcard review", () => {
     await waitFor(() => expect(answer()).not.toBeNull());
   }, 30000);
 
+  it("gives the focus back to New deck when its dialog closes", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    const opener = await iframeQueries.findByRole("button", { name: "New deck" });
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await iframeQueries.findByRole("dialog", { name: "New deck" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(opener));
+  }, 30000);
+
   it("ignores review keys after a click in another note, though the focus is on the page body", async () => {
     render(<App />);
     wiki = new TestWiki();

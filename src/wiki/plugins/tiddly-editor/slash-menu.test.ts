@@ -3,7 +3,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
-import { createSlashExtension, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
+import { createSlashExtension, filterSlashItems, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
 import { orgSlashItems } from "./org-commands";
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -72,6 +72,12 @@ describe("slash menu", () => {
     await flush();
     expect(rows()).toHaveLength(items.length);
     expect(rows().filter((row) => row.firstElementChild?.tagName !== "svg")).toEqual([]);
+  });
+
+  it("names the task commands as the command palette does, and still finds them by their short names", () => {
+    const items = orgSlashItems("Note");
+    const found = ["todo", "schedule", "deadline", "priority"].map((query) => filterSlashItems(query, items)[0]?.title);
+    expect(found).toEqual(["Make this note a TODO", "Schedule…", "Set deadline…", "Cycle priority"]);
   });
 
   it("says so when no command matches", async () => {

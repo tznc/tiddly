@@ -44,6 +44,14 @@ describe("links to a renamed note", () => {
     );
   });
 
+  it("include an embed with spaces around its title, and a very long one costs little", () => {
+    expect(markdown("{{ Old }} {{Old!!caption}} {{Older}}")).toBe("{{ New }} {{New!!caption}} {{Older}}");
+    const long = `{{a${" ".repeat(100_000)}b}}`;
+    const start = performance.now();
+    expect(markdown(long)).toBe(long);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("leave code, longer titles and web links as they are", () => {
     const text = "`[[Old]]` [[Older]] [[Old|https://example.com]] Old\n\n```\n[[Old]]\n```\n";
     expect(wikitext(text)).toBe(text);

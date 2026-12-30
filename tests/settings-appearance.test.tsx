@@ -15,6 +15,7 @@ import {
 } from "../src/lib/api";
 import { LAYOUT_TAG, STYLE_CONFIG_TITLE, STYLE_TAG, TIDDLY_THEME, tiddlyStyleTitle } from "../src/themes/contract";
 import { THEME_CONFIG_TITLE } from "../src/themes/first-party";
+import { THEME_MODE_STORAGE_KEY } from "../src/wiki/theme-mode";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
@@ -58,6 +59,7 @@ describe("settings appearance", () => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
     delete document.documentElement.dataset.tiddlyTheme;
+    localStorage.removeItem(THEME_MODE_STORAGE_KEY);
     resetTauriMocks();
   });
 
@@ -99,6 +101,33 @@ describe("settings appearance", () => {
     await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"));
     expect(await textOf(STYLE_CONFIG_TITLE)).toBe(tiddlyStyleTitle("nord"));
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"));
+  }, 30000);
+
+  it("offers light, dark and system in place of the header's button, and starts on system", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries } = await wiki.open();
+    expect(iframeQueries.queryByRole("button", { name: /Switch to (dark|light)/ })).toBeNull();
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
+    const mode = within(await within(dialog).findByRole("radiogroup", { name: "Mode" }));
+    const modes = mode.getAllByRole("radio").map((radio) => radio.closest("label")!.querySelector("span.font-medium"));
+    expect(modes.map((name) => name?.textContent)).toEqual(["Light", "Dark", "System"]);
+    await mode.findByRole("radio", { name: /System/, checked: true });
+
+    for (const [name, saved, theme] of [
+      [/Dark/, "false", "dark"],
+      [/Light/, "true", "light"],
+      [/Dark/, "false", "dark"],
+      [/System/, null, "light"],
+    ] as const) {
+      await user.click(mode.getByRole("radio", { name }));
+      expect(localStorage.getItem(THEME_MODE_STORAGE_KEY)).toBe(saved);
+      expect(document.documentElement.dataset.theme).toBe(theme);
+      await waitFor(() => expect(iframeDoc.documentElement.dataset.theme).toBe(theme));
+    }
   }, 30000);
 
   it("returns to the default theme", async () => {
@@ -191,6 +220,7 @@ describe("settings appearance", () => {
     await user.click(dusk);
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));
     await waitFor(() => expect(dusk.getAttribute("aria-checked")).toBe("true"));
+    expect(within(dialog).getByRole<HTMLButtonElement>("radio", { name: /^System/ }).disabled).toBe(true);
     const layouts = within(dialog).getByRole("radiogroup", { name: "Layout" });
     await user.click(within(layouts).getByRole("radio", { name: /Focus/ }));
     await waitFor(async () => expect(await textOf("$:/layout")).toBe(FOCUS));

@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 
 import { Badge } from "./components/badge";
 import { RadioGroup, RadioGroupItem } from "./components/radio-group";
+import { chooseThemeMode } from "./choose-theme-mode";
 import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
 import { applyUiTheme } from "./themes/apply";
 import {
@@ -18,10 +19,16 @@ import {
 import { FIRST_PARTY_THEMES, type FirstPartyTheme, THEME_CONFIG_TITLE, TIDDLYWIKI_PALETTE } from "./themes/first-party";
 import UiZoomSettings from "./UiZoomSettings";
 import { FOCUSED_TITLE, INSIDE_TITLE, OUTSIDE_TITLE, styleOf, type ViewStyle } from "./wiki/plugins/lib/note-view";
-import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
+import { readThemePreference, type ThemePreference, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 
 const LAYOUT_TITLE = "$:/layout";
 const VIEW_TITLE = "$:/view";
+
+const MODES: Option[] = [
+  { value: "light", name: "Light", description: "Always light." },
+  { value: "dark", name: "Dark", description: "Always dark." },
+  { value: "system", name: "System", description: "Changes with your device." },
+];
 
 const VIEW_STYLES: Option[] = [
   { value: "top", name: "Top", description: "The note you open goes to the top." },
@@ -115,6 +122,7 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
   const [themes, setThemes] = useState<ThemeManifest[]>(BUNDLED_THEMES);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState(readThemePreference);
   const [notes, setNotes] = useState<{ style: ViewStyle; zoomin: boolean } | null>(null);
 
   useEffect(() => {
@@ -195,6 +203,12 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
     });
   };
 
+  const chooseMode = (value: string) => {
+    const preference = value as ThemePreference;
+    setMode(preference);
+    chooseThemeMode(preference);
+  };
+
   const active = themes.find((theme) => theme.title === selection?.theme);
 
   const looks = themes.flatMap(looksOf);
@@ -230,6 +244,19 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
         </p>
       )}
       <UiZoomSettings />
+      <OptionGroup
+        label="Mode"
+        value={mode}
+        disabled={active?.canToggleColorScheme === false}
+        onValueChange={chooseMode}
+        options={MODES}
+      />
+      {active?.canToggleColorScheme === false && (
+        <p className="text-xs text-muted-foreground">
+          {active.name} is a {active.colorSchemes.includes("dark") ? "dark" : "light"} theme, so the mode does not
+          apply.
+        </p>
+      )}
       <OptionGroup
         label="Notes"
         value={notes && notes.style !== "custom" ? notes.style : ""}

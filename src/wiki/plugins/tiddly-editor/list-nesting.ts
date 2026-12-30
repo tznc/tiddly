@@ -207,26 +207,41 @@ export const ListNesting = Extension.create({
       const items = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
       return new Set(items.filter((name) => ITEMS.has(name))).size > 1;
     };
+    /** The name of the innermost list item, code block or table cell around the cursor. */
+    const around = () => {
+      const { $from } = this.editor.state.selection;
+      const names = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth + 1).type.name);
+      const isCell = (name: string) => name === "tableCell" || name === "tableHeader";
+      const found = [...names].reverse().find((name) => ITEMS.has(name) || name === "codeBlock" || isCell(name));
+      return { found, inCell: names.some(isCell) };
+    };
     return {
+      // In a table, Tab moves between cells, unless a list item or code block in the cell holds the cursor. There it
+      // acts as outside a table, and never leaves the cell.
       Tab: () => {
-        // Tab and Shift+Tab in a table stay the table's.
-        if (this.editor.isActive("table")) return false;
+        const { found, inCell } = around();
+        if (inCell && found === "codeBlock") return true;
+        if (inCell && !ITEMS.has(found!)) return false;
         const { state, view } = this.editor;
         const range = itemRange(state.selection);
         if (!range || state.selection.$from.parent.type.spec.code) return false;
         if (range.startIndex > 0) {
-          return this.editor.commands.sinkListItem(range.parent.firstChild!.type) || mixed();
+          return this.editor.commands.sinkListItem(range.parent.firstChild!.type) || mixed() || inCell;
         }
         const tr = state.tr;
-        if (!sinkIntoListAbove(tr, range)) return mixed();
+        if (!sinkIntoListAbove(tr, range)) return mixed() || inCell;
         view.dispatch(tr.scrollIntoView());
         return true;
       },
       "Shift-Tab": () => {
-        if (this.editor.isActive("table")) return false;
+        const { found, inCell } = around();
+        if (inCell && found === "codeBlock") return true;
+        if (inCell && !ITEMS.has(found!)) return false;
         const { state, view } = this.editor;
         const range = itemRange(state.selection);
         if (!range) return false;
+        // In a cell, a list that is not nested stays as it is.
+        if (inCell && !inItem(range)) return true;
         if (!inOtherItem(range)) return this.editor.commands.liftListItem(range.parent.firstChild!.type) || mixed();
         const tr = state.tr;
         liftOutOfItem(tr, range);

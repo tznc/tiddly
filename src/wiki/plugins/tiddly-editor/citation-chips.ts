@@ -77,6 +77,7 @@ const chip = (html: string, view: EditorView, from: number) => {
   element.className = "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
   element.append(...safeCiteHtml(html));
   element.addEventListener("mousedown", (event) => {
+    if (!view.editable) return;
     event.preventDefault();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)));
     view.focus();
@@ -85,7 +86,8 @@ const chip = (html: string, view: EditorView, from: number) => {
 };
 
 const decorations = (state: EditorState, formatted: Formatted, view: () => EditorView | null) => {
-  const { from: selFrom, to: selTo } = state.selection;
+  // A selection in a read-only note is for copying, and keeps the chips.
+  const { from: selFrom, to: selTo } = view()?.editable === false ? { from: -1, to: -1 } : state.selection;
   const found: Decoration[] = [];
   for (const range of citationRanges(state.doc)) {
     const html = formatted.get(range.source);

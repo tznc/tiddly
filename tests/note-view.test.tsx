@@ -409,4 +409,15 @@ describe("note viewing style", () => {
     await user.keyboard("{Meta>}k{/Meta}");
     expect(await iframeQueries.findByText("This note: C")).toBeTruthy();
   });
+
+  it("names the note, not its draft, in the top bar while it is edited", async () => {
+    const { $tw, iframeBody } = await openStory({});
+    const crumb = () => iframeBody.querySelector(".tb-crumb strong")?.textContent;
+    const draft = { title: "Draft of 'A' by local", "draft.of": "A", "draft.title": "A" };
+    $tw.wiki.addTiddler(draft);
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: [draft.title] });
+    await waitFor(() => expect(crumb()).toBe("A"));
+    $tw.wiki.addTiddler({ ...draft, "draft.title": "Trip plan" });
+    await waitFor(() => expect(crumb()).toBe("Trip plan"));
+  });
 });

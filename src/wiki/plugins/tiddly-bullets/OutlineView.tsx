@@ -52,8 +52,9 @@ import { type FieldPatch, isDoneKeyword, TODO_FIELD } from "../tiddly-org/org-co
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
+import { writeStore } from "../lib/trash-store";
 import { cardsOf } from "../lib/tree-family";
-import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
+import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 
 declare const $tw: {
@@ -238,13 +239,7 @@ function trashRemovedPages(removedIds: string[]): void {
     removedIds,
     tiddlerFieldsToSerializable,
   );
-  wiki.addTiddler(
-    new $tw.Tiddler(wiki.getTiddler(TRASH_STORE_TITLE), {
-      title: TRASH_STORE_TITLE,
-      type: "application/json",
-      text: serializeStore(store),
-    }),
-  );
+  writeStore(wiki, store);
   for (const title of removed) wiki.deleteTiddler(title);
 }
 

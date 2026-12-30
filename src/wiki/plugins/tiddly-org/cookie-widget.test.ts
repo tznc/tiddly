@@ -52,6 +52,11 @@ describe("org-cookie widget and [/] [%] rule", () => {
         return { title: header.replace(/^title: /, "").trim(), text: text.trim() };
       }),
     ];
+    const chip = readFileSync(
+      path.join(__dirname, "../../template/tiddlers/$__plugins_tiddly-org_ui_TaskProgress.tid"),
+      "utf8",
+    );
+    tw.preloadTiddlers.push({ title: "$:/plugins/tiddly-org/ui/TaskProgress", text: chip.split("\n\n")[1].trim() });
     tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
     await new Promise<void>((resolve) => tw.boot.boot(resolve));
     for (const fields of [
@@ -76,6 +81,12 @@ describe("org-cookie widget and [/] [%] rule", () => {
   it("renders the checkbox count, picking the format from a typed cookie", () => {
     expect(html("<$org-cookie/>", "Groceries")).toContain(">[2/5]</span>");
     expect(html("<$org-cookie/>", PROJECT)).toContain(">[33%]</span>");
+  });
+
+  it("says what the count beside a note's title counts", () => {
+    const chip = (title: string) => html('<$transclude $tiddler="$:/plugins/tiddly-org/ui/TaskProgress"/>', title);
+    expect(chip("Groceries")).toContain('title="2 of 5 tasks done">2/5 done</span>');
+    expect(chip(PROJECT)).toContain('title="1 of 3 tasks done">33% done</span>');
   });
 
   it("renders nothing when there is nothing to count", () => {

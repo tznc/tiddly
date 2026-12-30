@@ -87,13 +87,12 @@ describe("TiddlyWiki themes in the app layout", () => {
     expect(document.getElementById("tiddly-themes")?.textContent).toContain('html[data-tiddly-theme="tiddlywiki"]');
   }, 30000);
 
-  it("keeps the light and dark toggle under Snow White", async () => {
-    const { iframeDoc, user } = await openWith(SNOW_WHITE);
+  it("keeps light and dark mode under Snow White", async () => {
+    const { iframeDoc } = await openWith(SNOW_WHITE);
     await waitFor(() => expect(styles(iframeDoc)).toContain("@layer tiddlywiki-theme {"));
 
-    await user.click(iframeDoc.querySelector('[aria-label="Switch to dark"]')!);
-    await waitFor(() => expect(iframeDoc.querySelector('[aria-label="Switch to light"]')).not.toBeNull());
-    expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true);
+    emitEvent("toggle-theme", false);
+    await waitFor(() => expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true));
   }, 30000);
 
   it("lets a theme that ships its own page template replace the app layout", async () => {

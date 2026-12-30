@@ -185,6 +185,8 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
     // Closing the dialog stops a list of notes; a single note's export goes on.
     const closed = () => many && !open.current;
     let cut = false;
+    // The formats of a single note that an error stopped before they were written.
+    let unwritten: string[] = [];
     try {
       notes: for (const [note, title] of titles.entries()) {
         if ((cut = closed())) break;
@@ -217,7 +219,10 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
             }
           }
         } catch (e) {
-          if (!many) throw e;
+          if (!many) {
+            unwritten = selected.slice(current);
+            throw e;
+          }
           const missing = selected.slice(current).map(targetLabel).join(", ");
           const name = count > 1 ? `${title} (${missing})` : title;
           add(name, [{ target: title, path: null, error: message(e) }]);
@@ -232,9 +237,15 @@ function ExportForm({ titles }: { titles: string[] }): ReactElement {
     const text = runSummary(done, files);
     setSummary({ text, files });
     // The dialog that would show the end of the run is gone.
-    if (closed()) {
+    if (!open.current) {
       const saved = done.filter((r) => !r.error).length;
-      showNotice({ text: cut ? `Export stopped: ${saved} of ${files} files saved` : `Export finished: ${text}` });
+      const failed = [...done.filter((r) => r.error).map((r) => r.target), ...unwritten];
+      let notice = `Export finished: ${text}`;
+      if (cut) notice = `Export stopped: ${saved} of ${files} files saved`;
+      else if (!many && failed.length)
+        notice = `Export of “${titles[0]}” failed: ${failed.map(targetLabel).join(", ")}`;
+      else if (!many) notice = `Export of “${titles[0]}” finished: ${text}`;
+      showNotice({ text: notice });
     }
   };
 

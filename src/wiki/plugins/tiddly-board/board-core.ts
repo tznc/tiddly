@@ -4,6 +4,7 @@
  * move or replace whole lines, so two people's edits to a board merge line by line.
  */
 
+import { toPlainSnippet } from "../lib/snippet";
 import { moveLines } from "./move-lines";
 
 export const BOARD_TAG = "$:/tags/Board";
@@ -46,7 +47,7 @@ export interface Board {
 }
 
 interface Syntax {
-  /** Groups: marker with any classes, name. */
+  /** Groups: marker with any classes, name, closing marker. */
   heading: RegExp;
   /** Groups: indent with list marker, the rest of the line. */
   item: RegExp;
@@ -54,7 +55,7 @@ interface Syntax {
   nested(line: string, indent: number): boolean;
   /** Whether lists can be indented, and their items can hold paragraphs after a blank line. */
   indents?: boolean;
-  /** A line of a card as it reads without the markup's escapes. */
+  /** The words of a card's line, without the markup. */
   plain(text: string): string;
   /** A column name as it reads in a heading, and as it is written there. */
   name(heading: string): string;
@@ -111,11 +112,24 @@ const escapeWikitext = (name: string) =>
     return lone ? match : (ENTITIES[match] ?? match);
   });
 
+/** Private characters, one for each ASCII sign, that no rule for markup looks for. */
+const HIDE = 0xe000;
+const hide = (text: string) =>
+  text.replace(/[!-/:-@[-`{-~]/g, (sign) => String.fromCharCode(HIDE + sign.charCodeAt(0)));
+const unhide = (text: string) =>
+  text.replace(/[\ue000-\ue07f]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - HIDE).replace("\0", ""));
+/** The words of a line in which `hide` has been used on what is text. A line of only markup stays as it is. */
+const words = (text: string) => {
+  // The mark in front keeps a number such as "2." from being read as the start of a list.
+  const plain = toPlainSnippet(String.fromCharCode(HIDE) + text);
+  return unhide(plain).trim() || unhide(text);
+};
+
 export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
   nested: (line) => /^\*[*#;:>]/.test(line),
-  plain: (text) => text,
+  plain: (text) => words(text.replace(/(``?)(.+?)\1/g, (_match, _mark, code: string) => hide(code))),
   name: (heading) => heading.replace(WIKITEXT_ESCAPED, (match) => CHARACTERS[match] ?? match),
   escape: escapeWikitext,
   fence: /^()(```)/,
@@ -137,9 +151,16 @@ export const WIKITEXT_SYNTAX: Syntax = {
 
 export const escapeMarkdown = (text: string) => text.replace(/[\\`*_[\]<>~|&]/g, "\\$&");
 export const unescapeMarkdown = (text: string) => text.replace(/\\([!-/:-@[-`{-~])/g, "$1");
-/** Takes the escapes away, except in code spans, where a backslash is text. */
 const plainMarkdown = (text: string) =>
-  text.replace(/\\([!-/:-@[-`{-~])|(`+)(?!`).*?(?<!`)\2(?!`)/g, (match, escaped?: string) => escaped ?? match);
+  words(
+    text
+      .replace(
+        /\\([!-/:-@[-`{-~])|(`+)(?!`)(.*?)(?<!`)\2(?!`)/g,
+        (_match, escaped?: string, _mark?: string, code = "") => hide(escaped ?? code),
+      )
+      // An address in angle brackets can hold spaces.
+      .replace(/\]\(<[^<>]*>\)/g, "]()"),
+  );
 const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
 /** `line` as it reads inside a list item whose text starts `columns` in. */
 const outdent = (line: string, columns: number) =>
@@ -154,14 +175,15 @@ export const decodeTitle = (text: string) => {
 };
 
 export const MARKDOWN_SYNTAX: Syntax = {
-  heading: /^(#{1,6})\s+(.*)$/,
+  // As in Markdown, # signs after a space at the end are no part of the name.
+  heading: /^(#{1,6})\s+(.*?)(\s+#+\s*)?$/,
   item: /^( {0,3}[-*+])\s+(.*)$/,
   nested: (line, indent) => Boolean(line.trim()) && indentOf(line) > indent,
   indents: true,
   plain: plainMarkdown,
   name: (heading) =>
     heading.replace(MARKDOWN_ESCAPED, (match, escaped?: string) => escaped ?? CHARACTERS[match] ?? match),
-  escape: escapeMarkdown,
+  escape: (name) => escapeMarkdown(name).replace(/(^|\s)(#+)$/, "$1\\$2"),
   // Backticks further along the line make it inline code, not a fence.
   fence: /^( {0,3})(`{3,}(?!.*`)|~{3,})/,
   closes: (line, marker) => /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1].startsWith(marker) ?? false,
@@ -178,8 +200,14 @@ export const MARKDOWN_SYNTAX: Syntax = {
     const label = unescapeMarkdown(match[1]);
     return title ? { title, label: label === title ? undefined : label, rest: match[4] } : null;
   },
-  writeLink: (title, label = title) =>
-    `[${escapeMarkdown(label)}](<#${title.replace(/%/g, "%25").replace(/[\\<>&]/g, "\\$&")}>)`,
+  writeLink: (title, label = title) => {
+    // Markdown drops spaces at the end of an address.
+    const address = title
+      .replace(/%/g, "%25")
+      .replace(/[\\<>&]/g, "\\$&")
+      .replace(/\s+$/, encodeURIComponent);
+    return `[${escapeMarkdown(label)}](<#${address}>)`;
+  },
 };
 
 /** The label of a wikitext card for a title with `|`, which a label cannot hold. */
@@ -418,7 +446,8 @@ const renameHeading = (syntax: Syntax, raw: string, name: string): string => {
   const changed = name.slice(head, name.length - tail);
   // In a code span the new text goes in as typed. A name that would read differently is written without markup.
   const written = [syntax.escape(changed), changed].map((text) => raw.slice(0, start) + text + raw.slice(end));
-  return written.find((text) => syntax.name(text) === name) ?? syntax.escape(name);
+  const reads = (text: string) => syntax.heading.exec(`${syntax.marker} ${text}`)?.[2] === text;
+  return written.find((text) => syntax.name(text) === name && reads(text)) ?? syntax.escape(name);
 };
 
 export const renameColumn = (source: BoardSource, key: string, name: string): string => {
@@ -429,8 +458,8 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   const lines = linesOf(source);
   const syntax = syntaxOf(source);
   lines[column.start] = rewrite(lines[column.start], (line) => {
-    const [, marker, raw] = syntax.heading.exec(line)!;
-    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}`;
+    const [, marker, raw, close = ""] = syntax.heading.exec(line)!;
+    return `${marker} ${renameHeading(syntax, oneLine(raw), title)}${close}`;
   });
   return lines.join("\n");
 };

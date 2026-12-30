@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 
 import type { TwWidget } from "../../lib/tw-widget";
+import { drawLikeEditor } from "../drawn";
+import { lockReading, READING_CLASSES } from "../reading";
 
 // `$tw.wiki.renderText` always targets `$tw.fakeDocument` and returns a string — not
 // useful for mounting a live subtree. The real "parse wikitext, mount live DOM" pattern
@@ -33,6 +35,8 @@ interface WikitextPreviewProps {
   className?: string;
   /** Tiddler the text belongs to, set as `currentTiddler` so `{{!!field}}` and Org macros resolve. */
   title?: string;
+  /** A view only for reading: links open, and no other control acts. */
+  reading?: boolean;
 }
 
 export function WikitextPreview({
@@ -41,6 +45,7 @@ export function WikitextPreview({
   inline = false,
   className,
   title,
+  reading = false,
 }: WikitextPreviewProps) {
   const host = useContext(PreviewHost);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -49,11 +54,16 @@ export function WikitextPreview({
   );
 
   useEffect(() => {
+    if (reading) lockReading(containerRef.current!);
+  }, [reading]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     widgetRef.current?.destroy();
     container.innerHTML = "";
+    const stopDrawing = drawLikeEditor(container);
 
     try {
       const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
@@ -89,11 +99,19 @@ export function WikitextPreview({
     }
 
     return () => {
+      stopDrawing();
       widgetRef.current?.destroy();
       widgetRef.current = null;
     };
   }, [text, type, inline, title, host]);
 
   // Not editable: a press on a link in editable text puts the cursor in it, which opens the block.
-  return <div ref={containerRef} className={className} contentEditable={false} data-testid="wikitext-preview" />;
+  return (
+    <div
+      ref={containerRef}
+      className={reading ? `${className} ${READING_CLASSES}` : className}
+      contentEditable={false}
+      data-testid="wikitext-preview"
+    />
+  );
 }

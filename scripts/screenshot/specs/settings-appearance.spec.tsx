@@ -106,9 +106,16 @@ it("captures the Settings tabs and picking a theme", async () => {
   await captureDocument(document, {
     name: "settings-appearance-02-appearance-tab",
     expectations: [
+      "Under 'Mode', three cards: Light, Dark and System, with 'System' selected.",
       "Under 'Style', seven cards in two columns: Tiddly, Nord, Solarized, Mono, Sepia, Snow White, Vanilla. There is no 'Theme' group.",
       "Each style card has a radio, a name, a one-line description and a colour swatch; 'Tiddly' is selected.",
     ],
+  });
+
+  await captureDocument(document, {
+    name: "settings-appearance-02b-phone",
+    viewport: { width: 412, height: 860 },
+    expectations: ["On a phone, 'Mode' lists Light, Dark and System one below the other, with 'System' selected."],
   });
 
   await shellUser.click(within(dialog).getByRole("radio", { name: /Nord/ }));
@@ -118,7 +125,7 @@ it("captures the Settings tabs and picking a theme", async () => {
     expectations: ["The Nord card is selected and the dialog takes on Nord's cool blue-grey colours."],
   });
 
-  await user.click(await iframeQueries.findByLabelText("Switch to dark"));
+  await shellUser.click(within(dialog).getByRole("radio", { name: /^Dark/ }));
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
   await captureDocument(document, {
     name: "settings-appearance-04-nord-dark",

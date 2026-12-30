@@ -108,6 +108,39 @@ describe("trash integration", () => {
     expect(start()).toBe(expected);
   });
 
+  it("makes a dashboard the start page again when it is restored from the list", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const start = () => $tw.wiki.getTiddlerText("$:/DefaultTiddlers");
+    $tw.wiki.addTiddler({ title: "My dashboard", tags: "$:/tags/Dashboard", text: "<$tiddly-dashboard/>" });
+    $tw.wiki.addTiddler({ title: "$:/DefaultTiddlers", text: "[[My dashboard]]" });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="My dashboard"/>');
+    expect(start()).toBe(HOME_START);
+    await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore “My dashboard”" }));
+    expect(start()).toBe("[[My dashboard]]");
+  });
+
+  it.each([
+    [[HOME_VIEW_TITLE], ["My dashboard"]],
+    [["Another"], ["My dashboard", "Another"]],
+  ])("Undo shows a dashboard as it was, with %j open since", async (now, expected) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "My dashboard", tags: "$:/tags/Dashboard", text: "<$tiddly-dashboard/>" });
+    $tw.wiki.addTiddler({ title: "Another", text: "note" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["My dashboard"] });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="My dashboard"/>');
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: now });
+    const notice = (await iframeQueries.findByText("Moved “My dashboard” to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(expected);
+  });
+
   it("moves a note to Trash from edit mode without a question, and Undo brings back the unsaved edit", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -179,6 +212,31 @@ describe("trash integration", () => {
     });
     await user.click(within(notice as HTMLElement).getByRole("button", { name: "Open" }));
     await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toContain(draft));
+  });
+
+  it("keeps the unsaved edit of every note that goes to Trash at once", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const drafts = ["One", "Two"].map((title) => {
+      const draft = `Draft of '${title}'`;
+      $tw.wiki.addTiddler({ title, text: `saved ${title}` });
+      $tw.wiki.addTiddler({ title: draft, "draft.of": title, "draft.title": title, text: `unsaved ${title}` });
+      return draft;
+    });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: drafts });
+    $tw.rootWidget.invokeActionString('<$action-movetotrash $filter="[has[draft.of]]"/>');
+
+    const { items } = JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash"));
+    expect([items.One.draft.text, items.Two.draft.text]).toEqual(["unsaved One", "unsaved Two"]);
+    expect(drafts.map((title) => $tw.wiki.tiddlerExists(title))).toEqual([false, false]);
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([]);
+
+    const notice = (await iframeQueries.findByText("Moved 2 notes to Trash")).closest("[role=status]");
+    await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(drafts));
+    expect(drafts.map((title) => $tw.wiki.getTiddlerText(title))).toEqual(["unsaved One", "unsaved Two"]);
   });
 
   it("stores no draft for an edit that changed nothing", async () => {
@@ -472,6 +530,24 @@ describe("trash integration", () => {
     await iframeQueries.findByText("Moved “Minutes of the long meeting of the long…ong meeting in March” to Trash");
   });
 
+  it("names the card that a search found, unless the note itself matches", async () => {
+    const titles = Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`);
+    const { iframeQueries, user, items, setTrash } = await openTrashWith(titles);
+    const cards = [
+      { title: "Tree/One", text: "nothing" },
+      { title: "Tree/Two", text: "a walrus" },
+    ];
+    const tree = { fields: { title: "Tree", text: "roots" }, trashedAt: "2026-01-01T00:00:00Z", cards };
+    setTrash({ ...items, Tree: tree });
+    const row = () => iframeQueries.getByText("Tree", { selector: "td" }).textContent;
+    const search = iframeQueries.getByRole("searchbox", { name: "Search trash" });
+    await user.type(search, "walrus");
+    await waitFor(() => expect(row()).toContain("matches card “Tree/Two”"));
+    await user.clear(search);
+    await user.type(search, "roots");
+    await waitFor(() => expect(row()).not.toContain("matches card"));
+  });
+
   it("shows the first words or the kind of each trashed note, and its tags", async () => {
     const { iframeQueries, setTrash } = await openTrashWith(["Plan"]);
     const trashedAt = "2026-01-01T00:00:00Z";
@@ -493,6 +569,33 @@ describe("trash integration", () => {
     expect(line("Scan")).toEqual(["PDF"]);
     expect(line("Blank")).toEqual(["(No text)"]);
   });
+
+  it.each(['{"version":1,"items":{"Lost":', '{"version":2,"items":{}}'])(
+    "keeps a Trash it cannot read: %s",
+    async (text) => {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeQueries, iframeWin, user } = await openWiki();
+      const { $tw } = iframeWin as Window & { $tw?: any };
+      $tw.wiki.addTiddler({ title: "$:/TiddlyTrash", type: "application/json", text });
+      $tw.wiki.addTiddler({ title: "ToTrash", text: "body" });
+      await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+      await iframeQueries.findByText(/^Trash is damaged/);
+
+      $tw.rootWidget.invokeActionString('<$action-movetotrash $tiddler="ToTrash"/>');
+
+      await iframeQueries.findByText(/^Trash was damaged\. A copy from .+ is kept\.$/);
+      await iframeQueries.findByRole("button", { name: "Restore “ToTrash”" });
+      const copies = () => $tw.wiki.filterTiddlers("[prefix[$:/TiddlyTrash/damaged/]]");
+      expect(copies().map((title: string) => $tw.wiki.getTiddlerText(title))).toEqual([text]);
+
+      await user.click(iframeQueries.getByRole("button", { name: "Delete copy" }));
+      const dialog = await iframeQueries.findByRole("alertdialog");
+      await user.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+      await waitFor(() => expect(copies()).toEqual([]));
+      expect(iframeQueries.queryByText(/^Trash was damaged/)).toBeNull();
+    },
+  );
 
   it("empties trash from the Trash view", async () => {
     const session = await openTrashWith(["Plan", "Draft"]);
