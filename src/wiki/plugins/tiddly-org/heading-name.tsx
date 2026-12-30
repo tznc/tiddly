@@ -63,6 +63,10 @@ const parse = (source: string): Name | undefined => {
   return { name: draw(words), progress };
 };
 
+// Prose, on a line of its own or after a list box. Reading its markup takes most of the time, and no count needs it.
+// Lines that can be more than prose stay: dates, drawers, blocks, tables and other list items.
+const PROSE = /^([ \t]*(?:(?:[-+]|\d+[.)])[ \t]+(?:\[@\d+\][ \t]+)?\[[ xX-]\][ \t]+)?)(?!\p{L}[.)]|[A-Z]+:)\p{L}.*$/gmu;
+
 type File = { text: string; bytes: Uint8Array; settings: string[]; names: Map<string, Name | undefined> };
 // A board asks for every heading of a file, and again after each edit.
 const files = new Map<string, File>();
@@ -85,7 +89,11 @@ const read = (text: string, { file: title, path, start, end, level }: OrgItem): 
   const line = decode(end).split("\n", 1)[0];
   if (!line.includes(listed)) return asListed;
   // Only a count needs the lines below, subheadings too.
-  const section = /[%/]\d*\]/.test(listed) ? decode().split(new RegExp(`\\n(?=\\*{1,${level}}[ \\t])`), 1)[0] : line;
+  const section = /[%/]\d*\]/.test(listed)
+    ? decode()
+        .split(new RegExp(`\\n(?=\\*{1,${level}}[ \\t])`), 1)[0]
+        .replace(PROSE, "$1x")
+    : line;
   const source = [...settings, section].join("\n");
   const key = `${$tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG)}\n${source}`;
   if (!names.has(key)) names.set(key, parse(source));
