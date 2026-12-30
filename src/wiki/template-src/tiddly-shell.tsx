@@ -20,10 +20,8 @@ import {
   Link,
   List,
   Menu,
-  Moon,
   Search,
   Settings,
-  Sun,
   Trash2,
   Waypoints,
   Zap,
@@ -54,7 +52,6 @@ import {
   applyThemeMode,
   applyThemeModeClass,
   readDarkModePreference,
-  storedThemeExplicit,
   subscribeSystemDarkMode,
   THEME_MODE_STORAGE_KEY,
 } from "../theme-mode";
@@ -428,6 +425,7 @@ function Header({
   useEffect(() => {
     const stop = onShellMessage((data) => {
       if (data.type === "tiddly:save-state") setSaveState((data.state as typeof saveState) ?? null);
+      if (data.type === "tiddly:theme-mode") setIsDarkMode(data.isDark === true);
       if (data.type === "tiddly:wiki-list") setBrowserWikis(data as unknown as typeof browserWikis);
     });
     window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
@@ -559,13 +557,6 @@ function Header({
 
   useEffect(() => {
     if (!$tw.browser) return;
-    let raw: string | null = null;
-    try {
-      raw = localStorage.getItem(THEME_MODE_STORAGE_KEY);
-    } catch {
-      raw = null;
-    }
-    if (storedThemeExplicit(raw) !== null) return;
     return subscribeSystemDarkMode(setIsDarkMode);
   }, []);
 
@@ -756,13 +747,13 @@ function Header({
         )}
         <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
         <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
-        <div
-          className="tb-seg [-webkit-app-region:no-drag]"
-          role="group"
-          aria-label="Header controls"
-          data-tiddly-part="header:controls"
-        >
-          {hasView(GRAPH_VIEW_TITLE) && (
+        {hasView(GRAPH_VIEW_TITLE) && (
+          <div
+            className="tb-seg [-webkit-app-region:no-drag]"
+            role="group"
+            aria-label="Header controls"
+            data-tiddly-part="header:controls"
+          >
             <button
               className="tb-icon"
               type="button"
@@ -773,20 +764,8 @@ function Header({
               <GraphIcon />
               <span>Graph</span>
             </button>
-          )}
-          {canToggleColorScheme && (
-            <Button
-              variant="ghost"
-              className="tb-icon tb-icon-only"
-              type="button"
-              aria-label={themeLabel}
-              title={themeLabel}
-              onClick={toggleColorScheme}
-            >
-              {nextIsDarkMode ? <Moon aria-hidden /> : <Sun aria-hidden />}
-            </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       {createOpen && (
         <div

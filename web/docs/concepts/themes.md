@@ -59,9 +59,9 @@ To replace the whole page, put your own `$:/core/ui/PageTemplate` in the theme.
 
 The `tiddly-color-schemes` field lists the color schemes your theme supports:
 
-- `light dark`: Tiddly shows the light and dark toggle, and follows the user's choice.
-- `dark`: Tiddly always uses dark mode and hides the toggle.
-- `light`: Tiddly always uses light mode and hides the toggle.
+- `light dark`: Tiddly follows the user's choice under **Mode** in **Settings › Appearance**: light, dark or system.
+- `dark`: Tiddly always uses dark mode and turns **Mode** off.
+- `light`: Tiddly always uses light mode and turns **Mode** off.
 
 A theme without the field supports light mode only. In dark mode, the `html` element has the class `dark` and the attribute `data-theme="dark"`. Write your dark rules against `html.dark`.
 
