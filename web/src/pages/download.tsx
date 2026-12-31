@@ -113,14 +113,16 @@ export default function DownloadPage(): ReactNode {
   return (
     <Layout
       title="Download Tiddly, the TiddlyWiki app"
-      description="Download Tiddly, a TiddlyWiki app for macOS, Windows, Linux, iOS and Android."
+      description="Download Tiddly, a TiddlyWiki app for macOS, Windows and Linux. The iOS and Android apps are in preview."
     >
       <JsonLd data={[softwareApplication()]} />
       <main className={styles.page}>
         <header className={styles.intro}>
           <p className={styles.label}>Version {version}</p>
           <h1 className={styles.title}>Download Tiddly</h1>
-          <p className={styles.lead}>Tiddly runs on macOS, Windows, Linux, iOS and Android.</p>
+          <p className={styles.lead}>
+            Tiddly runs on macOS, Windows and Linux. The iOS and Android apps are in preview.
+          </p>
           <p className={styles.links}>
             <Link to="/docs/">Open an existing wiki</Link>
             <Link to="/docs/getting-started/installation/">Build it from source</Link>

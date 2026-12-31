@@ -17,7 +17,7 @@ const config: Config = {
   title: "Tiddly",
   // The homepage meta description.
   tagline:
-    "Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is fully Markdown compatible and opens Obsidian vaults.",
+    "Tiddly is a TiddlyWiki app for macOS, Windows and Linux, with iOS and Android in preview. It is fully Markdown compatible and opens Obsidian vaults.",
   favicon: "favicon.png",
 
   future: {

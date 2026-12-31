@@ -21,6 +21,7 @@ test("starts with an H1 and a one-line blockquote summary", () => {
 
 test("lists the product pages with absolute links", () => {
   assert.match(text, /## Product\n\n- \[Download\]\(https:\/\/tiddly\.app\/download\/\): /);
+  assert.match(text, /macOS, Windows and Linux\. The iOS and Android apps are in preview\./);
   assert.match(text, /- \[Pricing\]\(https:\/\/tiddly\.app\/pricing\/\): /);
 });
 
