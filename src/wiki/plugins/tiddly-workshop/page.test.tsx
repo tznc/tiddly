@@ -186,6 +186,17 @@ describe("WorkshopPage with work from elsewhere", () => {
   };
   const description = () => screen.getByLabelText<HTMLInputElement>("Description");
 
+  it("follows what another window saves, and does not save over it", async () => {
+    const { wiki, user, draft, saved, edit, pause, paint } = await open();
+    await edit();
+    wiki.addTiddler(draftFields({ ...draft, description: "From window A" }));
+    paint();
+    expect(description().value).toBe("From window A");
+    await user.type(description(), "!");
+    await pause();
+    expect(saved().description).toBe("From window A!");
+  });
+
   it("opens the plugin that its page asks for, and once only", async () => {
     const ask = (wiki: ReturnType<typeof wikiOf>["wiki"]) =>
       wiki.addTiddler({ title: "$:/temp/tiddly-workshop/open", text: "$:/plugins/user/diary/page" });
@@ -197,17 +208,6 @@ describe("WorkshopPage with work from elsewhere", () => {
     ask(wiki);
     paint();
     expect(screen.getByLabelText("Plugin preview")).toBeTruthy();
-  });
-
-  it("follows what another window saves, and does not save over it", async () => {
-    const { wiki, user, draft, saved, edit, pause, paint } = await open();
-    await edit();
-    wiki.addTiddler(draftFields({ ...draft, description: "From window A" }));
-    paint();
-    expect(description().value).toBe("From window A");
-    await user.type(description(), "!");
-    await pause();
-    expect(saved().description).toBe("From window A!");
   });
 
   it("asks which version to keep when both windows changed it", async () => {
