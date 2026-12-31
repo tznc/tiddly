@@ -77,43 +77,6 @@ describe("subwiki", () => {
     });
   });
 
-  it("renames the open wiki, main or subwiki, and keeps its folder", async () => {
-    render(<App />);
-    wiki = new TestWiki();
-    await openDesktopPath(wiki.rootPath);
-    const added = await subwikiAdd("Alpha", path.join(wiki.rootPath, "subwiki-alpha"));
-    const told: unknown[] = [];
-    const onMessage = ({ data }: MessageEvent) => data?.type === "tiddly:wiki-renamed" && told.push(data.name);
-    window.addEventListener("message", onMessage);
-
-    const rename = async ({ iframeBody, iframeQueries, user }: Awaited<ReturnType<TestWiki["open"]>>, to: string) => {
-      const heading = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
-      await user.click(heading);
-      await user.click(await iframeQueries.findByRole("button", { name: "Rename wiki…" }));
-      const dialog = within(await iframeQueries.findByRole("dialog", { name: "Rename wiki" }));
-      const name = dialog.getByLabelText<HTMLInputElement>("Name");
-      expect(name.value).toBe(heading.textContent);
-      await user.clear(name);
-      expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Rename" }).disabled).toBe(true);
-      await user.type(name, `  ${to} {Enter}`);
-      await waitFor(() => expect(heading.textContent).toBe(to));
-      expect(iframeQueries.queryByRole("dialog", { name: "Rename wiki" })).toBeNull();
-    };
-
-    await rename(await wiki.open(), "Garden");
-    await waitFor(async () => expect((await twGetTiddler("$:/SiteTitle")).text).toBe("Garden"));
-
-    await subwikiSwitch(added.id);
-    const reloaded = await wiki.reload();
-    await waitFor(() => expect(reloaded.iframeBody.querySelector(".tb-title")?.textContent).toBe("Alpha"));
-    await rename(reloaded, "Beta");
-    expect((await subwikiList()).subwikis).toMatchObject([{ id: added.id, name: "Beta", path: added.path }]);
-    expect(existsSync(path.join(wiki.rootPath, added.path))).toBe(true);
-
-    await waitFor(() => expect(told).toEqual(["Garden", "Beta"]));
-    window.removeEventListener("message", onMessage);
-  });
-
   it("separates the wiki list from the actions in the wiki selector", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -243,6 +206,43 @@ describe("subwiki", () => {
     window.addEventListener("message", onMessage);
     await user.click(button);
     await waitFor(() => expect(opened).toHaveBeenCalledOnce());
+    window.removeEventListener("message", onMessage);
+  });
+
+  it("renames the open wiki, main or subwiki, and keeps its folder", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const added = await subwikiAdd("Alpha", path.join(wiki.rootPath, "subwiki-alpha"));
+    const told: unknown[] = [];
+    const onMessage = ({ data }: MessageEvent) => data?.type === "tiddly:wiki-renamed" && told.push(data.name);
+    window.addEventListener("message", onMessage);
+
+    const rename = async ({ iframeBody, iframeQueries, user }: Awaited<ReturnType<TestWiki["open"]>>, to: string) => {
+      const heading = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
+      await user.click(heading);
+      await user.click(await iframeQueries.findByRole("button", { name: "Rename wiki…" }));
+      const dialog = within(await iframeQueries.findByRole("dialog", { name: "Rename wiki" }));
+      const name = dialog.getByLabelText<HTMLInputElement>("Name");
+      expect(name.value).toBe(heading.textContent);
+      await user.clear(name);
+      expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Rename" }).disabled).toBe(true);
+      await user.type(name, `  ${to} {Enter}`);
+      await waitFor(() => expect(heading.textContent).toBe(to));
+      expect(iframeQueries.queryByRole("dialog", { name: "Rename wiki" })).toBeNull();
+    };
+
+    await rename(await wiki.open(), "Garden");
+    await waitFor(async () => expect((await twGetTiddler("$:/SiteTitle")).text).toBe("Garden"));
+
+    await subwikiSwitch(added.id);
+    const reloaded = await wiki.reload();
+    await waitFor(() => expect(reloaded.iframeBody.querySelector(".tb-title")?.textContent).toBe("Alpha"));
+    await rename(reloaded, "Beta");
+    expect((await subwikiList()).subwikis).toMatchObject([{ id: added.id, name: "Beta", path: added.path }]);
+    expect(existsSync(path.join(wiki.rootPath, added.path))).toBe(true);
+
+    await waitFor(() => expect(told).toEqual(["Garden", "Beta"]));
     window.removeEventListener("message", onMessage);
   });
 
