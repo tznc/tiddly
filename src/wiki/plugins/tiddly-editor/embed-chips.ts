@@ -43,7 +43,8 @@ const chip = (title: string, view: EditorView, from: number) => {
 const decorations = ({ doc, selection }: EditorState, editable: boolean) => {
   const found: Decoration[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isText || !node.text || node.marks.some((mark) => mark.type.name === "code")) return;
+    // Resolving each position is slow in a long note, so only text that can hold an embed.
+    if (!node.isText || !node.text?.includes("{{") || node.marks.some((mark) => mark.type.name === "code")) return;
     const $pos = doc.resolve(pos);
     const inside = Array.from({ length: $pos.depth }, (_, depth) => $pos.node(depth + 1).type);
     if (inside.some((type) => type.spec.code) || !inside.some((type) => CONTAINERS.has(type.name))) return;
