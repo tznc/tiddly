@@ -58,5 +58,53 @@
     "cause": "request() destroys or reloads the window after LIMIT whatever the page does; the limit is meant for a page that hangs.",
     "where": "src-tauri/src/leaving.rs request; src/wiki/template-src/leave-wiki.ts saveAll",
     "fix": "Let a page that is still saving push the limit back, so only a hanging page is cut off. Show that the app is saving, also during a long wiki switch, which shows nothing now."
+  },
+  "hunt7": {
+    "id": "hunt7",
+    "title": "Graph view freezes on every pointer move, zoom notch and pan in a large wiki",
+    "severity": "high",
+    "plugin": "tiddly-graph",
+    "growth": "about linear in notes plus links",
+    "measure": "Release build, links 2 per note. Main thread blocked per action (median of 6-8): hover 105 / 369 / 682 ms, one wheel notch 80 / 377 / 678 ms, one short pan 95 / 560 / 889 ms at 1,000 / 3,000 / 5,000 notes. A second script at 5,000: 10 zoom notches 7.1 s, 20 pointer moves 6.2 s and 9.6 s (two runs). Opening 5,000 takes 3.0 s (longest task 1.1 s), reopening 6.5 s. Scripts /tmp/qa-kit/tmp-hunt2/graph2.mjs N, big.mjs graph.",
+    "effect": "freezes",
+    "cause": "Each hover change, zoom stop and pan stop calls draw(), which gives ECharts every node and every link again (chart.setOption with seriesData). In the CPU profile of 20 pointer moves, setOption is 4.6 of 6.6 s of script; picking labels is about 0.25 s.",
+    "where": "src/wiki/plugins/tiddly-graph/graph-chart.tsx:143-168 (draw), :183-194 (graphroam and mouseover call it)",
+    "fix": "Above 500 nodes do not relabel on hover (emphasis.focus=adjacency already shows the names of the node and its neighbours), and in draw() return early when the chosen label set and the selection did not change; send links only when the selection changes. Expected: most of the hover freeze goes (setOption is about 70% of hover script); zoom and pan gain less when the label set does change. Not built or measured. Risk: on hover, neighbour labels may overlap. Check that emphasis alone still shows the names."
+  },
+  "hunt8": {
+    "id": "hunt8",
+    "title": "An open drawing editor runs a frame loop for ever and uses 10-13% of a CPU core while nothing happens",
+    "severity": "high",
+    "plugin": "tiddly-excalidraw",
+    "growth": "constant, 60 callbacks a second while the editor is open (display rate)",
+    "measure": "Editor open and untouched: 10.5%, 12.85% and 13% of one core (three runs, headless, no throttle); 923 requestAnimationFrame callbacks in 15 s, 0 paints. Preview in a note: 0.1%. After Done: 0.0%. With the one-line change below applied to the built wiki: 0.0%. Scripts /tmp/qa-kit/tmp-hunt2/excal.mjs, idle.mjs 20 sketch.",
+    "effect": "battery_or_disk",
+    "cause": "Excalidraw 0.18.1 starts LaserTrails on mount. Its onFrame calls updateCollabTrails and returns nothing, so AnimationFrameHandler schedules the next frame for ever, also with no collaborators (the app never sets any). Profile and stack: Nne.scheduleFrame and updateCollabTrails in editor.js.",
+    "where": "node_modules/@excalidraw/excalidraw LaserTrails.onFrame (dist/dev/index.js:23950); bundled into $:/plugins/tiddly-excalidraw/editor.js by src/build/vite-plugin-tiddlywiki.ts:331",
+    "fix": "In the esbuild step of the editor bundle, rewrite onFrame(){this.updateCollabTrails()} to also return true (abort the loop); fail the build if the pattern is not found. Proven: 13% to 0%. Risk: live collaborator laser trails would not animate (not used today); the local laser pointer has its own trail and was not checked by hand."
+  },
+  "hunt9": {
+    "id": "hunt9",
+    "title": "The search data of every wiki you have searched stays in memory until the app quits",
+    "severity": "medium",
+    "plugin": "core search (rag.rs)",
+    "growth": "linear in text, and adds up per wiki",
+    "measure": "Release core, notes of about 1.3 kB. Resident memory after the first search adds 55-57 MB per wiki of 2,000 notes (85 to 312 MB for four wikis) and 280-320 MB per wiki of 10,000 (105 to 1,260 MB for four; second run 1,269 MB). Control, the same four 10,000-note wikis opened without search: 105 to 176 MB. Script /tmp/qa-kit/tmp-hunt2/wikis.mjs N (NOSEARCH=1 for the control).",
+    "effect": "memory",
+    "cause": "index_cache is a process-wide HashMap by index path that never drops an entry. Each entry holds the parsed index plus lowercased text, token sets for each note and chunk, and a graph.",
+    "where": "src-tauri/src/rag.rs:431-500 (Searchable, Prepared, index_cache)",
+    "fix": "Drop an entry (or at least its Prepared) when no window has that wiki open, or keep only the wikis in use. Expected: with one open wiki, four searched wikis cost 1 x instead of 4 x. Risk: the first search after switching back costs about 0.55 s again at 10,000 notes. Do not drop an entry with no stamp (not yet written). The about 280 MB for one 10,000-note wiki is a second item (compact token storage), not measured further."
+  },
+  "hunt10": {
+    "id": "hunt10",
+    "title": "Each pause while drawing writes about 3 times the whole drawing to disk, and ten pauses push older versions out of History",
+    "severity": "low",
+    "plugin": "core history (history.rs), tiddly-excalidraw",
+    "growth": "linear in drawing size, per pause longer than 800 ms",
+    "measure": "200 shapes (0.13 MB of text): 4.8 MB written for 10 small changes. 2,000 shapes (1.3 MB): 40.7 MB, and 3.5 and 4.0 MB for single changes in a second script; tiddly.db 15 MB for one drawing. Scripts /tmp/qa-kit/tmp-hunt2/drawbytes.mjs SHAPES, big.mjs draw.",
+    "effect": "battery_or_disk",
+    "cause": "Every save records a full history snapshot, pruned to the newest 10 per title (read in code). The share of history in the bytes is inferred from the database size, not traced.",
+    "where": "src-tauri/src/history.rs prune_old_versions (MAX_VERSIONS_PER_TITLE, :19); src/wiki/plugins/tiddly-excalidraw/index.ts:49 (SAVE_DELAY_MS)",
+    "fix": "Replace the newest 'save' snapshot instead of adding one when it is younger than a few minutes. Expected: about one third fewer bytes per change, a database that grows far more slowly, and History that reaches back past the last ten pauses. Risk: fewer fine-grained restore points. Overlaps the known history size item and core4."
   }
 }
