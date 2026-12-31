@@ -186,6 +186,19 @@ describe("WorkshopPage with work from elsewhere", () => {
   };
   const description = () => screen.getByLabelText<HTMLInputElement>("Description");
 
+  it("opens the plugin that its page asks for, and once only", async () => {
+    const ask = (wiki: ReturnType<typeof wikiOf>["wiki"]) =>
+      wiki.addTiddler({ title: "$:/temp/tiddly-workshop/open", text: "$:/plugins/user/diary/page" });
+    const { wiki, user, paint } = await open(ask);
+    const back = () => user.click(screen.getByRole("button", { name: "All plugins" }));
+    expect(screen.getByLabelText("Plugin preview")).toBeTruthy();
+    await back();
+    expect(screen.queryByLabelText("Plugin preview")).toBeNull();
+    ask(wiki);
+    paint();
+    expect(screen.getByLabelText("Plugin preview")).toBeTruthy();
+  });
+
   it("follows what another window saves, and does not save over it", async () => {
     const { wiki, user, draft, saved, edit, pause, paint } = await open();
     await edit();
