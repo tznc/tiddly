@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { toast } from "sonner";
 
 import {
   syncApproveLink,
@@ -76,6 +77,19 @@ export const SyncPanelHost = () => {
       void unlisten.then((fn) => fn());
     };
   }, []);
+
+  // Rename wiki… in the wiki switcher: the account's list of wikis shows the new name too.
+  const linkedWikiId = sync?.state.status?.signedIn ? sync.state.status.linkedWikiId : null;
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !linkedWikiId) return;
+    return onWikiMessage(({ type, name }) => {
+      if (type !== "tiddly:wiki-renamed" || typeof name !== "string") return;
+      void client.rpc("set_wiki_name", { p_wiki_id: linkedWikiId, p_name: name }).then(({ error }) => {
+        if (error) toast.error("The new name could not be saved to your account.");
+      });
+    });
+  }, [linkedWikiId]);
 
   if (!sync || !supabase) return null;
   const { driver, state } = sync;
