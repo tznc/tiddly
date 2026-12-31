@@ -737,6 +737,36 @@
         "A new note deleted while the disk is full can come back, on main too"
       ],
       "state": "draft"
+    },
+    "shared-react": {
+      "findings": [
+        "start8"
+      ],
+      "confirmed": true,
+      "pullRequest": 1450,
+      "review": "pass; one timing-dependent inbox test fixed before the push",
+      "numbers": [
+        {
+          "what": "first note shown, release build, empty wiki",
+          "before": "1443 ms",
+          "after": "1138 ms"
+        },
+        {
+          "what": "heap after GC",
+          "before": "81.4 MB",
+          "after": "65.9 MB"
+        },
+        {
+          "what": "wiki page",
+          "before": "17.49 MB",
+          "after": "13.26 MB"
+        }
+      ],
+      "left": [
+        "On main too: words typed in a tree card are lost by an immediate reload",
+        "On main too: a reload while a board column description is edited leaves the words in a $:/temp note"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
