@@ -84,6 +84,19 @@ Each clip is `<id>.mp4` and `<id>.json` (the pointer's path, its clicks and
 where the video zooms) in `web/demo/public/clips/` (`DEMO_OUT` overrides).
 `DEMO_ONLY=note,board` records only those clips; the other steps still run.
 
+## Home page hero shots
+
+`npm run hero-shots` takes the hero screenshots of the home page
+(`web/static/img/hero/`) in light and dark. The desktop shot is the app built
+with `npm run build:app`. The phone shot is the web app in Chromium at phone
+size, because the desktop window is at least 1024 px wide. The script opens
+https://tiddly.app/web/ (`HERO_WEB_APP` overrides). Run it again when the UI
+changes:
+
+```sh
+xvfb-run -a -s "-screen 0 3000x2000x24" npm run hero-shots
+```
+
 ## Sync specs
 
 The specs in `tests/supabase/` need the local Supabase stack (`npx supabase
