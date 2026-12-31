@@ -67,11 +67,11 @@ h3 {
   letter-spacing: var(--tracking-display);
 }
 
-/* Search hits, in the navbar and on /search/. */
+/* Search hits. --weight-strong (500) is too light to stand out in small text. */
 mark {
   background: none;
   color: inherit;
-  font-weight: var(--weight-strong);
+  font-weight: 600;
 }
 
 .navbar__logo img {
