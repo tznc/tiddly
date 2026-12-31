@@ -796,6 +796,33 @@
         "Not measured in WebKit"
       ],
       "state": "draft"
+    },
+    "quit-limit": {
+      "findings": [
+        "hunt5"
+      ],
+      "confirmed": true,
+      "pullRequest": 1452,
+      "gallery": "https://claude.ai/artifact/3Yzq3cruZ5569gBQtYSWte",
+      "review": "needs changes in round 1; pass in round 2 with one gap, a notice that went when a retry hung, then fixed test-first",
+      "numbers": [
+        {
+          "what": "notes lost, close with 600 unsaved, 50 ms a write",
+          "before": "157",
+          "after": "0"
+        },
+        {
+          "what": "notes lost, close with 1,000 unsaved, 50 ms a write",
+          "before": "728",
+          "after": "0"
+        }
+      ],
+      "left": [
+        "One write that blocks for more than 5 s is still cut when the window closes",
+        "A wiki switch can now fail, with nothing lost, when more than about 10 s of new work arrives during the save",
+        "The Rust time limit was simulated; no real Tauri window was closed"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

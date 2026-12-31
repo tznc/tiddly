@@ -25,7 +25,7 @@ Finding ids are area plus position in `results.json`.
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | #1405; views1 done by #1131 |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | #1416 |
 | bulk-save | hunt4 | tauri-syncadaptor.ts, leave-wiki.ts | #1417 |
-| quit-limit | hunt5 | leaving.rs, leave-wiki.ts | in progress |
+| quit-limit | hunt5 | leaving.rs, leave-wiki.ts | #1452, on #1449 |
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | #1437; meets #898 #954 |
 | zettelkasten | views11 | tiddly-zettelkasten/index.ts, zettel-core.ts | #1426 |
@@ -34,3 +34,4 @@ Finding ids are area plus position in `results.json`.
 | history-diff | views14 | tiddly-history/diff.ts, template-src/draft-merge.ts | #1427 |
 | release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react #1450 |
 | has-css | found while hunting | src/build/flatten-group-has.ts, input-group.tsx, tiddly-browser, tiddly-inbox styles | #1451 |
+| lost-words | found while hunting | tree cards, board column description | in progress |
