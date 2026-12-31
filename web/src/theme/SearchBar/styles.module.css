@@ -54,10 +54,6 @@
   text-decoration: none;
 }
 
-.title {
-  display: block;
-}
-
 .excerpt {
   display: -webkit-box;
   overflow: hidden;

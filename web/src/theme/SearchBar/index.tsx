@@ -64,9 +64,7 @@ export default function SearchBar(): ReactNode {
                 {results.slice(0, TOP).map((doc) => (
                   <li key={doc.path}>
                     <Link className={styles.match} to={doc.path} onClick={close}>
-                      <span className={styles.title}>
-                        <Highlighted text={doc.title} />
-                      </span>
+                      <Highlighted text={doc.title} />
                       <span className={styles.excerpt}>
                         <Highlighted text={doc.excerpt} />
                       </span>
