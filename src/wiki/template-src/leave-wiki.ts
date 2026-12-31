@@ -3,8 +3,11 @@ import { SAVE_NOW_EVENT } from "../plugins/lib/save-now";
 import { historyMoved } from "./history-rename";
 
 const SAVE_TIMEOUT_MS = 10_000;
+const RELOAD_DELAY_MS = 500;
 
 export interface LeavingAdaptor {
+  /** False once Rust has another wiki open than the one this frame loaded. */
+  holdsOpenWiki?(): Promise<boolean>;
   hasStatus: boolean;
   /** Writes the queued saves at once. Rejects when one fails. */
   flush(): Promise<void>;
@@ -105,7 +108,13 @@ export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | u
       dropped = "";
       throw error;
     } finally {
-      syncer.syncadaptor.hasStatus = true;
+      // Rust writes a note into whichever wiki is open, so a frame whose wiki was left writes nothing more.
+      const held = (await syncer.syncadaptor.holdsOpenWiki?.()) ?? true;
+      syncer.syncadaptor.hasStatus = held;
+      // The shell keeps this frame when a switch fails halfway, or when a sub wiki's main folder opens again.
+      // It must then load the wiki that is open. A frame that goes takes the timer with it.
+      if (!held)
+        setTimeout(() => (win as Window & { $tw?: { reloadWiki(): void } }).$tw?.reloadWiki(), RELOAD_DELAY_MS);
     }
   };
   (win as Window & { __TIDDLY_LEAVE_WIKI__?: LeaveWiki }).__TIDDLY_LEAVE_WIKI__ = leaveWiki;
