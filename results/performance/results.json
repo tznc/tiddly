@@ -868,7 +868,7 @@
       ],
       "left": [
         "100 MB of PDFs cost about 140 MB of memory",
-        "Loading the PDFs after all other notes is being tried"
+        "Loading the PDFs last was tried: the wiki takes input 0.07 s sooner, so it was dropped"
       ],
       "state": "declined"
     }
