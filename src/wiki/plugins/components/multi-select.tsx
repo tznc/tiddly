@@ -55,10 +55,17 @@ export function MultiSelect({
   const [internal, setInternal] = useState(defaultValue);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
   const [moved, setMoved] = useState(false);
   const [highlight, setHighlight] = useState(noRow);
   const selected = value ?? internal;
   const chips = hideSelected ? [] : selected;
+  const shown = useRef(chips.length);
+  useEffect(() => {
+    // The input follows the last chip, which can be below the edge of a field that scrolls.
+    if (chips.length > shown.current && fieldRef.current) fieldRef.current.scrollTop = fieldRef.current.scrollHeight;
+    shown.current = chips.length;
+  }, [chips.length]);
 
   const candidate = query.trim();
   const needle = candidate.toLowerCase();
@@ -162,7 +169,7 @@ export function MultiSelect({
         <PopoverAnchor asChild>
           <div
             className={cn(
-              "relative flex min-h-(--control-h) w-full cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-background px-2 py-1 shadow-sm focus-within:ring-2 focus-within:ring-ring",
+              "relative flex min-h-(--control-h) w-full cursor-text items-center rounded-md border border-input bg-background px-2 py-1 shadow-sm focus-within:ring-2 focus-within:ring-ring",
               disabled && "cursor-default opacity-50",
               icon && "pr-8",
             )}
@@ -174,47 +181,52 @@ export function MultiSelect({
               setOpen(true);
             }}
           >
-            {chips.map((item) => {
-              const option = options.find((other) => other.value === item);
-              const name = option?.label ?? item;
-              return (
-                <Badge className="max-w-full gap-1 pr-1" key={item}>
-                  {option?.icon}
-                  <span className="truncate">{name}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="size-4 shrink-0 justify-center rounded-sm p-0 [&_svg]:my-0"
-                    aria-label={`Remove ${name}`}
-                    disabled={disabled}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") event.stopPropagation();
-                    }}
-                    onClick={(event) => {
-                      remove(item);
-                      if (event.detail === 0) inputRef.current?.focus();
-                    }}
-                  >
-                    <XIcon />
-                  </Button>
-                </Badge>
-              );
-            })}
-            <Command.Input
-              ref={inputRef}
-              className="m-0 min-w-24 flex-1 border-0 bg-transparent p-0 text-sm text-foreground shadow-none outline-none placeholder:text-muted-foreground"
-              disabled={disabled}
-              placeholder={chips.length === 0 ? placeholder : ""}
-              value={query}
-              onValueChange={(next) => {
-                setQuery(next);
-                setMoved(false);
-                setOpen(true);
-              }}
-              onClick={() => setOpen(true)}
-              onFocus={() => setOpen(true)}
-              onKeyDown={onKeyDown}
-            />
+            <div
+              ref={fieldRef}
+              className="flex max-h-(--multi-select-max-h) min-w-0 flex-1 flex-wrap items-center gap-1 overflow-y-auto"
+            >
+              {chips.map((item) => {
+                const option = options.find((other) => other.value === item);
+                const name = option?.label ?? item;
+                return (
+                  <Badge className="max-w-full gap-1 pr-1" key={item}>
+                    {option?.icon}
+                    <span className="truncate">{name}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="size-4 shrink-0 justify-center rounded-sm p-0 [&_svg]:my-0"
+                      aria-label={`Remove ${name}`}
+                      disabled={disabled}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.stopPropagation();
+                      }}
+                      onClick={(event) => {
+                        remove(item);
+                        if (event.detail === 0) inputRef.current?.focus();
+                      }}
+                    >
+                      <XIcon />
+                    </Button>
+                  </Badge>
+                );
+              })}
+              <Command.Input
+                ref={inputRef}
+                className="m-0 min-w-24 flex-1 border-0 bg-transparent p-0 text-sm text-foreground shadow-none outline-none placeholder:text-muted-foreground"
+                disabled={disabled}
+                placeholder={chips.length === 0 ? placeholder : ""}
+                value={query}
+                onValueChange={(next) => {
+                  setQuery(next);
+                  setMoved(false);
+                  setOpen(true);
+                }}
+                onClick={() => setOpen(true)}
+                onFocus={() => setOpen(true)}
+                onKeyDown={onKeyDown}
+              />
+            </div>
             {icon ? <span className="absolute right-2 flex text-muted-foreground">{icon}</span> : null}
           </div>
         </PopoverAnchor>
@@ -234,7 +246,7 @@ export function MultiSelect({
             onFocusOutside={keepOpenInside}
             onMouseDown={(event) => event.preventDefault()}
           >
-            <Command.List className="max-h-60 overflow-y-auto p-1">
+            <Command.List className="max-h-[min(15rem,calc(var(--radix-popover-content-available-height,15rem)-0.5rem))] overflow-y-auto p-1">
               {renderMatches("top")}
               {canCreate ? (
                 <Command.Item className={itemClass} value={`create:${candidate}`} onSelect={() => choose(candidate)}>
