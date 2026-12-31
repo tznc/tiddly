@@ -1,6 +1,7 @@
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { useState, type ComponentProps } from "react";
 
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { findCodeBlocks } from "../tiddly-org/babel-core";
 import { runAndReport } from "../tiddly-org/babel-deps";
 import { showMessage } from "../tiddly-org/babel-ui";
@@ -13,9 +14,11 @@ declare const $tw: {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** True once the wiki text holds this block as the editor shows it (the editor saves after a short debounce). */
+/** True once the wiki text holds this block as the editor shows it (after a flush). */
 const savedAs = async (title: string, index: number, info: string, code: string) => {
   const { lang, args } = splitInfo(info);
+  // The editor holds typing back for up to two seconds.
+  window.dispatchEvent(new Event(SAVE_NOW_EVENT));
   for (let attempt = 0; attempt < 5; attempt++) {
     const block = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "")[index];
     if (block && block.lang === lang && block.headerArgs === args && block.code === code) return true;

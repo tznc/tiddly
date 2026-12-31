@@ -1,5 +1,5 @@
 import type { Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SAVE_NOW_EVENT } from "../lib/save-now";
@@ -57,16 +57,59 @@ describe("when the editor writes the note", () => {
   const type = (text = "b") => act(() => void editor.commands.insertContent(text));
   const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 
+  it("writes once in 2 seconds of typing with no pause, not on each key", () => {
+    for (let key = 0; key < 240; key++) {
+      type();
+      pass(250);
+    }
+    expect(wiki.writes.mock.calls.length).toBe(30);
+    pass(1000);
+    expect(wiki.text()).toBe(`a${"b".repeat(240)}`);
+  });
+
+  it("writes a second after typing stops", () => {
+    type();
+    pass(500);
+    type();
+    pass(999);
+    expect(wiki.writes).not.toHaveBeenCalled();
+    pass(1);
+    expect(wiki.text()).toBe("abb");
+    expect(wiki.writes).toHaveBeenCalledTimes(1);
+  });
+
   it.each<[string, () => unknown]>([
+    ["the focus leaves", () => fireEvent.focusOut(dom)],
+    ["a press outside the text", () => fireEvent.pointerDown(document.body)],
+    ["a press on the toolbar", () => fireEvent.pointerDown(view.container.querySelector("button")!)],
+    ["a press on a button in the text", () => fireEvent.pointerDown(dom.appendChild(document.createElement("button")))],
+    ["a Command shortcut", () => fireEvent.keyDown(dom, { key: "Enter", metaKey: true })],
+    ["a Control shortcut", () => fireEvent.keyDown(dom, { key: "p", ctrlKey: true })],
     ["a command that asks for it", () => window.dispatchEvent(new Event(SAVE_NOW_EVENT))],
     ["a reload", () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }))],
     ["a page that goes", () => window.dispatchEvent(new Event("pagehide"))],
+    ["printing", () => window.dispatchEvent(new Event("beforeprint"))],
+    [
+      "a hidden tab",
+      () => {
+        vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+        fireEvent(document, new Event("visibilitychange"));
+      },
+    ],
     ["the note closing", () => view.unmount()],
   ])("writes at once on %s", (_name, leave) => {
     type();
     expect(wiki.text()).toBe("a");
     act(() => void leave());
     expect(wiki.text()).toBe("ab");
+  });
+
+  it("waits for a press in the text, or a plain key", () => {
+    type();
+    fireEvent.pointerDown(dom.querySelector("p")!);
+    fireEvent.keyDown(dom, { key: "c" });
+    fireEvent.keyDown(dom, { key: "@", ctrlKey: true, altKey: true });
+    expect(wiki.writes).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -94,7 +137,7 @@ describe("when the editor writes the note", () => {
   it("does not write over a newer text that the editor has not been told of", () => {
     type();
     wiki.notes.set("Note", { title: "Note", text: "theirs" });
-    act(() => void window.dispatchEvent(new Event(SAVE_NOW_EVENT)));
+    fireEvent.focusOut(dom);
     pass(5000);
     expect(wiki.text()).toBe("theirs");
   });
