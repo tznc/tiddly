@@ -201,6 +201,8 @@ describe("inbox integration", () => {
     const toggle = (index: number) => lines()[index].querySelector<HTMLElement>("[aria-expanded]")!;
     const actions = within(lines()[0]).getAllByRole("button").slice(1);
     expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual(["Trash", "Snooze", "Tags", "Done"]);
+    const quiet = actions.filter((button) => button.matches(".tiddly-inbox-quiet"));
+    expect(quiet.map((button) => button.getAttribute("aria-label"))).toEqual(["Trash", "Snooze", "Tags"]);
 
     await user.click(toggle(2));
     await user.click(within(lines()[0]).getByRole("button", { name: "Done" }));

@@ -11,6 +11,7 @@ import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
 import { themeCss } from "../themes/css";
+import { flattenGroupHas } from "./flatten-group-has";
 import { COLOR_SCHEMES_FIELD, STYLE_TAG, TIDDLY_THEME } from "../themes/contract";
 import { FIRST_PARTY_THEMES, TIDDLYWIKI_PALETTE } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
@@ -685,7 +686,7 @@ async function compileCss(sourceCssPath: string, text: string, sourceGlobs: stri
     .join("\n");
   const cssInput = sourceDirectives ? `${sourceDirectives}\n${text}` : text;
 
-  const result = await postcss([tailwindcss(), autoprefixer()]).process(cssInput, {
+  const result = await postcss([tailwindcss(), autoprefixer(), flattenGroupHas]).process(cssInput, {
     from: sourceCssPath,
     map: false,
   });

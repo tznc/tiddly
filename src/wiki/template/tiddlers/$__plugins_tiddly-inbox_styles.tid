@@ -25,12 +25,12 @@ type: text/css
 .tiddly-inbox-actions button { display: inline-flex; padding: 4px; }
 
 /* The hidden actions keep their room, so the text does not move when they appear. */
-.tiddly-inbox-list li:not(:hover, [data-open], [data-picking], :has(:focus-visible)) button:is([aria-label="Trash"], [aria-label="Snooze"], [aria-label="Tags"]) {
+.tiddly-inbox-list li:not(:hover, [data-open], [data-picking], :has(:focus-visible)) button.tiddly-inbox-quiet {
   opacity: 0;
 }
 
 @media (hover: none) {
-  .tiddly-inbox-list li:not([data-open], [data-picking]) button:is([aria-label="Trash"], [aria-label="Snooze"], [aria-label="Tags"]) {
+  .tiddly-inbox-list li:not([data-open], [data-picking]) button.tiddly-inbox-quiet {
     display: none;
   }
 }
