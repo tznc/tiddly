@@ -217,7 +217,8 @@ function diffByLine(before: string[], after: string[]): DiffToken[] {
   let inserts: string[] = [];
   const flush = (): void => {
     for (let i = 0; i < Math.max(deletes.length, inserts.length); i += 1) {
-      tokens.push(...diffChars(deletes[i] ?? "", inserts[i] ?? ""));
+      // One by one: a very long line has more tokens than one call takes arguments.
+      for (const token of diffChars(deletes[i] ?? "", inserts[i] ?? "")) tokens.push(token);
     }
     deletes = [];
     inserts = [];

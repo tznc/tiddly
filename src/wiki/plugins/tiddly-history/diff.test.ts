@@ -314,4 +314,11 @@ describe("long notes", () => {
     expect(side("insert")).toBe(before);
     expect(side("delete")).toBe(after);
   });
+
+  it("compares a paragraph with a line of very many words", () => {
+    const line = (word: string) =>
+      Array.from({ length: 100_000 }, (_, i) => (i % 2 ? `w${i}` : `${word}${i}`)).join(" ");
+    const blocks = buildChangeBlocks(`Intro\n${line("old")}`, `Intro\n${line("new")}`, true);
+    expect(blocks.length).toBeGreaterThan(0);
+  });
 });
