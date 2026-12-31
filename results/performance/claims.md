@@ -32,4 +32,5 @@ Finding ids are area plus position in `results.json`.
 | outline | views12 | tiddly-bullets/OutlineView.tsx | #1436, focus #1435; meets #1173 |
 | trash | views13 | tiddly-trash/index.ts | #1431 |
 | history-diff | views14 | tiddly-history/diff.ts, template-src/draft-merge.ts | #1427 |
-| release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react in review |
+| release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react #1450 |
+| has-css | found while hunting | src/build/flatten-group-has.ts, input-group.tsx, tiddly-browser, tiddly-inbox styles | #1451 |

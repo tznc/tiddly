@@ -767,6 +767,35 @@
         "On main too: a reload while a board column description is edited leaves the words in a $:/temp note"
       ],
       "state": "draft"
+    },
+    "has-css": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1451,
+      "review": "pass; a rewrite of nested group-has rules that no class uses today fixed test-first, built CSS unchanged",
+      "numbers": [
+        {
+          "what": "note menu, 2,000-line outline",
+          "before": "246 to 273 ms",
+          "after": "138 to 203 ms"
+        },
+        {
+          "what": "Enter, 2,000-line outline",
+          "before": "262 to 269 ms",
+          "after": "172 to 176 ms"
+        },
+        {
+          "what": "slash menu, 1,200-row table",
+          "before": "158 to 161 ms",
+          "after": "80 to 87 ms"
+        }
+      ],
+      "left": [
+        "The Mod+K dialog still takes about 400 ms to show in a 2,000-line outline, for another reason",
+        "Typing and ticking a task take as long as before",
+        "Not measured in WebKit"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
