@@ -1,6 +1,6 @@
 ---
 description: "React components for building plugin interfaces that match Tiddly's theme."
-title: "UI kit plugin API for TiddlyWiki"
+title: "UI kit plugin for TiddlyWiki"
 sidebar_label: "UI kit"
 ---
 

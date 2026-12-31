@@ -1,6 +1,6 @@
 ---
 description: "Embed an Excalidraw scene as an SVG preview with an editor."
-title: "Excalidraw plugin API for TiddlyWiki"
+title: "Excalidraw plugin for TiddlyWiki"
 sidebar_label: "Excalidraw"
 ---
 

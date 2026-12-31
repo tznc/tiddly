@@ -1,6 +1,6 @@
 ---
 description: "Cite sources from Zotero or library files, format them in a citation style and build a bibliography."
-title: "Citations plugin API for TiddlyWiki"
+title: "Citations plugin for TiddlyWiki"
 sidebar_label: "Citations"
 ---
 

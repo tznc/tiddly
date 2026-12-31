@@ -1,6 +1,6 @@
 ---
 description: "Define a workflow with trigger fields and a JSON list of actions that Tiddly runs in order."
-title: "Workflows plugin API for TiddlyWiki"
+title: "Workflows plugin for TiddlyWiki"
 sidebar_label: "Workflows"
 ---
 

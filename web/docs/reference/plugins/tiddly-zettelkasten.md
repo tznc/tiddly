@@ -1,12 +1,12 @@
 ---
-description: "Create linked notes, advance their stage and navigate to a random zettel."
-title: "Zettelkasten plugin API for TiddlyWiki"
+description: "Grow short notes into linked ideas: create linked notes, advance their stage and open a random zettel."
+title: "Zettelkasten plugin for TiddlyWiki"
 sidebar_label: "Zettelkasten"
 ---
 
 # Zettelkasten
 
-Create linked notes, advance their stage and navigate to a random zettel.
+Grow short notes into linked ideas: create linked notes, advance their stage and open a random zettel.
 
 **Plugin**  `$:/plugins/tiddly-zettelkasten`
 

@@ -1,6 +1,6 @@
 ---
 description: "Snooze or archive Inbox items and contribute content above or below the list."
-title: "Inbox plugin API for TiddlyWiki"
+title: "Inbox plugin for TiddlyWiki"
 sidebar_label: "Inbox"
 ---
 

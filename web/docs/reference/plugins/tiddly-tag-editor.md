@@ -1,6 +1,6 @@
 ---
 description: "Embed the tag picker for a specific tiddler and preserve multiword tags."
-title: "Tag editor plugin API for TiddlyWiki"
+title: "Tag editor plugin for TiddlyWiki"
 sidebar_label: "Tag editor"
 ---
 

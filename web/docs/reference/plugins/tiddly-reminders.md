@@ -1,6 +1,6 @@
 ---
 description: "Create a tomorrow-morning reminder linked to a tiddler."
-title: "Reminders plugin API for TiddlyWiki"
+title: "Reminders plugin for TiddlyWiki"
 sidebar_label: "Reminders"
 ---
 

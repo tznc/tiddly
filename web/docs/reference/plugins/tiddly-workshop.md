@@ -1,6 +1,6 @@
 ---
 description: "Write, preview and debug your own Tiddly plugins in JSX, inside the app."
-title: "Workshop plugin API for TiddlyWiki"
+title: "Workshop plugin for TiddlyWiki"
 sidebar_label: "Workshop"
 ---
 
