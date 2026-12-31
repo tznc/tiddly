@@ -104,6 +104,7 @@ type LoadTiddlerCallback = (error: Error | null, tiddler?: TwFields) => void;
 type DeleteTiddlerCallback = (error: Error | null, ignored?: null) => void;
 
 type TiddlerInfoForSync = {
+  timestampLastSaved?: Date;
   revision?: string | number | null;
   changeCount?: number;
   adaptorInfo?: { bag?: string };
@@ -154,6 +155,10 @@ interface SyncAdaptor {
   loadTiddler(title: string, callback: LoadTiddlerCallback): void;
   deleteTiddler(title: string, callback: DeleteTiddlerCallback, options?: DeleteTiddlerOptions): void;
   flush(): Promise<void>;
+  /** Sends a note that the syncer has not saved, without a wait: the page is going. False when there is none. */
+  sendNow(title: string): boolean;
+  /** False once Rust has another wiki open than the one this window loaded. */
+  holdsOpenWiki(): Promise<boolean>;
   isLoading(): boolean;
 }
 
@@ -204,6 +209,8 @@ type PendingSaveEntry = {
   changeCount: number;
   callbacks: SaveTiddlerCallback[];
   bag: string;
+  /** The write of this entry has been answered. */
+  settled?: boolean;
 };
 
 (() => {
@@ -340,6 +347,8 @@ type PendingSaveEntry = {
 
   /** New title to old title, for renames not yet saved. */
   const renames = new Map<string, string>();
+  /** What was last sent for each title. A save that fails after a newer one was sent is not tried again. */
+  const lastSent = new Map<string, PendingSaveEntry>();
 
   function noteRename(from: unknown, to: unknown): void {
     const old = String(from ?? "");
@@ -448,7 +457,8 @@ type PendingSaveEntry = {
   }
 
   function flushPendingSaves(instance: LocalAdaptorInstance, reason: string): Promise<void> {
-    if (instance.flushInProgress) {
+    // A page that is going cannot wait for the save under way.
+    if (instance.flushInProgress && reason !== "unload") {
       return instance.flushInProgress;
     }
     clearFlushTimer(instance);
@@ -466,6 +476,7 @@ type PendingSaveEntry = {
     instance.saveError = null;
     const bridge = getBridge();
     const failed: Record<string, PendingSaveEntry> = Object.create(null) as Record<string, PendingSaveEntry>;
+    for (const [title, entry] of entries) lastSent.set(title, entry);
     instance.flushInProgress = Promise.all(
       entries.map(([title, entry]) =>
         bridge
@@ -488,17 +499,22 @@ type PendingSaveEntry = {
             }
           })
           .catch((error) => {
-            failed[title] = {
-              fields: entry.fields,
-              changeCount: entry.changeCount,
-              bag: entry.bag,
-              callbacks: [],
-            };
+            // A newer text of this note has been sent: an older one must not land after it.
+            const outdated = lastSent.get(title) !== entry;
+            if (!outdated) {
+              failed[title] = {
+                fields: entry.fields,
+                changeCount: entry.changeCount,
+                bag: entry.bag,
+                callbacks: [],
+              };
+            }
             for (const cb of entry.callbacks) {
               cb(toError(error));
             }
-            throw { title, error };
-          }),
+            if (!outdated) throw { title, error };
+          })
+          .finally(() => (entry.settled = true)),
       ),
     )
       .then(() => {
@@ -791,6 +807,12 @@ type PendingSaveEntry = {
     const outgoing = applySaveTransforms(title, fields, this.wiki);
     // Taken now: an edit made while the copy is saved is not part of `outgoing`.
     const changeCount = this.wiki.getChangeCount(title);
+    // Already on its way, as after `sendNow`: that write answers for this save too.
+    const sending = lastSent.get(title);
+    if (sending && !sending.settled && sending.changeCount === changeCount) {
+      sending.callbacks.push(done);
+      return;
+    }
     const queue = () => {
       queuePendingSave(this, title, outgoing, bag, changeCount, done);
       scheduleDebouncedFlush(this);
@@ -846,6 +868,33 @@ type PendingSaveEntry = {
   LocalTauriAdaptor.prototype.flush = async function (this: LocalAdaptorInstance) {
     await flushPendingSaves(this, "leave-wiki");
     if (this.saveError) throw this.saveError;
+  };
+
+  LocalTauriAdaptor.prototype.holdsOpenWiki = function (this: LocalAdaptorInstance) {
+    return getBridge()
+      .tw_get_status()
+      .then(
+        ({ wikiRootPath }) => wikiRootPath === this.wikiRootPath,
+        () => true,
+      );
+  };
+
+  LocalTauriAdaptor.prototype.sendNow = function (this: LocalAdaptorInstance, title: string) {
+    const tiddler = this.wiki.getTiddler(title);
+    const info = $tw.syncer?.tiddlerInfo[title];
+    // Not while the wiki under this window changes, or once it is deleted: the save would go elsewhere.
+    const gone = (window as Window & { __TIDDLY_WIKI_DELETED__?: boolean }).__TIDDLY_WIKI_DELETED__;
+    if (!tiddler || !this.hasStatus || this.isReadOnly || gone) return false;
+    if (info && this.wiki.getChangeCount(title) <= (info.changeCount ?? 0)) return false;
+    const changeCount = this.wiki.getChangeCount(title);
+    // Recorded as the syncer's own task does, so a page that stays does not save the note again.
+    const saved: SaveTiddlerCallback = (error, adaptorInfo, revision) => {
+      if (error) return;
+      $tw.syncer!.tiddlerInfo[title] = { changeCount, adaptorInfo, revision, timestampLastSaved: new Date() };
+    };
+    this.saveTiddler(tiddler, saved, { tiddlerInfo: info });
+    void flushPendingSaves(this, "unload");
+    return true;
   };
 
   /**
