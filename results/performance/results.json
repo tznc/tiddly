@@ -823,6 +823,35 @@
         "The Rust time limit was simulated; no real Tauri window was closed"
       ],
       "state": "draft"
+    },
+    "dialog-open": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1461,
+      "review": "needs changes: a right-click outside a modal menu moved the caret into the note; fixed test-first, and the reviewer's six mouse checks then match main",
+      "numbers": [
+        {
+          "what": "Mod+K open, 2,000-line outline",
+          "before": "503 ms",
+          "after": "157 ms"
+        },
+        {
+          "what": "Mod+K close, 2,000-line outline",
+          "before": "430 ms",
+          "after": "64 ms"
+        },
+        {
+          "what": "link popover open, 2,000-line outline",
+          "before": "440 ms",
+          "after": "210 ms"
+        }
+      ],
+      "left": [
+        "A third-party plugin that opens its own modal popover or menu now lets an outside click reach the page",
+        "On main too: on a phone, a tap outside the dashboard menu can tick the task under it",
+        "Not checked in WebKit"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

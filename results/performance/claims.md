@@ -35,3 +35,4 @@ Finding ids are area plus position in `results.json`.
 | release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react #1450 |
 | has-css | found while hunting | src/build/flatten-group-has.ts, input-group.tsx, tiddly-browser, tiddly-inbox styles | #1451 |
 | lost-words | found while hunting | tree cards, board column description | in progress |
+| dialog-open | found while hunting | overlay-styles.tid, dropdown-menu.tsx, Toolbar.tsx, tiddly-trash | #1461; best with #1451 |
