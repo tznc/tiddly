@@ -131,6 +131,29 @@ describe("the More menu of a note", () => {
     await waitFor(() => expect(toolbar()).toEqual(["more"]));
   });
 
+  it("keeps its place while stars widen and narrow the toolbar", async () => {
+    const { iframeBody, iframeQueries, iframeWin, user } = await openMenu();
+    const popup = iframeBody.querySelector<HTMLElement>(".tiddly-note-menu")!.parentElement!;
+    const toolbar = popup.closest<HTMLElement>(".tc-tiddler-controls")!;
+    Object.defineProperty(popup, "offsetParent", { value: toolbar });
+    toolbar.getBoundingClientRect = () => {
+      const width = 30 * toolbar.querySelectorAll("button:not([role])").length;
+      return { left: 720 - width, right: 720, top: 0, bottom: 20, width, height: 20 } as DOMRect;
+    };
+    const star = (checked: boolean) =>
+      iframeQueries.findByRole("menuitemcheckbox", { name: "Show in toolbar: Move to trash", checked });
+    iframeWin.dispatchEvent(new Event("resize"));
+    const { left } = popup.style;
+    expect(left).toContain("100%");
+
+    await user.click(await star(false));
+    await star(true);
+    expect(popup.style.left).toBe(left);
+    await user.click(await star(true));
+    await star(false);
+    expect(popup.style.left).toBe(left);
+  });
+
   it("reaches the star of an entry with the right arrow key", async () => {
     const { user, names, focused } = await openMenu();
     const all = names();
