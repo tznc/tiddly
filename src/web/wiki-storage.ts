@@ -13,8 +13,8 @@ export type SavedWiki = { files?: string; secrets?: string; approval?: string; d
 
 /** A `files` record holds the wiki folder as JSON, or this mark: the folder is
  * then `<files key>/base` (the JSON) with `<files key>/changes` applied. An
- * older app cannot read the mark, so it shows this text and saves nothing over
- * the wiki. */
+ * older app cannot read the mark, so it does not open the wiki and saves
+ * nothing over it. */
 export const SPLIT = JSON.stringify("This wiki was saved by a newer version of Tiddly. Reload the page to open it.");
 
 /** The files changed since the base was written (null: removed), and the base's length. */
@@ -55,7 +55,14 @@ const run = async <T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) =>
   const db = await open();
   return new Promise<T>((resolve, reject) => {
     const transaction = db.transaction(STORE, mode);
-    const result = body(transaction.objectStore(STORE));
+    let result: () => T;
+    try {
+      result = body(transaction.objectStore(STORE));
+    } catch (error) {
+      // Else the writes before the one that threw would land.
+      transaction.abort();
+      throw error;
+    }
     // A full disk can fail the transaction after the request succeeds.
     transaction.oncomplete = () => resolve(result());
     transaction.onabort = () => reject(transaction.error);

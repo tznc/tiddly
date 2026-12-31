@@ -83,4 +83,13 @@ describe("idbStorage with a base and its changes", () => {
     await expect(idbStorage.put("files", "{}")).rejects.toMatchObject({ name: "QuotaExceededError" });
     expect(db.records).toEqual(before);
   });
+
+  it("keeps the old records when the browser refuses a value at once", async () => {
+    split("files", A);
+    const before = new Map(db.records);
+    db.refuseNextPut("DataCloneError");
+    await expect(idbStorage.put("files", "{}")).rejects.toMatchObject({ name: "DataCloneError" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(db.records).toEqual(before);
+  });
 });

@@ -12,12 +12,20 @@ export const fakeIndexedDB = () => {
   /** Keys and bytes of every committed put and delete. */
   const writes: { key: string; bytes: number }[] = [];
   let failure: string | undefined;
+  let refusal: string | undefined;
 
   const transaction = () => {
     const staged = new Map(records);
     const done: typeof writes = [];
     const queue: (() => void)[] = [];
-    const tx = { error: null as unknown, oncomplete: () => {}, onabort: () => {}, objectStore: () => store };
+    let aborted = false;
+    const tx = {
+      error: null as unknown,
+      oncomplete: () => {},
+      onabort: () => {},
+      objectStore: () => store,
+      abort: () => void (aborted = true),
+    };
     const request = (work: () => unknown) => {
       const req: Request = {};
       queue.push(() => {
@@ -30,11 +38,17 @@ export const fakeIndexedDB = () => {
     const store = {
       get: (key: string) => request(() => staged.get(key)),
       count: (key: string) => request(() => Number(staged.has(key))),
-      put: (value: unknown, key: string) =>
-        request(() => {
+      put: (value: unknown, key: string) => {
+        if (refusal) {
+          const name = refusal;
+          refusal = undefined;
+          throw new DOMException("the value was refused", name);
+        }
+        return request(() => {
           staged.set(key, value);
           done.push({ key, bytes: size(value) });
-        }),
+        });
+      },
       delete: (at: string | Range) =>
         request(() => {
           for (const key of typeof at === "string" ? [at] : matching(at)) {
@@ -47,6 +61,7 @@ export const fakeIndexedDB = () => {
       tx.onabort();
     };
     const step = () => {
+      if (aborted) return;
       const next = queue.shift();
       if (next) {
         try {
@@ -86,5 +101,7 @@ export const fakeIndexedDB = () => {
     factory,
     keyRange,
     failNextCommit: (name: string) => void (failure = name),
+    /** Makes the next put throw at once, as for a value too large to copy. */
+    refuseNextPut: (name: string) => void (refusal = name),
   };
 };
