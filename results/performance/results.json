@@ -566,6 +566,68 @@
         "A rewritten stretch of more than about 700 lines still shows as removed and added"
       ],
       "state": "draft"
+    },
+    "long-notes": {
+      "findings": [
+        "type7"
+      ],
+      "confirmed": true,
+      "pullRequest": 1429,
+      "review": "scan and menu both passed; about 12,300 random edits gave the same chips as main",
+      "numbers": [
+        {
+          "what": "Script time, arrow key in a 1 MB note",
+          "before": "867 ms",
+          "after": "17.5 ms"
+        },
+        {
+          "what": "Script time, typed key in a 1 MB note",
+          "before": "1,326 ms",
+          "after": "38.5 ms"
+        },
+        {
+          "what": "Script time, typed key in a 100 kB note",
+          "before": "18 ms",
+          "after": "7.5 ms"
+        }
+      ],
+      "left": [],
+      "state": "draft"
+    },
+    "citations": {
+      "findings": [
+        "type8"
+      ],
+      "confirmed": true,
+      "pullRequest": 1430,
+      "review": "scan and menu both passed; the reviewer made the menu insert an old key by changing the .bib while it was open, which the pull request states",
+      "numbers": [
+        {
+          "what": "Time per key in the menu, 3,000 entries",
+          "before": "193 ms",
+          "after": "33 ms"
+        },
+        {
+          "what": "Library bytes read over 6 keys",
+          "before": "16.5 MB",
+          "after": "0"
+        }
+      ],
+      "left": [
+        "A .bib changed while the menu is open shows after it is reopened",
+        "Conflicts with the open #1183 stack in citation-picker.ts",
+        "Not checked in the macOS webview: that coming back to the window reads the library again"
+      ],
+      "state": "draft"
+    },
+    "file-notices": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1428,
+      "review": "none; found while making CI green",
+      "numbers": [],
+      "left": [],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

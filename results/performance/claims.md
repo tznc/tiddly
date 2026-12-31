@@ -27,7 +27,7 @@ Finding ids are area plus position in `results.json`.
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
 | zettelkasten | views11 | tiddly-zettelkasten/index.ts, zettel-core.ts | #1426 |
-| outline | views12 | tiddly-bullets/OutlineView.tsx | later; meets #839 to #848 |
+| outline | views12 | tiddly-bullets/OutlineView.tsx | in progress; meets #839 to #848 |
 | trash | views13 | tiddly-trash/index.ts | in progress |
 | history-diff | views14 | tiddly-history/diff.ts, template-src/draft-merge.ts | #1427 |
 | release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react later |
