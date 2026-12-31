@@ -7,7 +7,7 @@
 
 # Tiddly
 
-**Personal knowledge management, made truly personal on every device**
+**Your personal knowledge operating system, on every device**
 
 [![Join the Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/fnknEx6xmR)
 

@@ -54,10 +54,10 @@ export default function Home(): ReactNode {
             height={112}
             sources={{ light: useBaseUrl("/img/logo-light.webp"), dark: useBaseUrl("/img/logo-dark.webp") }}
           />
-          <h1 className={styles.title}>Personal knowledge management, made truly personal on every device</h1>
+          <h1 className={styles.title}>Your personal knowledge operating system, on every device</h1>
           <p className={styles.lead}>
-            Tiddly is built on TiddlyWiki, so it is fully programmable and fully customizable. It is fully Markdown
-            compatible and opens Obsidian vaults on a computer.
+            Tiddly is a PKM app built on TiddlyWiki, so it is fully programmable and fully customizable. It is fully
+            Markdown compatible and opens Obsidian vaults on a computer.
           </p>
           <div className={styles.actions} data-testid="hero-actions">
             {/* A plain link: the app page needs a full load to get its CSP. */}

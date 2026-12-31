@@ -93,8 +93,8 @@ const config: Config = {
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
       { property: "og:image:type", content: "image/png" },
-      { property: "og:image:alt", content: "Tiddly: personal knowledge management, made truly personal on every device" },
-      { name: "twitter:image:alt", content: "Tiddly: personal knowledge management, made truly personal on every device" },
+      { property: "og:image:alt", content: "Tiddly: your personal knowledge operating system, on every device" },
+      { name: "twitter:image:alt", content: "Tiddly: your personal knowledge operating system, on every device" },
       ...(process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : []),
     ],
     navbar: {
