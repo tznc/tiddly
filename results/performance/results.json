@@ -688,7 +688,7 @@
       "findings": [],
       "confirmed": true,
       "pullRequest": 1435,
-      "review": "found by the outline review; no review of its own",
+      "review": "pass",
       "numbers": [],
       "left": [],
       "state": "draft"
@@ -721,6 +721,20 @@
       "left": [
         "Opening waits for #903",
         "An event with unreadable text as its start blanks the page, on main too"
+      ],
+      "state": "draft"
+    },
+    "save-notice": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1449,
+      "gallery": "https://claude.ai/artifact/SYyFpGmKLAhVNmeZsrF7RE",
+      "review": "needs changes in round 1: the notice could go while a note was unsaved; fixed test-first, pass in round 2",
+      "numbers": [],
+      "left": [
+        "One note that can never be saved holds back every other save",
+        "A delete that a read-only folder refuses is treated as done, on main too",
+        "A new note deleted while the disk is full can come back, on main too"
       ],
       "state": "draft"
     }
