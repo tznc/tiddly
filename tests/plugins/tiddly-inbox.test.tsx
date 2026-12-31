@@ -604,6 +604,32 @@ describe("inbox integration", () => {
     expect((await line(/^Seeds/)).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("keeps a press of Space on a line when another note changes before the release", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, iframeQueries, user } = await openWiki();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    const add = (title: string) => $tw.wiki.addTiddler({ title, text: "* one", tag: "inbox" });
+    const line = (name: RegExp) => iframeQueries.findByRole("button", { name });
+    add("Seeds");
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+
+    const seeds = await line(/^Seeds/);
+    seeds.focus();
+    await user.keyboard("[Space>]");
+    add("Synced");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(seeds.isConnected).toBe(true);
+    await user.keyboard("[/Space]");
+    await line(/^Synced/);
+    expect((await line(/^Seeds/)).getAttribute("aria-expanded")).toBe("true");
+
+    await user.keyboard("[Space>]");
+    add("Away");
+    fireEvent.blur(iframeWin);
+    await line(/^Away/);
+  });
+
   it("still updates the list after a press that opens the context menu", async () => {
     render(<App />);
     wiki = new TestWiki();
