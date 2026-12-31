@@ -6,7 +6,7 @@ import { DISCORD_INVITE_URL } from "../../../web/src/discord";
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
-  await expect(h1).toHaveText("Your knowledge base in every app and on every device");
+  await expect(h1).toHaveText("Personal knowledge management, made truly personal on every device");
   await expect(page.getByRole("list", { name: "Platforms" }).getByRole("listitem")).toHaveText([
     "macOS",
     "Windows",
@@ -71,7 +71,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour.",
+      "The h1 reads as personal knowledge management on every device and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });

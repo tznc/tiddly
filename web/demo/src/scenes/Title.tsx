@@ -12,8 +12,8 @@ export function Title() {
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", gap: 48 }}>
         <Logo size={190} style={{ opacity: p, transform: `translateY(${(1 - p) * 16}px)` }} />
         <Headline
-          title="Your knowledge base"
-          mute="in every app and on every device."
+          title="Personal knowledge management,"
+          mute="made truly personal on every device."
           size={84}
           align="center"
           delay={24}
