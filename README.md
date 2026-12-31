@@ -30,12 +30,47 @@ Tiddly is a notes and wiki app for macOS, Windows, Linux, iOS, Android and the w
 
 - **Your files, in place.** Open a TiddlyWiki folder, an Obsidian vault or a Logseq graph on a computer. You do not need to import anything or make an account.
 - **Markdown.** Write in Markdown or wikitext. Use the rich text editor or the plain source.
-- **Over 25 built-in plugins.** Turn on what you need: graph, calendar, journal, PDF annotation, Excalidraw, dashboards, version history and [more](https://tiddly.app/docs/reference/plugins/).
+- **Over 25 built-in plugins.** Turn on what you need: graph, calendar, journal, PDF annotation, Excalidraw, dashboards, version history and [more](#plugins).
 - **AI agents (preview).** Agents read and write your notes. Use Claude Code, Codex, your own API key or hosted models.
 - **Encrypted sync.** Your device encrypts notes and attachments before it uploads them to the [hosted service](https://tiddly.app/docs/service/).
 - **Sharing and publishing.** Invite people to a wiki, or publish the notes you choose as a website.
 - **Export.** Save a wiki as interactive HTML or a static site. Save documents as PDF, Word or LaTeX.
 - **Plugin workshop (preview).** Write and preview plugins inside the app. A plugin runs in your wiki only after you approve it.
+
+## Plugins
+
+Each plugin is built in, and you can turn it on or off for your wiki. The plugins marked preview are off until you turn them on in Settings, under Plugins.
+
+| Plugin                                                                             | What it does                                        |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| [Graph](https://tiddly.app/docs/reference/plugins/tiddly-graph/)                   | See how your notes link to each other.              |
+| [Editor](https://tiddly.app/docs/reference/plugins/tiddly-editor/)                 | Write formatted text without markup on the screen.  |
+| [Calendar](https://tiddly.app/docs/reference/plugins/tiddly-calendar/)             | Keep events, tasks and reminders beside your notes. |
+| [Boards](https://tiddly.app/docs/reference/plugins/tiddly-board/) (preview)        | Arrange notes as cards in columns.                  |
+| [Command palette](https://tiddly.app/docs/reference/plugins/tiddly-cmdk/)          | Find a note or run a command from the keyboard.     |
+| [AI Agents](https://tiddly.app/docs/reference/plugins/tiddly-ai/) (preview)        | Ask an agent to read, write and organize notes.     |
+| [Journal](https://tiddly.app/docs/reference/plugins/tiddly-journal/)               | Write one entry for each day.                       |
+| [Canvas](https://tiddly.app/docs/reference/plugins/tiddly-canvas/) (preview)       | Lay notes out on an open canvas beside your text.   |
+| [Web browser](https://tiddly.app/docs/reference/plugins/tiddly-browser/) (preview) | Take notes on a web page without leaving the app.   |
+| [PDF](https://tiddly.app/docs/reference/plugins/tiddly-pdf/)                       | Read and annotate PDFs in the wiki.                 |
+| [Flashcards](https://tiddly.app/docs/reference/plugins/tiddly-srs/) (preview)      | Review what you write with spaced repetition.       |
+| [Dashboards](https://tiddly.app/docs/reference/plugins/tiddly-dashboard/)          | Build a home page from tiles.                       |
+| [Org-mode](https://tiddly.app/docs/reference/plugins/tiddly-org/) (preview)        | Give notes task states, priorities and dates.       |
+| [Excalidraw](https://tiddly.app/docs/reference/plugins/tiddly-excalidraw/)         | Draw diagrams and keep them as notes.               |
+| [Citations](https://tiddly.app/docs/reference/plugins/tiddly-cite/) (preview)      | Cite sources and build a bibliography.              |
+| [Workflows](https://tiddly.app/docs/reference/plugins/tiddly-workflows/) (preview) | Run actions on a schedule or when you save a note.  |
+| [Workshop](https://tiddly.app/docs/reference/plugins/tiddly-workshop/) (preview)   | Write your own plugins inside the app.              |
+| [Version history](https://tiddly.app/docs/reference/plugins/tiddly-history/)       | Go back to an earlier version of a note.            |
+| [Documents](https://tiddly.app/docs/reference/plugins/tiddly-docs/)                | Turn notes into a document to share.                |
+| [Trees](https://tiddly.app/docs/reference/plugins/tiddly-tree/) (preview)          | Plan a long text as a tree of cards.                |
+| [Inbox](https://tiddly.app/docs/reference/plugins/tiddly-inbox/)                   | Collect notes now and sort them later.              |
+| [Reminders](https://tiddly.app/docs/reference/plugins/tiddly-reminders/)           | Get a reminder about a note at the right time.      |
+| [Zettelkasten](https://tiddly.app/docs/reference/plugins/tiddly-zettelkasten/)     | Grow short notes into linked ideas.                 |
+| [Bullets](https://tiddly.app/docs/reference/plugins/tiddly-bullets/)               | Write an outline where each bullet is a note.       |
+| [All tiddlers](https://tiddly.app/docs/reference/plugins/tiddly-all/)              | Browse every note in the wiki.                      |
+| [Tag editor](https://tiddly.app/docs/reference/plugins/tiddly-tag-editor/)         | Change a note's tags in place.                      |
+| [Trash](https://tiddly.app/docs/reference/plugins/tiddly-trash/)                   | Get deleted notes back.                             |
+| [UI kit](https://tiddly.app/docs/reference/plugins/tiddly-ui/)                     | Build plugins that look like the rest of Tiddly.    |
 
 ## Linting and formatting
 
