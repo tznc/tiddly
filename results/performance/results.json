@@ -207,7 +207,7 @@
       "left": [
         "An older build that restores such a version gives an empty file"
       ],
-      "state": "ready, marked by the owner"
+      "state": "merged"
     },
     "watcher": {
       "findings": [
@@ -434,6 +434,32 @@
       "left": [
         "Opening still reads every note",
         "6 MB more memory at 10,000 short notes, 20 MB with ten notes of 2 MB"
+      ],
+      "state": "draft"
+    },
+    "tag-index": {
+      "findings": [
+        "hunt3",
+        "refresh7"
+      ],
+      "confirmed": true,
+      "pullRequest": 1421,
+      "review": "pass in round 1; no difference from TiddlyWiki's own index in two separate random tests and in the app",
+      "numbers": [
+        {
+          "what": "Text of a closed note, 10,000 notes",
+          "before": "95 ms",
+          "after": "71 ms"
+        },
+        {
+          "what": "Temporary state, 10,000 notes",
+          "before": "17 ms",
+          "after": "6 ms"
+        }
+      ],
+      "left": [
+        "A real tag change still rebuilds the whole index",
+        "Little gain at 1,000 notes"
       ],
       "state": "draft"
     }

@@ -16,10 +16,10 @@ Finding ids are area plus position in `results.json`.
 | web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | in progress |
 | autosave-protect, autosave-delay | type2 refresh5 | tiddly-editor/Editor.tsx, tauri-syncadaptor.ts, leave-wiki.ts | #1418, #1419 |
 | editor-serialise, citations | type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | waits for the editor work of another session |
-| source-editor | type5 | SourceNote.tid | next, after the high ones |
+| source-editor | type5 | SourceNote.tid | in progress |
 | shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | #1412; meets #960 |
 | palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | #1420 |
-| tag-index | hunt3 refresh7 | startup patch of the TiddlyWiki tag index and keyboard manager | in progress |
+| tag-index | hunt3 refresh7 | template-src/tag-index.ts | #1421 |
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | #1405; views1 done by #1131 |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | #1416 |
 | bulk-save | hunt4 | tauri-syncadaptor.ts, leave-wiki.ts | #1417 |
