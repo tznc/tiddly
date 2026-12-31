@@ -13,7 +13,7 @@ test("organization has a crawlable logo and only the official profiles", () => {
   const o = organization();
   assert.equal(o["@type"], "Organization");
   assert.equal(o.logo, `${SITE_URL}/logo-light.png`);
-  assert.deepEqual(o.sameAs, ["https://github.com/tznc/tiddly", "https://discord.gg/cR2FM6GH6H"]);
+  assert.deepEqual(o.sameAs, ["https://github.com/tznc/tiddly", "https://discord.gg/fnknEx6xmR"]);
 });
 
 test("software application lists every platform and the free price, with no ratings", () => {

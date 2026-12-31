@@ -51,6 +51,8 @@ test("home: the hero", async ({ page }, info) => {
   expect(new Set(icons).size, "macOS and iOS share the Apple mark").toBe(4);
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toHaveAttribute("src", /\/hero\/desktop-/);
+  await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toHaveAttribute("src", /\/hero\/phone-/);
   const stage = page.getByTestId("hero-stage");
   await page.waitForFunction(() =>
     document

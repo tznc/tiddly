@@ -52,8 +52,9 @@ describe("the date of an edited note", () => {
     const bridge = (win as unknown as { __TW_TAURI_BRIDGE__: Bridge }).__TW_TAURI_BRIDGE__;
     const put = bridge.tw_put_tiddler;
     bridge.tw_put_tiddler = async (title, fields) => {
-      if (!title.startsWith("$:/")) puts.push(title);
       const result = await put(title, fields);
+      if (title.startsWith("$:/")) return result;
+      puts.push(title);
       await gate.held;
       return result;
     };

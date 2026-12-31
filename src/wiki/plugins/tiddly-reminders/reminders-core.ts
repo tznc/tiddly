@@ -170,7 +170,7 @@ function parseTimeOfDay(time: string): { hours: number; minutes: number } {
 }
 
 /** First date/time strictly after `after` that lands on one of `daysOfWeek` at `hh:mm`. */
-function nextWeeklyOccurrence(daysOfWeek: number[], hours: number, minutes: number, after: Date): Date {
+export function nextWeeklyOccurrence(daysOfWeek: number[], hours: number, minutes: number, after: Date): Date {
   for (let dayOffset = 0; dayOffset <= 7; dayOffset += 1) {
     const candidate = atTime(addDays(after, dayOffset), hours, minutes);
     if (daysOfWeek.includes(candidate.getDay()) && candidate.getTime() > after.getTime()) {

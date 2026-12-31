@@ -136,11 +136,19 @@ NewReminderWidget.prototype.render = CreateReminderWidget.prototype.render;
 
 // The dialog has its own root, so it opens over whatever page is shown.
 NewReminderWidget.prototype.invokeAction = function () {
+  const openForm = document.querySelector('[data-tiddly-part="reminders:form"]');
+  if (openForm) {
+    // The command menu holds the focus until it closes, just after this.
+    setTimeout(() => openForm.querySelector("input")?.focus());
+    return true;
+  }
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const close = () => {
     root.unmount();
     container.remove();
+    // The menu item that had the focus is gone.
+    document.querySelector<HTMLElement>('[data-tiddly-part="header:new"]')?.focus();
   };
   root.render(
     React.createElement(ScheduleEditorDialog, {
