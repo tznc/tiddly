@@ -419,7 +419,8 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     btn.className = "tc-btn" + (tab === tabId ? " tc-popup-keep" : "");
     btn.dataset.zettelKey = `tab-${tabId}`;
     btn.onclick = () => {
-      if (self.zettelTab !== tabId) delete reached[tabId];
+      // Not a new object: a second copy of the view holds this one.
+      if (self.zettelTab !== tabId && reached[tabId]) Object.assign(reached[tabId], { limit: PAGE_SIZE, last: "" });
       self.zettelTab = tabId;
       self.rerender(container);
     };
@@ -456,7 +457,8 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     row.onkeydown = (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      open();
+      // Enter held on Show more goes on to repeat here, in the first new row.
+      if (!event.repeat) open();
     };
     const label = document.createElement("span");
     label.textContent = title;

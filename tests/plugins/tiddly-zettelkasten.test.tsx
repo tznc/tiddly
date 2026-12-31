@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
@@ -157,6 +157,33 @@ describe("zettelkasten integration", () => {
     await iframeQueries.findByText("120 notes");
     expect(rows(iframeDoc)).toHaveLength(100);
     expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[99]);
+  });
+
+  it("opens no note when Enter is held on Show more, and starts at 100 rows again after a tab change", async () => {
+    const { iframeDoc, iframeQueries, user } = await openMany(150);
+    await user.click(iframeQueries.getByRole("button", { name: "Show more (50 left)" }));
+    fireEvent.keyDown(iframeDoc.activeElement!, { key: "Enter", repeat: true });
+    await settle();
+    expect(openTitles(iframeDoc)).not.toContain("Z 101");
+    expect(rows(iframeDoc)).toHaveLength(150);
+
+    await user.click(iframeQueries.getByRole("tab", { name: "Fleeting (0)" }));
+    await user.click(iframeQueries.getByRole("tab", { name: "All (150)" }));
+    expect(rows(iframeDoc)).toHaveLength(100);
+  });
+
+  it("shows more in one copy of the view after a tab change in another", async () => {
+    const { iframeDoc, $tw, user } = await openMany(250);
+    const copy = iframeDoc.body.appendChild(iframeDoc.createElement("div"));
+    const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", "<$tiddly-zettelkasten-manager/>");
+    $tw.wiki.makeWidget(parser, { document: iframeDoc, parentWidget: $tw.rootWidget }).render(copy, null);
+    const [first, second] = [...iframeDoc.querySelectorAll<HTMLElement>(".tiddly-zettelkasten-manager")].map((view) =>
+      within(view),
+    );
+    await user.click(first.getByRole("tab", { name: /^Fleeting/ }));
+    await user.click(first.getByRole("tab", { name: /^All/ }));
+    await user.click(second.getByRole("button", { name: "Show more (150 left)" }));
+    second.getByRole("button", { name: "Show more (50 left)" });
   });
 
   it("opens a note from a row with the keyboard", async () => {
