@@ -166,6 +166,8 @@ const QUESTIONS: [string, string, string?, string?][] = [
   [
     "Does Tiddly work with Markdown and Obsidian?",
     "Yes. Tiddly is fully Markdown compatible. On a computer, open an Obsidian vault and Tiddly reads and writes its notes in place, with frontmatter, tags, links and attachments.",
+    "/docs/compare/obsidian/",
+    "Compare TiddlyWiki and Obsidian",
   ],
   ["Do I need an account?", "You can use a local wiki without an account. Notes are files on your device."],
   [
@@ -190,7 +192,8 @@ export function Questions(): ReactNode {
           <h2>Questions about Tiddly</h2>
           <p>
             Explore the <Link to="/docs/service/">hosted service</Link>,{" "}
-            <Link to="/docs/guides/open-tiddlywiki-folder/">open an existing folder</Link> or browse the{" "}
+            <Link to="/docs/guides/open-tiddlywiki-folder/">open an existing folder</Link>,{" "}
+            <Link to="/docs/compare/tiddlydesktop/">compare it with TiddlyDesktop</Link> or browse the{" "}
             <Link to="/docs/reference/plugins/">plugin API reference</Link>.
           </p>
         </div>
