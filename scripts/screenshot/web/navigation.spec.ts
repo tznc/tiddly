@@ -140,7 +140,7 @@ test("navigation: a stored session shows Dashboard until supabase-js drops it", 
   const url = process.env.SUPABASE_URL || "https://pqoldiiespnalbzbjlzy.supabase.co";
   const key = `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
   await page.goto("/download/");
-  await page.evaluate((k) => localStorage.setItem(k, "malformed"), key);
+  await page.evaluate((k) => localStorage.setItem(k, "{}"), key);
   await page.reload();
   const nav = await openNavMenu(page, info.project.name === "phone");
   await expect(nav.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard/");
