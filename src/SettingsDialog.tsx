@@ -224,6 +224,11 @@ const SettingsDialog = ({
             <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
             <DialogDescription className="sr-only">Settings for this wiki.</DialogDescription>
             <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0 max-sm:flex-row! max-sm:flex-wrap max-sm:justify-start">
+              {supabase && (
+                <SettingsTab value="account" icon={<UserIcon />}>
+                  Account
+                </SettingsTab>
+              )}
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
               </SettingsTab>
@@ -238,11 +243,6 @@ const SettingsDialog = ({
               <SettingsTab value="ai" icon={<SparklesIcon />}>
                 AI
               </SettingsTab>
-              {supabase && (
-                <SettingsTab value="account" icon={<UserIcon />}>
-                  Account
-                </SettingsTab>
-              )}
             </TabsList>
           </aside>
           <TabsContent value="plugins" className={paneClass}>
