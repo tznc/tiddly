@@ -13,10 +13,20 @@ interface CalendarContentProps extends ComponentProps<typeof PopoverContent> {
   /** A `YYYY-MM-DD` day, or an empty string to clear the date. */
   onPick: (day: string) => void;
   clearable?: boolean;
+  /** The first day that can be picked. */
+  min?: string;
 }
 
 /** A calendar in a popover. It opens on the chosen day, or on today. */
-export function CalendarContent({ heading, selected, onPick, clearable, className, ...props }: CalendarContentProps) {
+export function CalendarContent({
+  heading,
+  selected,
+  onPick,
+  clearable,
+  min = "",
+  className,
+  ...props
+}: CalendarContentProps) {
   const today = new Date();
   const [month, setMonth] = useState(selected ?? today);
   return (
@@ -42,7 +52,7 @@ export function CalendarContent({ heading, selected, onPick, clearable, classNam
         )}
       </div>
       <MonthGrid
-        describeDay={() => ({})}
+        describeDay={(day) => ({ disabled: day < min })}
         month={month}
         onMonthChange={setMonth}
         onSelectDay={onPick}
@@ -59,11 +69,12 @@ interface DateFieldProps {
   value: string;
   onChange: (day: string) => void;
   clearable?: boolean;
+  min?: string;
   className?: string;
 }
 
 /** A date in a form: a button that says the date and opens the calendar. */
-export function DateField({ label, value, onChange, clearable, className }: DateFieldProps) {
+export function DateField({ label, value, onChange, clearable, min, className }: DateFieldProps) {
   const [open, setOpen] = useState(false);
   const selected = value ? new Date(`${value}T00:00`) : undefined;
   const words =
@@ -89,6 +100,7 @@ export function DateField({ label, value, onChange, clearable, className }: Date
         aria-label={label}
         clearable={clearable}
         heading={label}
+        min={min}
         onPick={(day) => {
           onChange(day);
           setOpen(false);
