@@ -37,7 +37,7 @@
    "verdict": "second agent tried to break it; findings fixed",
    "merge_after": [],
    "open": [
-    "Vault notes with an ISO created date sort wrong until the loader converts it; the bugfix session has this.",
+    "Vault notes with an ISO created date sort wrong: fixed in draft #1442.",
     "On a phone, a title of about 35 characters or more is shortened to make room for the date."
    ]
   },
@@ -64,7 +64,7 @@
    "verdict": "second agent tried to break it; findings fixed",
    "merge_after": [],
    "open": [
-    "In a vault or graph, tags on a PDF or image are not saved, as with Edit on main; the bugfix session fixes the store."
+    "In a vault or graph, tags on a PDF or image are not saved: fixed in draft #1443."
    ]
   },
   "inbox-snooze-back": {
@@ -79,9 +79,7 @@
    "state": "merged",
    "verdict": "second agent tried to break it; no blocking finding",
    "merge_after": [],
-   "open": [
-    "Saving about 50 notes and their Undo to disk took about 45 s in a test."
-   ]
+   "open": []
   },
   "inbox-find-or-create-tag": {
    "pr": 1188,
@@ -90,9 +88,8 @@
    "merge_after": [],
    "open": [
     "No Cancel: closing the picker saves.",
-    "A typed $:/ name still shows a Create row, which adds nothing.",
-    "A name with ]] in it is saved as broken tags.",
-    "With very many tags in a short window the input can be below the edge."
+    "A $:/ name shows a Create row that adds nothing, and a name with ]] is saved broken: fixed in draft #1438.",
+    "With very many tags in a short window the input can be below the edge: fixed in draft #1440."
    ]
   }
  },
@@ -115,17 +112,60 @@
   },
   "inbox-keeps-click": {
    "pr": 1285,
-   "state": "draft",
+   "state": "merged by owner",
    "verdict": "self-reviewed",
    "merge_after": [],
    "open": [
-    "Pressing Space on the keyboard while a note changes is not covered."
+    "Pressing Space while a note changes: fixed in draft #1441."
    ]
+  },
+  "tag-names": {
+   "pr": 1438,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": []
+  },
+  "flaky-tests": {
+   "pr": 1439,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": []
+  },
+  "tag-picker-fits": {
+   "pr": 1440,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": []
+  },
+  "inbox-space-key": {
+   "pr": 1441,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": []
+  },
+  "vault-dates": {
+   "pr": 1442,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [],
+   "open": []
+  },
+  "vault-file-tags": {
+   "pr": 1443,
+   "state": "draft",
+   "verdict": "self-reviewed",
+   "merge_after": [
+    1442
+   ],
+   "open": []
   }
  },
  "conflicts": "None.",
  "found_not_fixed": [
-  "The e2e helper tidFiles (e2e/disk.ts) lists files, then reads them. It fails if the app removes one in between. Seen once on #1188; the re-run passed.",
-  "The Trash test 'restores from the list without opening the note' failed once in CI on #1188; not reproduced."
+  "In a vault or graph, the store saves a new image under a .md name, and it is not found after a restart. Seen in a store test, not tried in the app."
  ]
 }
