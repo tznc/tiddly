@@ -354,6 +354,15 @@ type PendingSaveEntry = {
   /** Titles whose last write or delete failed, with the reason. */
   const unsaved = new Map<string, string>();
 
+  /** Saving must go on when the shell cannot show it. */
+  function tellShell(): void {
+    try {
+      getBridge().report_unsaved?.([...unsaved]);
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+
   /**
    * Tells the shell. A state tiddler counts too: the syncer retries the first one that fails before
    * it sends any other, so while `$:/StoryList` fails the notes behind it are not saved either.
@@ -362,7 +371,7 @@ type PendingSaveEntry = {
     // A note deleted before it ever reached the disk leaves nothing to lose.
     if (error === undefined || (!wiki.tiddlerExists(title) && !$tw.syncer?.tiddlerInfo[title])) unsaved.delete(title);
     else unsaved.set(title, toError(error).message);
-    getBridge().report_unsaved?.([...unsaved]);
+    tellShell();
   }
 
   /** New title to old title, for renames not yet saved. */
@@ -687,7 +696,7 @@ type PendingSaveEntry = {
       .then((status) => {
         this.hasStatus = true;
         // A reloaded frame has nothing unsaved, so an older notice goes.
-        b.report_unsaved?.([...unsaved]);
+        tellShell();
         // The bridge can come after the constructor ran.
         this.loading = !this.hasPrefetched;
         this.wikiRootPath = status.wikiRootPath;

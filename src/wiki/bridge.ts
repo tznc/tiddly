@@ -414,7 +414,6 @@ function ensureWorkflowListener(): void {
 
 const FOLDER_TOAST = "wiki-folder";
 const FOLDER_GONE = /^Cannot (find|read) the wiki folder/;
-export const UNSAVED_TOAST = "not-saved";
 
 /** TiddlyWiki's own alerts are not on screen here, so the shell says that the wiki folder is gone. */
 const sayIfFolderIsGone = <T>(call: Promise<T>): Promise<T> =>
@@ -428,21 +427,35 @@ const sayIfFolderIsGone = <T>(call: Promise<T>): Promise<T> =>
 
 /** The titles and reasons of the last report, so a retry neither redraws nor reopens a closed notice. */
 let told = new Set<string>();
+let notice = 0;
+export const unsavedToast = () => `not-saved-${notice}`;
 
-/** Shows the notice again at the next retry. */
-export const forgetUnsaved = () => told.clear();
+/** The notice goes. A new one needs an id of its own: with the old id it would go away too. */
+const closeUnsaved = (id: string) => {
+  if (id !== unsavedToast()) return;
+  notice += 1;
+  toast.dismiss(id);
+};
+
+/** The user closed the notice, and it shows again at the next retry. */
+export const forgetUnsaved = () => {
+  notice += 1;
+  told.clear();
+};
 
 const sayUnsaved: TauriBridge["report_unsaved"] = (unsaved) => {
   const failed = unsaved.filter(([, reason]) => !FOLDER_GONE.test(reason));
   const news = failed.find(([title, reason]) => !told.has(title) || !told.has(reason));
   if (news) {
+    const id = unsavedToast();
     toast.error("Your last changes are not saved", {
-      id: UNSAVED_TOAST,
+      id,
+      onDismiss: () => closeUnsaved(id),
       description: `${news[1].replace(/\.?$/, ".")} Keep this window open: Tiddly tries again every few seconds.`,
       duration: Infinity,
       closeButton: true,
     });
-  } else if (!failed.length && told.size) toast.dismiss(UNSAVED_TOAST);
+  } else if (!failed.length && told.size) closeUnsaved(unsavedToast());
   told = new Set(failed.flat());
 };
 

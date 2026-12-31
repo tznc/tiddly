@@ -202,6 +202,21 @@ describe("saves that fail", () => {
     expect((await start()).unsaved()).toEqual([]);
   });
 
+  it("do not stop saving when the shell cannot show them", async () => {
+    const { bridge, change, puts } = await start(put);
+    bridge.report_unsaved = () => {
+      throw new Error("no notice");
+    };
+    full.add("A");
+    await change(["A"]);
+    await retry();
+    full.clear();
+    await retry();
+    await change(["B"]);
+    await retry();
+    expect(puts.slice(-2)).toEqual(["A", "B"]);
+  });
+
   it("include a delete that the disk refused", async () => {
     const { bridge, change, unsaved, wiki } = await start();
     await change(["A"]);

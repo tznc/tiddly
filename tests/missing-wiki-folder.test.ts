@@ -37,7 +37,7 @@ describe("a missing wiki folder", () => {
 });
 
 describe("changes that are not saved", () => {
-  const notice = { id: "not-saved" };
+  const notice = { id: expect.stringMatching(/^not-saved-/) };
   const report = (...failed: [string, string][]) => {
     installTauriBridge();
     window.__TW_TAURI_BRIDGE__!.report_unsaved(failed);
@@ -62,7 +62,7 @@ describe("changes that are not saved", () => {
     );
     expect(toast.dismiss).not.toHaveBeenCalled();
     report();
-    expect(toast.dismiss).toHaveBeenCalledWith("not-saved");
+    expect(toast.dismiss).toHaveBeenCalledWith(expect.stringMatching(/^not-saved-/));
   });
 
   it("are left to the missing-folder notice when that is the reason", () => {
