@@ -1,0 +1,217 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { SAVE_NOW_EVENT } from "../src/wiki/plugins/lib/save-now";
+import { installLeaveWiki } from "../src/wiki/template-src/leave-wiki";
+
+const require = createRequire(import.meta.url);
+const ADAPTOR_TID = "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid";
+
+let $tw: any;
+
+beforeAll(async () => {
+  $tw = require("tiddlywiki").TiddlyWiki();
+  $tw.boot.argv = ["--version"];
+  await new Promise<void>((resolve) => $tw.boot.boot(resolve));
+});
+
+const loadSyncerOnFakeClock = () => {
+  const exports: any = {};
+  new Function("exports", "$tw", readFileSync(require.resolve("tiddlywiki/core/modules/syncer.js"), "utf8"))(
+    exports,
+    $tw,
+  );
+  return exports.Syncer;
+};
+
+afterEach(() => vi.useRealTimers());
+
+const start = async (put?: (title: string) => Promise<unknown>) => {
+  vi.useFakeTimers();
+  const puts: string[] = [];
+  const bridge = {
+    tw_get_status: async () => ({ username: "local", space: { recipe: "default" } }),
+    tw_get_skinny_tiddlers: async () => [],
+    tw_get_tiddler: async () => ({}),
+    tw_delete_tiddler: vi.fn(async (_title: string) => {}),
+    tw_put_tiddler: async (title: string, _fields: unknown) => {
+      puts.push(title);
+      await put?.(title);
+      return { bag: "default", revision: "1", savedPath: title };
+    },
+  };
+  const unload: (() => void)[] = [];
+  const win = {
+    __TW_TAURI_BRIDGE__: bridge,
+    parent: {},
+    addEventListener: (type: string, run: () => void) => type === "pagehide" && unload.push(run),
+  };
+  const source = readFileSync(ADAPTOR_TID, "utf8");
+  const exports: any = {};
+  new Function("exports", "$tw", "window", "src", "eval(src);")(
+    exports,
+    { browser: true, utils: $tw.utils, modules: $tw.modules },
+    win,
+    source.slice(source.indexOf("\n\n") + 2),
+  );
+  const wiki = new $tw.Wiki();
+  wiki.addTiddler($tw.wiki.getTiddler("$:/config/SyncFilter"));
+  const adaptor = new exports.adaptorClass({ wiki });
+  const syncer = new (loadSyncerOnFakeClock())({ wiki, syncadaptor: adaptor, logging: false, disableUI: true });
+  await vi.advanceTimersByTimeAsync(100);
+  const change = async (titles: string[], text = "x") => {
+    for (const title of titles) wiki.addTiddler({ title, text });
+    syncer.processTaskQueue();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  return { adaptor, bridge, change, puts, syncer, unload: () => unload[0](), wiki };
+};
+
+const notes = (count: number) => Array.from({ length: count }, (_, i) => `Note ${i}`);
+
+/** @vitest-environment node (boots real TiddlyWiki, and runs its syncer under fake timers and dates) */
+describe("many changed notes", () => {
+  it("are written after one pause, not one pause each", async () => {
+    const { change, puts, syncer } = await start();
+    await change(notes(200));
+    expect(puts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(puts).toHaveLength(200);
+    expect(new Set(puts).size).toBe(200);
+    expect(syncer.isDirty()).toBe(false);
+  });
+
+  it("are deleted and saved together without a pause each", async () => {
+    const { bridge, change, puts, syncer, wiki } = await start();
+    await change(notes(100));
+    await vi.advanceTimersByTimeAsync(2000);
+    for (const title of notes(100).slice(0, 50)) wiki.deleteTiddler(title);
+    await change(notes(100).slice(50), "y");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(puts).toHaveLength(150);
+    expect(bridge.tw_delete_tiddler).toHaveBeenCalledTimes(50);
+    expect(syncer.isDirty()).toBe(false);
+  });
+
+  it("keep the pause for state tiddlers", async () => {
+    const { change, puts } = await start();
+    await change(["A"]);
+    await change(["$:/StoryList"]);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(puts).toEqual(["A"]);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(puts).toEqual(["A", "$:/StoryList"]);
+  });
+
+  it("wait once more behind a state tiddler, as one typed in after opening a note does", async () => {
+    const { change, puts } = await start();
+    await change(["$:/StoryList", "Note"]);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(puts).toEqual(["$:/StoryList"]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(puts).toEqual(["$:/StoryList", "Note"]);
+  });
+
+  it("are all still written when one save fails while the next is queued", async () => {
+    let fail = true;
+    const { change, puts, syncer } = await start(async (title) => {
+      if (title === "Note 0" && fail) throw new Error("disk full");
+    });
+    await change(notes(5));
+    await vi.advanceTimersByTimeAsync(2000);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(new Set(puts).size).toBe(5);
+    expect(syncer.isDirty()).toBe(false);
+  });
+
+  it("are not stranded by a save that is still under way when the next one is due", async () => {
+    let release = () => {};
+    const { adaptor, change, puts } = await start((title) =>
+      title === "Slow" ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve(),
+    );
+    adaptor.saveTiddler({ fields: { title: "Slow" } }, () => {});
+    await change(["A", "B"]);
+    await vi.advanceTimersByTimeAsync(2000);
+    release();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(puts).toEqual(["Slow", "A", "B"]);
+  });
+
+  it("are flushed when the page goes between two of them", async () => {
+    const { change, puts, unload } = await start();
+    await change(["A", "B"]);
+    vi.advanceTimersByTime(800);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(puts).toEqual(["A"]);
+    unload();
+    expect(puts).toEqual(["A", "B"]);
+  });
+});
+
+describe("typing in one note", () => {
+  it("writes it as often as before", async () => {
+    const { change, puts } = await start();
+    for (let key = 0; key < 100; key++) {
+      await change(["Note"], "a".repeat(key + 1));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(puts).toHaveLength(7);
+  });
+});
+
+describe("leaving a wiki with many unsaved notes", () => {
+  const slowSyncer = (saves: number, msPerSave: number) => {
+    const syncadaptor = { hasStatus: true, written: 0, flush: async () => {} };
+    const began = Date.now();
+    return {
+      syncadaptor,
+      wiki: { filterTiddlers: () => [], getTiddler: () => undefined },
+      throttleInterval: 1000,
+      processTaskQueue: () => {
+        syncadaptor.written = Math.min(saves, Math.floor((Date.now() - began) / msPerSave));
+      },
+      isDirty: () => syncadaptor.written < saves,
+    };
+  };
+  const leave = async (saves: number, msPerSave: number) => {
+    vi.useFakeTimers();
+    const syncer = slowSyncer(saves, msPerSave);
+    const change = vi.fn(async () => {});
+    const left = installLeaveWiki(
+      new EventTarget() as Window,
+      () => syncer,
+    )(change).then(
+      () => "left",
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    return left;
+  };
+
+  it("goes on past the time limit while notes are still being saved", async () => {
+    expect(await leave(30, 1000)).toBe("left");
+  });
+
+  it("still gives up when nothing more is saved", async () => {
+    expect(await leave(1, 120_000)).toContain("Saving takes too long.");
+  });
+
+  it("include the words typed while they were being saved", async () => {
+    const { change, puts, syncer, wiki } = await start();
+    const win = new EventTarget() as Window;
+    let typed = "";
+    win.addEventListener(SAVE_NOW_EVENT, () => {
+      if (typed) wiki.addTiddler({ title: "Typed", text: typed });
+      typed = "";
+    });
+    await change(notes(50));
+    const left = installLeaveWiki(win, () => syncer)(async () => typed);
+    typed = "last words";
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await left).toBe("");
+    expect(puts.at(-1)).toBe("Typed");
+  });
+});
