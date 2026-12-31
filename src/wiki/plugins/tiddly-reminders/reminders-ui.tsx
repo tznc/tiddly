@@ -680,11 +680,12 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const submitDefault = () => trySubmit(quickPresets(new Date())[0].build);
 
   const activeCount = groups.overdue.length + groups.today.length;
+  const dueCount = activeCount + deadlines.filter((entry) => entry.daysDelta <= 0).length;
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
 
   return (
     <div ref={pageRef} className="mx-auto flex max-w-2xl flex-col gap-4">
-      {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
+      {dueCount > 0 && <div className="text-sm text-muted-foreground">{dueCount} due</div>}
 
       <div className="flex flex-col gap-1">
         <div className="flex gap-2">

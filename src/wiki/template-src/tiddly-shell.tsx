@@ -1727,9 +1727,7 @@ function Sidebar({
                 <SidebarMenuButton
                   isActive={activeTiddler === CALENDAR_VIEW_TITLE}
                   aria-label="Calendar view"
-                  title={
-                    showsReminders ? `${remindersCount} reminder${remindersCount === 1 ? "" : "s"} due` : undefined
-                  }
+                  title={showsReminders ? `${remindersCount} due` : undefined}
                   onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}
                 >
                   <CalendarIcon />
@@ -2785,7 +2783,7 @@ class SidebarWidget extends ReactWidget {
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
       countActiveReminders(Object.values(remindersStore.items), new Date()) +
-      loadDeadlineWarnings(wiki, new Date()).length;
+      loadDeadlineWarnings(wiki, new Date()).filter((entry) => entry.daysDelta <= 0).length;
     return (
       <Sidebar
         activeTiddler={activeTiddler}
