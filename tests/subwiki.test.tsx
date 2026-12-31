@@ -69,6 +69,39 @@ describe("subwiki", () => {
     });
   });
 
+  it("only closes the menu when the open wiki is picked", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const added = await subwikiAdd("Alpha", path.join(wiki.rootPath, "subwiki-alpha"));
+
+    const pickOpenWiki = async ({
+      iframeBody,
+      iframeQueries,
+      iframeWin,
+      user,
+    }: Awaited<ReturnType<TestWiki["open"]>>) => {
+      const page = iframeWin as unknown as { $tw: { reloadWiki: () => void } };
+      const reload = vi.spyOn(page.$tw, "reloadWiki").mockImplementation(() => {});
+      const bridge = iframeWin.__TW_TAURI_BRIDGE__!;
+      const switched = vi.spyOn(bridge, "subwiki_switch");
+      await user.click(iframeBody.querySelector(".tb-title") as HTMLButtonElement);
+      await waitFor(() => expect(iframeBody.querySelector(".river-menu-item-subwiki")).toBeTruthy());
+      await user.click(iframeBody.querySelector(".river-menu-item.is-active") as HTMLButtonElement);
+      expect(iframeQueries.queryByRole("menu", { name: "Wiki selector" })).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(switched).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+      switched.mockRestore();
+    };
+
+    await pickOpenWiki(await wiki.open());
+    await subwikiSwitch(added.id);
+    const reloaded = await wiki.reload();
+    await waitFor(() => expect(reloaded.iframeBody.querySelector(".tb-title")?.textContent).toBe("Alpha"));
+    await pickOpenWiki(reloaded);
+  });
+
   it("separates the wiki list from the actions in the wiki selector", async () => {
     render(<App />);
     wiki = new TestWiki();

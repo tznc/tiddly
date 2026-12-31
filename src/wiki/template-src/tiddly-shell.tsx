@@ -617,7 +617,8 @@ function Header({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  leaveWiki(() => switchToMainWiki().then(reloadPage)).catch(showError);
+                  // The open wiki stays as it is.
+                  if (activeSubwikiId) leaveWiki(() => switchToMainWiki().then(reloadPage)).catch(showError);
                 }}
               >
                 <span className="truncate">{siteTitle || "Main wiki"}</span>
@@ -633,6 +634,7 @@ function Header({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
+                    if (activeSubwikiId === entry.id) return;
                     leaveWiki(() => switchToSubwiki(entry.id).then(reloadPage)).catch(showError);
                   }}
                 >
