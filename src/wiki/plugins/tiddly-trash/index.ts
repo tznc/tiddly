@@ -98,12 +98,14 @@ interface Restored {
 /** How many rows are drawn at first, and how many more each Show more adds. */
 const PAGE_SIZE = 100;
 
-/** How many rows Show more has reached for one search, and the last of them. Outlives the widget. */
-const reached = { query: "", limit: PAGE_SIZE, last: "" };
+/** For each search, how many rows Show more has reached and the last of them. Outlives the widget. */
+const reached: Record<string, { limit: number; last: string } | undefined> = {};
 
 interface TrashManager extends WidgetInstance {
   /** The store and the damaged copies as drawn. A redraw that would show the same is left out. */
   drawn?: string;
+  /** The search this copy of the view drew last. */
+  query?: string;
   rerender(container: HTMLElement): void;
   selected: Record<string, boolean>;
   search: HTMLInputElement;
@@ -519,26 +521,30 @@ TrashManagerWidget.prototype.refresh = function (this: TrashManager, changedTidd
 };
 
 /**
- * Redraws, and keeps the focus in the view. A row that is gone leaves it to the checkbox of the row now in its
- * place, so that Enter held on a button cannot act on another note.
+ * Redraws, and keeps the focus in the view. The focus never moves by itself to a control that Space or Enter acts
+ * on: a row that is gone leaves it to the row now in its place.
  */
 TrashManagerWidget.prototype.rerender = function (this: TrashManager, container: HTMLElement) {
-  const rows = () => Array.from(container.querySelectorAll<HTMLElement>("tr[data-trash-key]"));
+  const all = (selector: string) => Array.from(container.querySelectorAll<HTMLElement>(selector));
   const controls = (row: Element) => Array.from(row.querySelectorAll<HTMLElement>("input, button"));
   const active = document.activeElement as HTMLElement | null;
   const focused = active && container.contains(active) ? active : null;
   const row = focused?.closest<HTMLElement>("tr[data-trash-key]");
-  const index = row ? rows().indexOf(row) : -1;
+  const index = row ? all("tr[data-trash-key]").indexOf(row) : -1;
   const control = row && focused ? controls(row).indexOf(focused) : -1;
   this.renderList(container);
   if (!focused || focused.isConnected) return;
-  const drawn = rows();
-  const same = drawn.find((each) => each.dataset.trashKey === row?.dataset.trashKey);
-  const next = drawn[Math.min(Math.max(index, 0), drawn.length - 1)];
-  const target = same
-    ? controls(same)[control]
-    : (next?.querySelector<HTMLElement>("input") ??
-      (this.search.hidden ? container.querySelector<HTMLElement>(".tiddly-trash-empty") : this.search));
+  let target: HTMLElement | undefined;
+  if (row) {
+    const drawn = all("tr[data-trash-key]");
+    const same = drawn.find((each) => each.dataset.trashKey === row.dataset.trashKey);
+    target = same ? (controls(same)[control] ?? same) : drawn[Math.min(index, drawn.length - 1)];
+  } else {
+    target = all("[data-trash-button]").find((each) => each.dataset.trashButton === focused.dataset.trashButton);
+  }
+  target ??= this.search.hidden
+    ? (container.querySelector<HTMLElement>(".tiddly-trash-empty") ?? undefined)
+    : this.search;
   target?.focus({ preventScroll: true });
 };
 
@@ -571,6 +577,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
+    b.dataset.trashButton = label;
     b.className = "tc-btn" + (danger ? " tc-popup-keep" : "");
     if (danger) b.dataset.variant = "destructive";
     b.onclick = onClick;
@@ -636,11 +643,11 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
       const agreed = await confirmInWiki({ title: "Delete the damaged copy forever?", text, action: "Delete forever" });
       if (agreed) wiki.deleteTiddler(copy);
     };
-    line.append(
-      words,
-      mkBtn("Open", () => openRestored(wiki, storyListTitle, copy)),
-      mkBtn("Delete copy", () => void remove(), true),
-    );
+    const open = mkBtn("Open", () => openRestored(wiki, storyListTitle, copy));
+    const forget = mkBtn("Delete copy", () => void remove(), true);
+    open.dataset.trashButton = `Open ${copy}`;
+    forget.dataset.trashButton = `Delete ${copy}`;
+    line.append(words, open, forget);
     container.appendChild(line);
   }
 
@@ -675,12 +682,15 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   table.appendChild(thead);
   const tbody = document.createElement("tbody");
 
-  if (reached.query !== query) Object.assign(reached, { query, limit: PAGE_SIZE, last: "" });
+  // A new search starts at the first rows again. Each search has its own place, so copies of the view do not meet.
+  if (this.query !== undefined && this.query !== query) delete reached[query];
+  this.query = query;
+  const place = (reached[query] ??= { limit: PAGE_SIZE, last: "" });
   // A change can push the last row past the limit. Keep it, with its focus.
-  const pushed = shown.indexOf(reached.last);
-  const { limit } = reached;
+  const pushed = shown.indexOf(place.last);
+  const { limit } = place;
   const page = shown.slice(0, pushed >= limit && pushed < limit + PAGE_SIZE ? pushed + 1 : limit);
-  reached.last = page.at(-1) ?? "";
+  place.last = page.at(-1) ?? "";
   // A ticked row is always drawn: the buttons on a ticked row act on every one of them.
   const drawn = [...page, ...shown.slice(page.length).filter((key) => self.selected[key])];
 
@@ -688,6 +698,9 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     const name = nameOf(title);
     const row = document.createElement("tr");
     row.dataset.trashKey = title;
+    // Focused by code after its neighbour goes: Space scrolls there, and Tab goes on into the row.
+    row.tabIndex = -1;
+    row.setAttribute("aria-label", `“${name}”`);
     const td0 = document.createElement("td");
     const cb = document.createElement("input");
     cb.type = "checkbox";
@@ -761,15 +774,15 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   container.appendChild(table);
   if (drawn.length < shown.length) {
     const more = mkBtn(`Show more (${shown.length - drawn.length} left)`, () => {
-      // The query too: another copy of the view can have another search.
-      Object.assign(reached, { query, limit: page.length + PAGE_SIZE, last: "" });
+      reached[query] = { limit: page.length + PAGE_SIZE, last: "" };
       self.rerender(container);
-      // The button moves down or goes, so the focus goes to the first new row, on its checkbox.
+      // The button moves down or goes, so the focus goes to the first new row.
       const first = [...container.querySelectorAll<HTMLElement>("tr[data-trash-key]")].find(
         (row) => row.dataset.trashKey === shown[page.length],
       );
-      first?.querySelector("input")?.focus({ preventScroll: true });
+      first?.focus({ preventScroll: true });
     });
+    more.dataset.trashButton = "more";
     more.style.cssText = "display:block;margin:12px auto 0;";
     container.appendChild(more);
   }

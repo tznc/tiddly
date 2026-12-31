@@ -73,7 +73,7 @@ describe("trash list paging", () => {
     button("Show more (148 left)").focus();
     await user.keyboard("{Enter}");
     expect(rows(iframeDoc)).toHaveLength(200);
-    expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[100].querySelector("input"));
+    expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[100]);
     await user.click(button("Show more (48 left)"));
     expect(rows(iframeDoc)).toHaveLength(248);
     expect(iframeQueries.queryByRole("button", { name: /^Show more/ })).toBeNull();
@@ -92,7 +92,7 @@ describe("trash list paging", () => {
     await settle();
     expect(stored()).toHaveLength(149);
     expect(openTitles(iframeDoc).filter((title) => title?.startsWith("T "))).toEqual([]);
-    expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[119].querySelector("input"));
+    expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[119]);
     expect(rowTitle(rows(iframeDoc)[119])).toBe("T 121");
   });
 
@@ -143,8 +143,54 @@ describe("trash list paging", () => {
     expect(rows(iframeDoc)).toHaveLength(100);
   });
 
+  const ticked = (doc: Document) => doc.querySelectorAll("tbody input:checked").length;
+
+  it("ticks nothing with Space after a Restore or Show more", async () => {
+    const { iframeDoc, iframeQueries, user, button, stored } = await openMany(150);
+    const rowNamed = (title: string) => iframeQueries.getByRole("row", { name: `“${title}”` });
+
+    await user.click(button("Restore “T 002”"));
+    expect(iframeDoc.activeElement).toBe(rowNamed("T 003"));
+    await user.keyboard(" ");
+    expect(ticked(iframeDoc)).toBe(0);
+
+    button("Restore “T 005”").focus();
+    await user.keyboard(" ");
+    await user.keyboard(" ");
+    expect(stored()).toHaveLength(148);
+    expect(ticked(iframeDoc)).toBe(0);
+    expect(iframeDoc.activeElement).toBe(rowNamed("T 006"));
+
+    await user.click(button("Show more (48 left)"));
+    await user.keyboard(" ");
+    expect(ticked(iframeDoc)).toBe(0);
+    expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[100]);
+    await user.tab();
+    expect(iframeDoc.activeElement).toBe(rows(iframeDoc)[100].querySelector("input"));
+  });
+
+  it("keeps a focused button that is not in a row, and never moves to the first row when it goes", async () => {
+    const { iframeDoc, iframeQueries, $tw, button, items, setTrash } = await openMany(150);
+    $tw.wiki.addTiddler({ title: "$:/TiddlyTrash/damaged/2026-01-01T00:00:00.000Z", text: "x" });
+    await waitFor(() => button("Delete copy"));
+    button("Delete copy").focus();
+    const more = () => iframeQueries.getByRole("button", { name: /^Show more/ });
+    setTrash({ ...items, New: entry("New", -1) });
+    await waitFor(() => expect(rows(iframeDoc)).toHaveLength(101));
+    expect(iframeDoc.activeElement).toBe(button("Delete copy"));
+
+    more().focus();
+    setTrash({ ...items, New: entry("New", -1), Newer: entry("Newer", -2) });
+    await waitFor(() => expect(rows(iframeDoc)).toHaveLength(102));
+    expect(iframeDoc.activeElement).toBe(more());
+
+    setTrash(Object.fromEntries(Object.entries(items).slice(0, 50)));
+    await waitFor(() => expect(rows(iframeDoc)).toHaveLength(50));
+    expect(iframeDoc.activeElement).toBe(iframeQueries.getByRole("searchbox", { name: "Search trash" }));
+  });
+
   it("shows more in one copy of the view while another searches", async () => {
-    const { iframeDoc, $tw, user, items, setTrash } = await openMany(150);
+    const { iframeDoc, $tw, user } = await openMany(150);
     const copy = iframeDoc.body.appendChild(iframeDoc.createElement("div"));
     const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", "<$tiddly-trash-manager/>");
     $tw.wiki.makeWidget(parser, { document: iframeDoc, parentWidget: $tw.rootWidget }).render(copy, null);
@@ -154,8 +200,9 @@ describe("trash list paging", () => {
     await user.type(first.getByRole("searchbox"), "T 0");
     await user.click(second.getByRole("button", { name: "Show more (50 left)" }));
     expect(second.queryByRole("button", { name: /^Show more/ })).toBeNull();
-    setTrash({ ...items, New: entry("New", -1) });
-    await settle();
+    await user.type(first.getByRole("searchbox"), "1");
+    await user.click(second.getByRole("button", { name: "Restore “T 002”" }));
+    expect(second.queryByRole("button", { name: /^Show more/ })).toBeNull();
   });
 
   it("keeps the focus in the view when the last row goes", async () => {

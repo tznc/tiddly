@@ -112,6 +112,12 @@ a {
   color: var(--destructive);
 }
 
+/* The row that the focus moves to when its neighbour goes. */
+.tiddly-trash-table tr:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 .tiddly-trash-table td:first-child {
   padding-right: 8px;
 }
