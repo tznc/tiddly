@@ -3,11 +3,16 @@ import { SAVE_NOW_EVENT } from "../plugins/lib/save-now";
 import { historyMoved } from "./history-rename";
 
 const SAVE_TIMEOUT_MS = 10_000;
+const RELOAD_DELAY_MS = 500;
 
 export interface LeavingAdaptor {
+  /** False once Rust has another wiki open than the one this frame loaded. */
+  holdsOpenWiki?(): Promise<boolean>;
   hasStatus: boolean;
   /** Writes the queued saves at once. Rejects when one fails. */
   flush(): Promise<void>;
+  /** Goes up with each write or delete. */
+  written: number;
 }
 
 interface LeavingSyncer {
@@ -43,16 +48,24 @@ const unsavedOrgSource = ({ wiki }: LeavingSyncer): [note: string, text: unknown
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const saveAll = async (syncer: LeavingSyncer): Promise<void> => {
+const saveAll = async (win: Window, syncer: LeavingSyncer): Promise<void> => {
   const { throttleInterval } = syncer;
-  const deadline = Date.now() + SAVE_TIMEOUT_MS;
+  const { syncadaptor } = syncer;
+  let { written } = syncadaptor;
+  let deadline = Date.now() + SAVE_TIMEOUT_MS;
   // The syncer otherwise waits a second between two saves of the same note.
   syncer.throttleInterval = -1;
   try {
-    while (syncer.isDirty()) {
+    // Once all is saved, the editors hand over what was typed meanwhile.
+    while (syncer.isDirty() || (win.dispatchEvent(new Event(SAVE_NOW_EVENT)), syncer.isDirty())) {
+      // Many notes can take longer than the limit. Give up only when nothing gets saved.
+      if (syncadaptor.written !== written) {
+        written = syncadaptor.written;
+        deadline = Date.now() + SAVE_TIMEOUT_MS;
+      }
       if (Date.now() > deadline) throw new Error("Saving takes too long.");
       syncer.processTaskQueue();
-      await Promise.race([syncer.syncadaptor.flush(), sleep(1000)]);
+      await Promise.race([syncadaptor.flush(), sleep(1000)]);
       await sleep(10);
     }
   } finally {
@@ -90,8 +103,7 @@ export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | u
       if (!confirmed) throw new DOMException("The wiki stays open.", "AbortError");
       dropped = JSON.stringify(drafts);
     }
-    win.dispatchEvent(new Event(SAVE_NOW_EVENT));
-    await saveAll(syncer).catch((error: unknown) => {
+    await saveAll(win, syncer).catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`Your last changes are not saved, so this wiki stays open. ${reason}`);
     });
@@ -105,7 +117,13 @@ export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | u
       dropped = "";
       throw error;
     } finally {
-      syncer.syncadaptor.hasStatus = true;
+      // Rust writes a note into whichever wiki is open, so a frame whose wiki was left writes nothing more.
+      const held = (await syncer.syncadaptor.holdsOpenWiki?.()) ?? true;
+      syncer.syncadaptor.hasStatus = held;
+      // The shell keeps this frame when a switch fails halfway, or when a sub wiki's main folder opens again.
+      // It must then load the wiki that is open. A frame that goes takes the timer with it.
+      if (!held)
+        setTimeout(() => (win as Window & { $tw?: { reloadWiki(): void } }).$tw?.reloadWiki(), RELOAD_DELAY_MS);
     }
   };
   (win as Window & { __TIDDLY_LEAVE_WIKI__?: LeaveWiki }).__TIDDLY_LEAVE_WIKI__ = leaveWiki;

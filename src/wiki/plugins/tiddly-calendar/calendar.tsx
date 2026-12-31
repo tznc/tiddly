@@ -105,20 +105,57 @@ function loadEvents(wiki: CalendarWikiAdapter): CalendarEvent[] {
 interface EventFormState {
   title: string;
   date: string;
+  /** The last day of the event. */
+  endDate: string;
   startTime: string;
   endTime: string;
   allDay: boolean;
   location: string;
   description: string;
   source: string;
+  /** The times the dialog last filled in on its own, to tell them from the user's. */
+  filled?: Pick<EventFormState, "startTime" | "endTime">;
 }
 
-export function blankForm(dayKey?: string): EventFormState {
+const DAY_MS = 86_400_000;
+
+/** Calendar-day arithmetic in UTC, so DST and two-digit years do not shift it. */
+function addDays(dayKey: string, days: number): string {
+  const time = Date.parse(dayKey) + days * DAY_MS;
+  return Number.isNaN(time) ? dayKey : new Date(time).toISOString().slice(0, 10);
+}
+
+/** Moves the start date and takes the end date along. */
+export function moveStart(form: EventFormState, date: string): EventFormState {
+  const days = (Date.parse(date) - Date.parse(form.date)) / DAY_MS;
+  return { ...form, date, endDate: addDays(form.endDate, days) };
+}
+
+/** Today starts at the next full hour, at latest 23:00; other days at 09:00. */
+function defaultTimes(date: string): Pick<EventFormState, "startTime" | "endTime"> {
+  const now = new Date();
+  if (date !== formatDayKeyLocal(now)) return { startTime: "09:00", endTime: "10:00" };
+  const hour = Math.min(now.getHours() + 1, 23);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return { startTime: `${pad(hour)}:00`, endTime: hour === 23 ? "23:59" : `${pad(hour + 1)}:00` };
+}
+
+/** Sets the date of a new event. Times the user has not changed follow it. */
+export function withDate(form: EventFormState, date: string): EventFormState {
+  const untouched = form.startTime === form.filled?.startTime && form.endTime === form.filled.endTime;
+  if (!untouched) return moveStart(form, date);
+  const filled = defaultTimes(date);
+  return { ...moveStart(form, date), ...filled, filled };
+}
+
+export function blankForm(dayKey = formatDayKeyLocal(new Date())): EventFormState {
+  const filled = defaultTimes(dayKey);
   return {
     title: "",
-    date: dayKey ?? formatDayKeyLocal(new Date()),
-    startTime: "09:00",
-    endTime: "10:00",
+    date: dayKey,
+    endDate: dayKey,
+    ...filled,
+    filled,
     allDay: false,
     location: "",
     description: "",
@@ -134,9 +171,13 @@ function localTime(value: string): string {
 }
 
 export function formFromEvent(event: CalendarEvent): EventFormState {
+  const date = event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start);
+  // An all-day end is the day after the last one.
+  const endDate = event.allDay ? addDays(event.end.slice(0, 10), -1) : dayKeyForEvent(event.end);
   return {
     title: event.title,
-    date: event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start),
+    date,
+    endDate: endDate > date ? endDate : date,
     startTime: event.allDay ? "09:00" : localTime(event.start) || "09:00",
     endTime: event.allDay ? "10:00" : localTime(event.end) || "10:00",
     allDay: event.allDay,
@@ -149,8 +190,12 @@ export function formFromEvent(event: CalendarEvent): EventFormState {
 export function formToDraft(form: EventFormState, previous?: CalendarEvent | null): CalendarEventDraft {
   const title = form.title.trim() || "Untitled event";
   const before = previous ? formFromEvent(previous) : null;
-  // An untouched time keeps its stored form: UTC marker, seconds, end date.
-  if (previous && before && (["date", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])) {
+  // An untouched time keeps its stored form: UTC marker, seconds.
+  if (
+    previous &&
+    before &&
+    (["date", "endDate", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])
+  ) {
     return {
       title,
       start: previous.start,
@@ -162,13 +207,10 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
     };
   }
   if (form.allDay) {
-    const start = form.date;
-    const end = new Date(`${form.date}T00:00:00`);
-    end.setDate(end.getDate() + 1);
     return {
       title,
-      start,
-      end: formatDayKeyLocal(end),
+      start: form.date,
+      end: addDays(form.endDate, 1),
       allDay: true,
       location: form.location.trim(),
       description: form.description,
@@ -178,7 +220,7 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
   return {
     title,
     start: `${form.date}T${form.startTime || "09:00"}:00`,
-    end: `${form.date}T${form.endTime || form.startTime || "10:00"}:00`,
+    end: `${form.endDate}T${form.endTime || form.startTime || "10:00"}:00`,
     allDay: false,
     location: form.location.trim(),
     description: form.description,
@@ -238,36 +280,52 @@ function EventDialog({
               All day
             </label>
 
-            <div className="flex flex-wrap gap-2">
-              <div className="basis-full">
-                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Date</span>
-                <DateField label="Date" onChange={(date) => onChange({ ...form, date })} value={form.date} />
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Starts</span>
+                <DateField
+                  label="Starts"
+                  onChange={(date) => onChange((isEditing ? moveStart : withDate)(form, date))}
+                  value={form.date}
+                />
               </div>
               {!form.allDay && (
-                <>
-                  <div className="flex-1">
-                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
-                      Start
-                    </label>
-                    <Input
-                      id="cal-start"
-                      type="time"
-                      value={form.startTime}
-                      onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
-                      End
-                    </label>
-                    <Input
-                      id="cal-end"
-                      type="time"
-                      value={form.endTime}
-                      onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
-                    />
-                  </div>
-                </>
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
+                    Start time
+                  </label>
+                  <Input
+                    id="cal-start"
+                    type="time"
+                    value={form.startTime}
+                    onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Ends</span>
+                <DateField
+                  label="Ends"
+                  min={form.date}
+                  onChange={(endDate) => onChange({ ...form, endDate })}
+                  value={form.endDate}
+                />
+              </div>
+              {!form.allDay && (
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
+                    End time
+                  </label>
+                  <Input
+                    id="cal-end"
+                    type="time"
+                    value={form.endTime}
+                    onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
+                  />
+                </div>
               )}
             </div>
 
@@ -582,6 +640,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   );
   const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
   const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
+  const deadlineCount = reminderItems.filter((item) => item.kind === "deadline").length;
 
   const toggleReminderDone = (id: string) => {
     const store = wiki.readReminders();
@@ -722,6 +781,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <div className="text-sm text-muted-foreground">
             {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
             {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
+            {deadlineCount > 0 ? ` · ${deadlineCount} deadline${deadlineCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">

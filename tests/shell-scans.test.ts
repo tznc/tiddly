@@ -122,6 +122,8 @@ describe("shell scans cache", () => {
     wiki.addTiddler({ title: "Tax", text: "", deadline: "<2030-05-20 Mon>" });
     expect(scans.deadlineCount()).toBe(0);
     vi.setSystemTime(new Date(2030, 4, 10, 12));
+    expect(scans.deadlineCount()).toBe(0);
+    vi.setSystemTime(new Date(2030, 4, 20, 12));
     expect(scans.deadlineCount()).toBe(1);
     wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
     expect(scans.deadlineCount()).toBe(0);

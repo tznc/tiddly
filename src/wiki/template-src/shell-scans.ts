@@ -112,10 +112,12 @@ export const inboxCount = (): number =>
     return { value: count, holds };
   });
 
+/** Deadlines of today and before. */
 export const deadlineCount = (): number =>
   kept(lists, "deadlines", (now) => {
     const day = now.toDateString();
-    return { value: loadDeadlineWarnings($tw.wiki, now).length, holds: (later) => later.toDateString() === day };
+    const due = loadDeadlineWarnings($tw.wiki, now).filter((entry) => entry.daysDelta <= 0);
+    return { value: due.length, holds: (later) => later.toDateString() === day };
   });
 
 /** Cards due now. The count can rise when the next card comes due, or at midnight. */

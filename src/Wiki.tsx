@@ -134,8 +134,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
   const pendingPlugins = useRef<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState("plugins");
-  const openSettings = (tab = "plugins") => {
+  const [settingsTab, setSettingsTab] = useState<string>();
+  const openSettings = (tab?: string) => {
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
@@ -283,24 +283,28 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     // Files that share a title can arrive at any time, from a cloud folder for example.
-    let shown = new Set<string>();
+    // Each notice has an id of its own: while one is going away, a new one with its id would go with it.
+    const shown = new Map<string, string | number>();
     let left = false;
     const check = async () => {
       const warnings = new Set(await wikiFileWarnings());
       if (left) return;
-      for (const warning of shown) if (!warnings.has(warning)) toast.dismiss(warning);
+      for (const [warning, id] of shown) {
+        if (warnings.has(warning)) continue;
+        toast.dismiss(id);
+        shown.delete(warning);
+      }
       for (const warning of warnings) {
         if (shown.has(warning)) continue;
-        toast.warning(warning, { id: warning, duration: Number.POSITIVE_INFINITY, closeButton: true });
+        shown.set(warning, toast.warning(warning, { duration: Number.POSITIVE_INFINITY, closeButton: true }));
       }
-      shown = warnings;
     };
     void check().catch(console.warn);
     const timer = window.setInterval(() => void check().catch(console.warn), 15_000);
     return () => {
       left = true;
       window.clearInterval(timer);
-      for (const warning of shown) toast.dismiss(warning);
+      for (const id of shown.values()) toast.dismiss(id);
     };
   }, [wikiId]);
 
@@ -368,7 +372,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
                 ? "Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off."
                 : `${turnedOff.join(", ")} stopped the wiki from starting, so ${turnedOff.length > 1 ? "they are" : "it is"} off.`}
             </span>
-            <Button size="sm" onClick={() => openSettings()}>
+            <Button size="sm" onClick={() => openSettings("plugins")}>
               Open plugin settings
             </Button>
             <Button
@@ -414,7 +418,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         </div>
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
-          onReviewPlugins={() => openSettings()}
+          onReviewPlugins={() => openSettings("plugins")}
           onReviewCards={
             disabledPlugins?.includes("$:/plugins/tiddly-srs")
               ? undefined

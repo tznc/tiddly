@@ -50,6 +50,7 @@ import { installConflictNotice } from "../plugins/components/conflict-notice";
 import { installNotice } from "../plugins/components/notice";
 import { choseToStay, installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
+import { installTagIndex } from "./tag-index";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import { backlinksOf, deadlineCount, inboxCount, noteLists, reviewCount, trashedTitles } from "./shell-scans";
@@ -99,6 +100,7 @@ import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/t
 import { JOURNAL_VIEW_TITLE } from "../plugins/tiddly-journal/journal-core";
 import { parseTwList, type TagTreeNode } from "../plugins/shared-tags";
 import { NAME_NOTE_TITLE } from "../plugins/shared-utils";
+import { RenameWikiDialog } from "./rename-wiki";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
@@ -332,6 +334,7 @@ function Header({
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
   const [mainRootPath, setMainRootPath] = useState("");
+  const [renameOpen, setRenameOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createPath, setCreatePath] = useState("");
@@ -482,6 +485,17 @@ function Header({
   }, [createName, createOpen, createPathDirty, mainRootPath]);
 
   const activeSubwiki = subwikis.find((entry) => entry.id === activeSubwikiId);
+  /** The folder keeps its name. */
+  const rename = async (name: string) => {
+    if (activeSubwiki) {
+      const renamed = await window.__TW_TAURI_BRIDGE__!.subwiki_rename(activeSubwiki.id, name);
+      setSubwikis((list) => list.map((entry) => (entry.id === renamed.id ? { ...entry, name: renamed.name } : entry)));
+    } else {
+      $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler("$:/SiteTitle"), { title: "$:/SiteTitle", text: name }));
+    }
+    // The account keeps a name of its own for a synced wiki.
+    window.parent.postMessage({ type: "tiddly:wiki-renamed", name }, "*");
+  };
   const heading = activeSubwiki ? activeSubwiki?.name : siteTitle;
   const brandMark = siteTitleBrandMark(siteTitle);
   // theme-startup writes the active theme's color schemes; a single scheme hides the toggle.
@@ -624,7 +638,7 @@ function Header({
                 </button>
               ))}
               {wikis.slice(openIndex + 1).map(browserWikiItem)}
-              {(mainRootPath || browserWikis) && <div className="river-menu-separator" role="separator" />}
+              <div className="river-menu-separator" role="separator" />
               {browserWikis && (
                 <button
                   className="river-menu-item"
@@ -637,6 +651,18 @@ function Header({
                   New wiki…
                 </button>
               )}
+              <button
+                className="river-menu-item"
+                type="button"
+                onClick={() => {
+                  // This item goes away with the menu, so the focus returns to the menu button.
+                  menuRootRef.current?.querySelector("button")?.focus();
+                  setMenuOpen(false);
+                  setRenameOpen(true);
+                }}
+              >
+                Rename wiki…
+              </button>
               {openIndex >= 0 && !wikis[openIndex].account && (
                 <button
                   className="river-menu-item"
@@ -780,6 +806,7 @@ function Header({
           </div>
         )}
       </div>
+      <RenameWikiDialog open={renameOpen} name={heading} onOpenChange={setRenameOpen} onRename={rename} />
       {createOpen && (
         <div
           style={{
@@ -1692,9 +1719,7 @@ function Sidebar({
                 <SidebarMenuButton
                   isActive={activeTiddler === CALENDAR_VIEW_TITLE}
                   aria-label="Calendar view"
-                  title={
-                    showsReminders ? `${remindersCount} reminder${remindersCount === 1 ? "" : "s"} due` : undefined
-                  }
+                  title={showsReminders ? `${remindersCount} due` : undefined}
                   onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}
                 >
                   <CalendarIcon />
@@ -2909,6 +2934,7 @@ if ($tw.browser) {
   installNotice();
   installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
+  installTagIndex($tw as unknown as Parameters<typeof installTagIndex>[0]);
   installHistoryRename(window, $tw as unknown as Parameters<typeof installHistoryRename>[1]);
   installOrgPlainText($tw.Wiki.parsers);
   installOrgTitle($tw as unknown as Parameters<typeof installOrgTitle>[0]);
