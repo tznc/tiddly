@@ -13,6 +13,7 @@ import {
 } from "../components/ui/dialog";
 import { Field, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
+import { Switch } from "../components/ui/switch";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import {
   type Draft,
@@ -479,6 +480,8 @@ const Workspace = ({
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
+  // The user allowed the network for the code they had here, not for what another window or a sync put in its place.
+  useEffect(() => preview.allowNetwork(false), [revision]);
   const foreign = store.foreign(draft);
   const reason =
     foreign === null
@@ -540,7 +543,7 @@ const Workspace = ({
         void add(Array.from(event.dataTransfer.files));
       }}
     >
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 [&_button]:whitespace-nowrap max-md:[&_button]:min-h-[44px] max-md:[&_button]:px-2">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 [&_button]:whitespace-nowrap max-md:[&_button:not([role=switch])]:min-h-[44px] max-md:[&_button:not([role=switch])]:px-2">
         <Button
           variant="ghost"
           onClick={() => {
@@ -559,6 +562,10 @@ const Workspace = ({
         <Button variant="ghost" onClick={preview.restart}>
           Restart preview
         </Button>
+        <label className="flex cursor-pointer items-center gap-2 px-2 text-sm max-md:min-h-[44px]">
+          <Switch checked={preview.hasNetwork} onCheckedChange={preview.allowNetwork} />
+          Allow network
+        </label>
         <TurnOn
           draft={draft}
           status={store.status}

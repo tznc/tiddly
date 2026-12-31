@@ -77,7 +77,7 @@ describe("workshop frame", () => {
     blocked("https://api.example.com/books");
     blocked("inline");
     expect(logs()).toMatchObject([
-      { level: "warn", text: "The preview has no network, so it did not load https://api.example.com/books." },
+      { level: "warn", text: "The preview blocked https://api.example.com/books. “Allow network” lets it load." },
     ]);
   });
 
