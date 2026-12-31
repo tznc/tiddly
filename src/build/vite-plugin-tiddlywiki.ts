@@ -18,16 +18,24 @@ import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
 import { orgaPatch } from "./orga-patch";
 import { uniqueReactIds } from "./react-ids";
+import { sharedReact, sharedReactEntry, SHARED_REACT_TITLE } from "./shared-react";
 import { inlineFontsourceCss } from "./font-faces";
 
 // TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
 // sets it, since Cloudflare Pages serves files up to 25 MiB, and so does `vite build` for the
 // app. Set it to 0 for a readable release build.
+const minifyWiki = () => process.env.TIDDLY_MINIFY_WIKI === "1";
+
 const esbuildBuild = <T extends BuildOptions>(options: T) =>
   esbuildRawBuild({
     ...options,
-    minify: options.minify || process.env.TIDDLY_MINIFY_WIKI === "1",
-    plugins: [uniqueReactIds(idPrefix(options)), ...(options.plugins ?? [])],
+    minify: options.minify || minifyWiki(),
+    // Only a CommonJS bundle is a wiki module, which can require the shared React.
+    plugins: [
+      uniqueReactIds(idPrefix(options)),
+      ...(options.format === "cjs" ? [sharedReact] : []),
+      ...(options.plugins ?? []),
+    ],
   });
 
 // The entry's path, which no other bundle has.
@@ -60,6 +68,13 @@ const SHELL_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-shell/widgets",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const SHARED_REACT_TIDDLER: TiddlerHeader = {
+  title: SHARED_REACT_TITLE,
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
   ...TiddlerBuilder,
 };
 
@@ -455,6 +470,7 @@ const layoutSourceDir = path.join(buildDir, "..", "wiki", "template-src", "layou
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
+const generatedSharedReactTid = path.join(tiddlersDir, "tauri-shim-react.tid");
 const noteLinksSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-links.ts");
 const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
 const headerFitSourceFile = path.join(buildDir, "..", "wiki", "template-src", "header-fit.ts");
@@ -810,6 +826,25 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedAdaptorTid, `${ADAPTOR_TIDDLER.toHeader()}\n\n${javascript}\n`, "utf8");
   }
 
+  async function generateSharedReactTiddler() {
+    // Not esbuildBuild: this module holds the React that its plugins hand to the other bundles.
+    const result = await esbuildRawBuild({
+      stdin: { contents: sharedReactEntry, resolveDir: buildDir },
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: minifyWiki(),
+      write: false,
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedSharedReactTid, `${SHARED_REACT_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateShellTiddler() {
     const result = await esbuildBuild({
       entryPoints: [shellSourceFile],
@@ -892,6 +927,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
@@ -909,6 +945,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
@@ -983,6 +1020,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
@@ -1562,6 +1600,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await copyDir(templateDir, generatedTemplateDir);
     await Promise.all([
       generateAdaptorTiddler(),
+      generateSharedReactTiddler(),
       generateShellTiddler(),
       generateLucideIconsTiddler(),
       generateTrashTiddler(),
