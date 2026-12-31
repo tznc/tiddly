@@ -118,6 +118,7 @@ const config: Config = {
         { to: "/pricing/", label: "Pricing", position: "right" },
         { to: "/download/", label: "Download", position: "right", className: "navbar-download" },
         { href: "https://github.com/tznc/tiddly", label: "GitHub", position: "right" },
+        { type: "custom-signIn", position: "right" },
       ],
     },
     footer: {

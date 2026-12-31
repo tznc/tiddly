@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 import { capture } from "./capture";
 
 const DOCS_MENU = [
@@ -106,4 +106,50 @@ test("navigation: a missing page offers search, docs and home", async ({ page },
     name: `navigation-03-not-found-${info.project.name}`,
     expectations: ["A short heading, one sentence and three ways onward, aligned left with no overlap."],
   });
+});
+
+const openNavMenu = async (page: Page, phone: boolean) => {
+  if (!phone) return page.getByRole("navigation", { name: "Main" });
+  await page.getByRole("button", { name: "Toggle navigation bar" }).click();
+  return page.locator(".navbar-sidebar");
+};
+
+test("navigation: Sign in offers Google and returns to the dashboard", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  let authorize: URL | undefined;
+  await page.route("**/auth/v1/authorize**", (route) => {
+    authorize = new URL(route.request().url());
+    return route.fulfill({ contentType: "text/html", body: "Google" });
+  });
+  await page.goto("/pricing/");
+  const nav = await openNavMenu(page, phone);
+  const signIn = nav.getByRole("button", { name: "Sign in", exact: true });
+  await (phone ? signIn.click() : signIn.press("Enter"));
+  const google = nav.getByRole("button", { name: "Continue with Google" });
+  await expect(google).toBeVisible();
+  await capture(page, {
+    name: `navigation-04-sign-in-${info.project.name}`,
+    expectations: ["Sign in is open in the navigation and lists Continue with Google, legible and unclipped."],
+  });
+  await google.click();
+  await expect.poll(() => authorize?.searchParams.get("provider")).toBe("google");
+  expect(authorize!.searchParams.get("redirect_to")).toBe("http://localhost:3003/dashboard/");
+});
+
+test("navigation: a stored session shows Dashboard until supabase-js drops it", async ({ page }, info) => {
+  const url = process.env.SUPABASE_URL || "https://pqoldiiespnalbzbjlzy.supabase.co";
+  const key = `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+  await page.goto("/download/");
+  await page.evaluate((k) => localStorage.setItem(k, "malformed"), key);
+  await page.reload();
+  const nav = await openNavMenu(page, info.project.name === "phone");
+  await expect(nav.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard/");
+  await expect(nav.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+  await capture(page, {
+    name: `navigation-05-signed-in-${info.project.name}`,
+    expectations: ["The navigation shows a Dashboard link where Sign in was."],
+  });
+  await page.goto("/dashboard/");
+  const after = await openNavMenu(page, info.project.name === "phone");
+  await expect(after.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
