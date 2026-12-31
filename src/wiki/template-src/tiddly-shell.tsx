@@ -50,6 +50,7 @@ import { installConflictNotice } from "../plugins/components/conflict-notice";
 import { installNotice } from "../plugins/components/notice";
 import { choseToStay, installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
+import { installTagIndex } from "./tag-index";
 import { installPluginTools } from "./plugin-tools";
 import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
@@ -2947,6 +2948,7 @@ if ($tw.browser) {
   installNotice();
   installConflictNotice();
   installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
+  installTagIndex($tw as unknown as Parameters<typeof installTagIndex>[0]);
   installHistoryRename(window, $tw as unknown as Parameters<typeof installHistoryRename>[1]);
   installOrgPlainText($tw.Wiki.parsers);
   installOrgTitle($tw as unknown as Parameters<typeof installOrgTitle>[0]);
