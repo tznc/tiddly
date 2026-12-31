@@ -205,6 +205,27 @@ describe("trash list paging", () => {
     expect(second.queryByRole("button", { name: /^Show more/ })).toBeNull();
   });
 
+  it("draws 100 rows for a search that is the name of a built-in property", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user, items, setTrash } = await openMany(150);
+    setTrash(
+      Object.fromEntries(
+        Object.entries(items).map(([title, { fields, ...rest }]) => [
+          title,
+          { ...rest, fields: { ...fields, text: "a constructor and a __proto__" } },
+        ]),
+      ),
+    );
+    const search = iframeQueries.getByRole("searchbox", { name: "Search trash" });
+    for (const word of ["constructor", "__proto__"]) {
+      await user.clear(search);
+      await user.type(search, word);
+      await settle();
+      expect(rows(iframeDoc)).toHaveLength(100);
+    }
+    const plain = new (iframeWin as any).Object();
+    expect(plain.last).toBeUndefined();
+  });
+
   it("keeps the focus in the view when the last row goes", async () => {
     const { iframeDoc, iframeQueries, user, button } = await openMany(1);
     await user.click(button("Restore “T 001”"));

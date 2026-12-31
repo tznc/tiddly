@@ -99,7 +99,7 @@ interface Restored {
 const PAGE_SIZE = 100;
 
 /** For each search, how many rows Show more has reached and the last of them. Outlives the widget. */
-const reached: Record<string, { limit: number; last: string } | undefined> = {};
+const reached = new Map<string, { limit: number; last: string }>();
 
 interface TrashManager extends WidgetInstance {
   /** The store and the damaged copies as drawn. A redraw that would show the same is left out. */
@@ -683,9 +683,10 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const tbody = document.createElement("tbody");
 
   // A new search starts at the first rows again. Each search has its own place, so copies of the view do not meet.
-  if (this.query !== undefined && this.query !== query) delete reached[query];
+  if (this.query !== undefined && this.query !== query) reached.delete(query);
   this.query = query;
-  const place = (reached[query] ??= { limit: PAGE_SIZE, last: "" });
+  const place = reached.get(query) ?? { limit: PAGE_SIZE, last: "" };
+  reached.set(query, place);
   // A change can push the last row past the limit. Keep it, with its focus.
   const pushed = shown.indexOf(place.last);
   const { limit } = place;
@@ -774,7 +775,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   container.appendChild(table);
   if (drawn.length < shown.length) {
     const more = mkBtn(`Show more (${shown.length - drawn.length} left)`, () => {
-      reached[query] = { limit: page.length + PAGE_SIZE, last: "" };
+      reached.set(query, { limit: page.length + PAGE_SIZE, last: "" });
       self.rerender(container);
       // The button moves down or goes, so the focus goes to the first new row.
       const first = [...container.querySelectorAll<HTMLElement>("tr[data-trash-key]")].find(
