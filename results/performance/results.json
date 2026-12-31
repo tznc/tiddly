@@ -336,6 +336,38 @@
         "The Inbox tile on Home rebuilds on each change"
       ],
       "state": "draft"
+    },
+    "bulk-save": {
+      "findings": [
+        "hunt4"
+      ],
+      "confirmed": true,
+      "pullRequest": 1417,
+      "review": "needs changes in round 1: words typed during a long wiki switch were dropped; fixed with a test and proved in the app (57 of 57 letters saved)",
+      "numbers": [
+        {
+          "what": "200 notes changed at once",
+          "before": "36 saved after 30 s",
+          "after": "all in 3.1 s"
+        },
+        {
+          "what": "1,000 notes changed at once",
+          "before": "about 1 a second",
+          "after": "17 to 20 s"
+        },
+        {
+          "what": "Leave with 1,000 unsaved notes",
+          "before": "error after 10 s",
+          "after": "leaves after 17 s"
+        }
+      ],
+      "left": [
+        "Quit, close and reload still stop after 5 s (hunt5)",
+        "No sign of progress during a long switch (hunt5)",
+        "One note that always fails to save holds back those after it, as before",
+        "200 notes in a wiki of 10,000 take about 18 s"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

@@ -46,5 +46,17 @@
     "cause": "saveTiddler puts each save behind an 800 ms debounce and calls back only after the write. The syncer runs one task at a time, so the queue never holds more than one note and each waits the full debounce.",
     "where": "src/wiki/template-src/tauri-syncadaptor.ts saveTiddler, scheduleDebouncedFlush, flushPendingSaves; leave-wiki.ts saveAll",
     "fix": "Keep the pause for the first save after quiet, and send the next notes at once while more are waiting (the syncer already spaces saves of the same note by 1 s). Target: 200 notes in under 3 s, typing in one note writes no more often than now, order and conflict checks unchanged."
+  },
+  "hunt5": {
+    "id": "hunt5",
+    "title": "Closing, quitting or reloading cuts a long save after 5 seconds without a word",
+    "severity": "high",
+    "plugin": "core",
+    "growth": "linear in unsaved notes",
+    "measure": "From reading src-tauri/src/leaving.rs (LIMIT 5 s, request): not run in Tauri. The page saves about 60 notes a second with the bulk-save fix, about 1 a second (35 while leaving) before it.",
+    "effect": "With more than about 300 unsaved notes a quit loses the rest silently.",
+    "cause": "request() destroys or reloads the window after LIMIT whatever the page does; the limit is meant for a page that hangs.",
+    "where": "src-tauri/src/leaving.rs request; src/wiki/template-src/leave-wiki.ts saveAll",
+    "fix": "Let a page that is still saving push the limit back, so only a hanging page is cut off. Show that the app is saving, also during a long wiki switch, which shows nothing now."
   }
 }
