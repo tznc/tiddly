@@ -112,6 +112,10 @@ mark {
   border-radius: var(--r-sm);
 }
 
+.dropdown > .navbar__link.navbar-sign-in::after {
+  content: none;
+}
+
 /* Sign-in options are buttons among the menu's links. */
 button.dropdown__link,
 button.menu__link {

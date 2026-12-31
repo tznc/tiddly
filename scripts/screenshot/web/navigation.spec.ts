@@ -114,6 +114,19 @@ const openNavMenu = async (page: Page, phone: boolean) => {
   return page.locator(".navbar-sidebar");
 };
 
+test("navigation: Pricing sits beside Docs, and Sign in, without a caret, just before Download", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === "phone", "The phone menu is one list.");
+  await page.goto("/pricing/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.locator(".navbar__items:not(.navbar__items--right) .navbar__link")).toHaveText(["Docs", "Pricing"]);
+  const right = await nav.locator(".navbar__items--right .navbar__link").allTextContents();
+  expect(right.indexOf("Sign in")).toBe(right.indexOf("Download") - 1);
+  const signIn = nav.getByRole("button", { name: "Sign in", exact: true });
+  expect(await signIn.evaluate((el) => getComputedStyle(el, "::after").content)).toBe("none");
+});
+
 test("navigation: Sign in offers Google and returns to the dashboard", async ({ page }, info) => {
   const phone = info.project.name === "phone";
   let authorize: URL | undefined;
