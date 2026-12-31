@@ -114,10 +114,8 @@ const openNavMenu = async (page: Page, phone: boolean) => {
   return page.locator(".navbar-sidebar");
 };
 
-test("navigation: Pricing sits beside Docs, and Sign in, without a caret, just before Download", async ({
-  page,
-}, info) => {
-  test.skip(info.project.name === "phone", "The phone menu is one list.");
+test("navigation: Pricing sits beside Docs, and Sign in, without a caret, just before Download", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/pricing/");
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.locator(".navbar__items:not(.navbar__items--right) .navbar__link")).toHaveText(["Docs", "Pricing"]);
