@@ -87,6 +87,7 @@ describe("calendar reminders", () => {
     const tab = async (name: string) => user.click(await iframeQueries.findByText(name, { selector: "button" }));
 
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const opensOn = new Date(Date.now() + 60 * 60 * 1000);
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
     await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
     await user.click(await iframeQueries.findByRole("button", { name: /^Date/ }));
@@ -94,9 +95,8 @@ describe("calendar reminders", () => {
     await user.click(await iframeQueries.findByRole("button", { name: /\b20, \d{4}$/ }));
     await user.clear(field("time"));
     await user.type(field("time"), "14:35");
-    const now = new Date();
     const at = (hours: number, minutes: number) =>
-      new Date(now.getFullYear(), now.getMonth() + 1, 20, hours, minutes).toISOString();
+      new Date(opensOn.getFullYear(), opensOn.getMonth() + 1, 20, hours, minutes).toISOString();
 
     await tab("Recurring");
     expect((await iframeQueries.findByRole("button", { name: /^Starting/ })).textContent).toContain(" 20, ");
