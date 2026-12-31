@@ -628,6 +628,31 @@
       "numbers": [],
       "left": [],
       "state": "draft"
+    },
+    "trash": {
+      "findings": [
+        "views13"
+      ],
+      "confirmed": true,
+      "pullRequest": 1431,
+      "gallery": "https://claude.ai/artifact/JdZ5HrLrdkaFgGq9BuG54v",
+      "review": "needs changes twice: Space after a restore ticked the next note, which a bulk delete then removed; a search for __proto__ wrote a field into saved notes; both fixed test-first",
+      "numbers": [
+        {
+          "what": "Open Trash, 2,000 entries",
+          "before": "1.1 to 1.4 s",
+          "after": "128 to 151 ms"
+        },
+        {
+          "what": "Restore one, 2,000 entries",
+          "before": "1.8 to 2.1 s",
+          "after": "104 to 158 ms"
+        }
+      ],
+      "left": [
+        "After Delete forever in the dialog the focus goes to the page, as before"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

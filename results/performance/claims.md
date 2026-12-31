@@ -15,7 +15,9 @@ Finding ids are area plus position in `results.json`.
 | history-size | core4 | history.rs | #1391 |
 | web-saves | core10 | wiki-storage.ts, vfs.rs, web.rs | #1422, #1423 |
 | autosave-protect, autosave-delay | type2 refresh5 | tiddly-editor/Editor.tsx, tauri-syncadaptor.ts, leave-wiki.ts | #1418, #1419 |
-| editor-serialise, citations | type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | waits for the editor work of another session |
+| long-notes | type7 | tiddly-editor/embed-chips.ts, citation-chips.ts, tiddly-cite/citations.ts | #1429 |
+| citations | type8 | tiddly-editor/citation-picker.ts | #1430; meets the #1183 stack |
+| editor-serialise | type1 | tiddly-editor/Editor.tsx | waits for the editor work of another session |
 | source-editor | type5 | held-text.ts, SourceNote.tid, widgets.tsx | #1424, #1425 |
 | shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | #1412; meets #960 |
 | palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | #1420 |
@@ -28,6 +30,6 @@ Finding ids are area plus position in `results.json`.
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
 | zettelkasten | views11 | tiddly-zettelkasten/index.ts, zettel-core.ts | #1426 |
 | outline | views12 | tiddly-bullets/OutlineView.tsx | in progress; meets #839 to #848 |
-| trash | views13 | tiddly-trash/index.ts | in progress |
+| trash | views13 | tiddly-trash/index.ts | #1431 |
 | history-diff | views14 | tiddly-history/diff.ts, template-src/draft-merge.ts | #1427 |
 | release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react later |
