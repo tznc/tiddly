@@ -276,8 +276,18 @@ RandomZettelWidget.prototype.invokeAction = function (this: WidgetInstance & Ran
 
 // ─── Zettelkasten manager: grouped list + quick capture (ZettelkastenView) ────
 
+/** How many rows are drawn at first, and how many more each Show more adds. */
+const PAGE_SIZE = 100;
+
+/** How many rows of each tab Show more has reached, and the last one drawn. Outlives the widget. */
+const reached: Record<string, { limit: number; last: string }> = {};
+
 interface ZettelkastenManager extends WidgetInstance {
   zettelTab: "all" | ZettelType | "untyped";
+  /** Everything the drawn page shows. A redraw that would show the same is left out. */
+  drawn?: string;
+  rerender(container: HTMLElement): void;
+  renderList(container: HTMLElement): void;
 }
 
 const TAB_LABELS: Record<ZettelkastenManager["zettelTab"], string> = {
@@ -302,6 +312,7 @@ ZettelkastenManagerWidget.prototype.render = function (this: ZettelkastenManager
   container.className = "tiddly-zettelkasten-manager";
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
+  this.drawn = undefined;
   this.renderList(container);
 };
 
@@ -311,15 +322,31 @@ ZettelkastenManagerWidget.prototype.refresh = function (
   this: ZettelkastenManager,
   changedTiddlers: Record<string, boolean>,
 ) {
-  const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
-  if (significant) {
-    const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
-      container.replaceChildren();
-      this.renderList(container);
-    }
-  }
+  // A draft is no zettel yet, and typing changes it at each key.
+  const concerns = Object.keys(changedTiddlers).some(
+    (title) => !title.startsWith("$:/temp/") && !this.wiki.getTiddler(title)?.fields["draft.of"],
+  );
+  const container = this.domNodes[0] as HTMLElement | undefined;
+  if (concerns && container) this.rerender(container);
   return false;
+};
+
+/** Redraws, and gives the focus back to the same control or row. */
+ZettelkastenManagerWidget.prototype.rerender = function (this: ZettelkastenManager, container: HTMLElement) {
+  const rows = () => Array.from(container.querySelectorAll<HTMLElement>("[data-zettel-title]"));
+  const active = document.activeElement as HTMLElement | null;
+  const focused = active && container.contains(active) ? active : null;
+  const index = focused ? rows().indexOf(focused) : -1;
+  this.renderList(container);
+  if (!focused || focused.isConnected) return;
+  const { zettelTitle, zettelKey } = focused.dataset;
+  const drawn = rows();
+  // A row that is gone leaves the focus to the row now in its place.
+  const target =
+    index < 0
+      ? container.querySelector<HTMLElement>(`[data-zettel-key="${zettelKey}"]`)
+      : (drawn.find((row) => row.dataset.zettelTitle === zettelTitle) ?? drawn[Math.min(index, drawn.length - 1)]);
+  (target ?? container.querySelector<HTMLElement>('[aria-selected="true"]'))?.focus({ preventScroll: true });
 };
 
 ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenManager, container: HTMLElement) {
@@ -330,10 +357,17 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   const titles = tab === "all" ? allTitles : groups[tab];
   const self = this;
 
-  const rerender = () => {
-    container.replaceChildren();
-    self.renderList(container);
-  };
+  const place = (reached[tab] ??= { limit: PAGE_SIZE, last: "" });
+  // A change can push the last row past the limit. Keep it, with its focus.
+  const pushed = titles.indexOf(place.last);
+  const shown = titles.slice(0, pushed >= place.limit && pushed < place.limit + PAGE_SIZE ? pushed + 1 : place.limit);
+  place.last = shown.at(-1) ?? "";
+  const stages = shown.map((title) => normalizeZettelType(wiki.getTiddler(title)?.fields[ZETTEL_TYPE_FIELD]));
+  const counts = [allTitles, ...Object.values(groups)].map((group) => group.length);
+  const drawn = JSON.stringify([tab, counts, shown, stages]);
+  if (drawn === this.drawn) return;
+  this.drawn = drawn;
+  container.replaceChildren();
 
   const mkBtn = (label: string, onClick: () => void) => {
     const b = document.createElement("button");
@@ -341,6 +375,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     b.textContent = label;
     b.className = "tc-btn";
     b.onclick = onClick;
+    b.dataset.zettelKey = label;
     return b;
   };
 
@@ -382,9 +417,12 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     btn.setAttribute("aria-selected", tab === tabId ? "true" : "false");
     btn.textContent = `${TAB_LABELS[tabId]} (${count})`;
     btn.className = "tc-btn" + (tab === tabId ? " tc-popup-keep" : "");
+    btn.dataset.zettelKey = `tab-${tabId}`;
     btn.onclick = () => {
+      // Not a new object: a second copy of the view holds this one.
+      if (self.zettelTab !== tabId && reached[tabId]) Object.assign(reached[tabId], { limit: PAGE_SIZE, last: "" });
       self.zettelTab = tabId;
-      rerender();
+      self.rerender(container);
     };
     tabRow.appendChild(btn);
   }
@@ -405,23 +443,43 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
 
   const list = document.createElement("div");
   list.style.cssText = "display:flex;flex-direction:column;gap:8px;";
-  for (const title of titles) {
-    const fields = wiki.getTiddler(title)?.fields ?? {};
+  shown.forEach((title, index) => {
     const row = document.createElement("div");
     row.style.cssText =
       "display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px 12px;cursor:pointer;";
-    row.onclick = () => {
+    row.dataset.zettelTitle = title;
+    row.tabIndex = 0;
+    row.setAttribute("role", "button");
+    const open = () => {
       this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    };
+    row.onclick = open;
+    row.onkeydown = (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      // Enter held on Show more goes on to repeat here, in the first new row.
+      if (!event.repeat) open();
     };
     const label = document.createElement("span");
     label.textContent = title;
     const badge = document.createElement("span");
-    badge.textContent = normalizeZettelType(fields[ZETTEL_TYPE_FIELD]) ?? "untyped";
+    badge.textContent = stages[index] ?? "untyped";
     badge.style.cssText =
       "font-size:10.5px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:0.04em;";
     row.appendChild(label);
     row.appendChild(badge);
     list.appendChild(row);
+  });
+  if (shown.length < titles.length) {
+    const more = mkBtn(`Show more (${titles.length - shown.length} left)`, () => {
+      place.limit = shown.length + PAGE_SIZE;
+      self.rerender(container);
+      // The button moves down or goes, so the focus goes to the first new row.
+      container.querySelectorAll<HTMLElement>("[data-zettel-title]")[shown.length]?.focus({ preventScroll: true });
+    });
+    more.dataset.zettelKey = "more";
+    more.style.alignSelf = "center";
+    list.appendChild(more);
   }
   container.appendChild(list);
 };

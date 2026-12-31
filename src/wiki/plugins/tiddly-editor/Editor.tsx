@@ -69,7 +69,7 @@ import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog, LinkKey } from "./insert-dialog";
 import { NoteImage } from "./note-image";
-import { ListNesting } from "./list-nesting";
+import { ListNesting, TextOrder } from "./list-nesting";
 import { mergeOutside, ownText } from "./merge-outside";
 import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
@@ -679,6 +679,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         createMissingLinks(false),
         createTypedLinks(false),
         ListNesting,
+        TextOrder,
         CellLines,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),

@@ -247,20 +247,14 @@ describe("Typing that is not saved when the note changes outside", () => {
   });
 
   it("stops saving when another writer keeps putting back what the format cannot hold", async () => {
-    const note = { title: "Host", text: "- a\n  - b\n  - c", type: "text/x-markdown" };
+    const note = { title: "Host", text: "- a\n\n  b", type: "text/x-markdown" };
     const { tw, user, editors, stored, write } = await open([note]);
     const [{ editor }] = editors;
-    const caret = (words: string) =>
-      editor.state.doc.descendants((node, pos) => {
-        if (node.isTextblock && node.textContent === words) editor.commands.setTextSelection(pos + 1);
-      });
     await user.click(editors[0]);
-    caret("b");
-    editor.commands.joinBackward();
-    caret("c");
+    editor.commands.setTextSelection(4);
     await user.keyboard("{Enter}");
     await pastTheSaveDelay();
-    const other = "- a\n\n  ## b\n\n  - c";
+    const other = note.text;
     let writes = 0;
     tw.wiki.addEventListener("change", (changes) => {
       if ("Host" in changes && stored("Host") !== other && ++writes < 20) setTimeout(write, 0, "Host", other);

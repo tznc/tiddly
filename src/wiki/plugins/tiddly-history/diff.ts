@@ -111,9 +111,72 @@ function diffTokens(a: string[], b: string[]): DiffToken[] {
   return tokens;
 }
 
+/**
+ * `diffTokens` on what lies between the first and last tokens that both texts share. An edit leaves
+ * most of a long note at those two ends, which needs no table.
+ */
+function diffTrimmed(a: string[], b: string[], anchor = true): DiffToken[] {
+  const shortest = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < shortest && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < shortest - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const [was, is] = [a, b].map((side) => side.slice(head, side.length - tail));
+  const middle = anchor && was.length * is.length > MAX_DIFF_CELLS ? diffByAnchors(was, is) : diffTokens(was, is);
+  const equal = (text: string): DiffToken => ({ op: "equal", text });
+  return [...a.slice(0, head).map(equal), ...middle, ...a.slice(a.length - tail).map(equal)];
+}
+
+/** A token at `i` in one text and `j` in the other, and the pair before it. */
+interface Anchor {
+  i: number;
+  j: number;
+  prev?: Anchor;
+}
+
+/**
+ * For edits too far apart for one table: keeps the tokens that occur once in each text, as many as
+ * are in the same order (patience diff), and compares what lies between them.
+ */
+function diffByAnchors(a: string[], b: string[]): DiffToken[] {
+  // Where each token is, or -1 when it occurs more than once.
+  const places = (side: string[]) => {
+    const at = new Map<string, number>();
+    side.forEach((text, i) => at.set(text, at.has(text) ? -1 : i));
+    return at;
+  };
+  const inB = places(b);
+  // `ends[k]` is the last pair of the best run of k + 1 pairs found so far.
+  const ends: Anchor[] = [];
+  for (const [text, i] of places(a)) {
+    const j = inB.get(text) ?? -1;
+    if (i < 0 || j < 0) continue;
+    let low = 0;
+    let high = ends.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (ends[mid].j < j) low = mid + 1;
+      else high = mid;
+    }
+    ends[low] = { i, j, prev: ends[low - 1] };
+  }
+  const anchors: Anchor[] = [{ i: a.length, j: b.length }];
+  for (let link = ends[ends.length - 1]; link; link = link.prev!) anchors.push(link);
+  const tokens: DiffToken[] = [];
+  let i = 0;
+  let j = 0;
+  for (const next of anchors.reverse()) {
+    for (const token of diffTrimmed(a.slice(i, next.i), b.slice(j, next.j), false)) tokens.push(token);
+    if (next.i < a.length) tokens.push({ op: "equal", text: a[next.i] });
+    i = next.i + 1;
+    j = next.j + 1;
+  }
+  return tokens;
+}
+
 /** Line-based LCS diff (classic dynamic-programming alignment), similar to `diff -u`. */
 export function diffLines(before: string, after: string): DiffLine[] {
-  return diffTokens(before.split("\n"), after.split("\n"));
+  return diffTrimmed(before.split("\n"), after.split("\n"));
 }
 
 /** Merges consecutive same-op tokens into one, so a run of changed characters renders as a
@@ -142,19 +205,20 @@ export function diffChars(before: string, after: string): CharDiffToken[] {
     // A single line has nothing smaller to match, and would come back here for ever.
     if (was.length > 1 || is.length > 1) return mergeAdjacentTokens(diffByLine(was, is));
   }
-  return mergeAdjacentTokens(diffTokens(a, b));
+  return mergeAdjacentTokens(diffTrimmed(a, b));
 }
 
 /** For a paragraph too large for one word table: matches its lines, then compares the words of
  * each changed line with the line that took its place. */
 function diffByLine(before: string[], after: string[]): DiffToken[] {
-  const lines = diffTokens(before, after);
+  const lines = diffTrimmed(before, after);
   const tokens: DiffToken[] = [];
   let deletes: string[] = [];
   let inserts: string[] = [];
   const flush = (): void => {
     for (let i = 0; i < Math.max(deletes.length, inserts.length); i += 1) {
-      tokens.push(...diffChars(deletes[i] ?? "", inserts[i] ?? ""));
+      // One by one: a very long line has more tokens than one call takes arguments.
+      for (const token of diffChars(deletes[i] ?? "", inserts[i] ?? "")) tokens.push(token);
     }
     deletes = [];
     inserts = [];
@@ -210,7 +274,7 @@ export function buildChangeBlocks(before: string, after: string, markdown = fals
   // An empty text has no lines: without this, the first version starts with a removed blank one.
   const split = (text: string): string[] => (markdown ? markdownUnits(text) : text ? text.split("\n") : []);
   const separator = markdown ? "\n\n" : "\n";
-  const lines = diffTokens(split(before), split(after));
+  const lines = diffTrimmed(split(before), split(after));
   const blocks: ChangeBlock[] = [];
   let i = 0;
   while (i < lines.length) {
