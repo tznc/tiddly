@@ -76,6 +76,10 @@ The global procedure `<<bibliography "[tag[Chapter]]">>` wraps the widget. The o
 
 Without the native renderer, the bibliography uses the cached `cite-entry` fields of the reference tiddlers (tag `$:/tags/Reference`).
 
+## Export
+
+PDF, Word, HTML, LaTeX, Typst, OpenDocument and EPUB exports, and the live preview, contain formatted citations in your citation style. The reference list is where `<<bibliography>>` is, or at the end when the note has none. Markdown export keeps `[@key]` for Pandoc. Export is in the desktop app only.
+
 ## Editor
 
 - Type `[@` to open the citation picker. It searches your library files and Zotero. **Pick in Zotero…** opens the Zotero citation dialog. **Citation settings…** opens the settings.

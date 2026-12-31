@@ -162,6 +162,8 @@ const withPictures = (wiki: DocWiki, markdown: string, redraw: Redraw): string =
     return shown !== src ? `${open}${shown}` : match;
   });
 
+const CITE_MACROS = "$:/plugins/tiddly-cite/macros";
+
 /** A table cell holds the lines of its code as `<br>`, which a reader of HTML drops in code. */
 const codeLines = (html: string): string =>
   html.replace(/<pre[^]*?<\/pre>/g, (code) => code.replace(/<br\s*\/?>/g, "\n"));
@@ -170,10 +172,14 @@ const codeLines = (html: string): string =>
 const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: string[]): DocSection => ({
   title: null,
   format: "html",
+  // Rendering to a string does not import global procedures, so `<<bibliography>>` would vanish.
   source: codeLines(
-    wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
-      variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees) },
-    }),
+    wiki.renderText(
+      "text/html",
+      "text/vnd.tiddlywiki",
+      wiki.getTiddler(CITE_MACROS) ? `\\import ${CITE_MACROS}\n${text}` : text,
+      { variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees) } },
+    ),
   ),
 });
 
