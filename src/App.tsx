@@ -25,6 +25,7 @@ import {
   WikiSummary,
 } from "./lib/api";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
+import { forgetUnsaved, UNSAVED_TOAST } from "./wiki/bridge";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 import { listenInWindow } from "./lib/listen-in-window";
 
@@ -119,10 +120,12 @@ function App() {
       if (choseToStay(reason)) return;
       void stayInWindow();
       toast.error(String(reason).replace(/^Error: /, ""), {
-        id: "leave-window",
+        // The same notice as for a failed save, so there is one.
+        id: UNSAVED_TOAST,
+        description: undefined,
         duration: Number.POSITIVE_INFINITY,
         action: { label: leave === "close" ? "Close anyway" : "Reload anyway", onClick: () => void leaveWindow(leave) },
-        cancel: { label: "Cancel", onClick: () => {} },
+        cancel: { label: "Cancel", onClick: forgetUnsaved },
       });
     }
   }

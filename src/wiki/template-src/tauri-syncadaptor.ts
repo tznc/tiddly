@@ -52,6 +52,7 @@ interface Wiki {
   getChangeCount(title: string): number;
   getTiddlerList(title: string): string[];
   addTiddler(tiddler: Tiddler): void;
+  addEventListener(type: "change", listener: (changes: Record<string, { deleted?: boolean }>) => void): void;
 }
 
 interface SyncAdaptorOptions {
@@ -88,6 +89,7 @@ interface TauriBridge {
   tw_get_tiddler(title: string): Promise<TwFields>;
   tw_put_tiddler(title: string, fields: TwFields): Promise<TwPutTiddlerResult>;
   tw_delete_tiddler(title: string): Promise<void>;
+  report_unsaved?(unsaved: [title: string, reason: string][]): void;
 }
 
 type StatusCallback = (
@@ -349,6 +351,20 @@ type PendingSaveEntry = {
     return result;
   }
 
+  /** Titles whose last write or delete failed, with the reason. */
+  const unsaved = new Map<string, string>();
+
+  /**
+   * Tells the shell. A state tiddler counts too: the syncer retries the first one that fails before
+   * it sends any other, so while `$:/StoryList` fails the notes behind it are not saved either.
+   */
+  function noteSave(wiki: Wiki, title: string, error?: unknown): void {
+    // A note deleted before it ever reached the disk leaves nothing to lose.
+    if (error === undefined || (!wiki.tiddlerExists(title) && !$tw.syncer?.tiddlerInfo[title])) unsaved.delete(title);
+    else unsaved.set(title, toError(error).message);
+    getBridge().report_unsaved?.([...unsaved]);
+  }
+
   /** New title to old title, for renames not yet saved. */
   const renames = new Map<string, string>();
   /** What was last sent for each title. A save that fails after a newer one was sent is not tried again. */
@@ -491,6 +507,7 @@ type PendingSaveEntry = {
               savedPath: result.savedPath,
             });
             instance.written += 1;
+            noteSave(instance.wiki, title);
             // The syncer starts its next task inside these calls.
             instance.inSaveCallback = !title.startsWith("$:/");
             try {
@@ -519,6 +536,7 @@ type PendingSaveEntry = {
                 bag: entry.bag,
                 callbacks: [],
               };
+              noteSave(instance.wiki, title, error);
             }
             for (const cb of entry.callbacks) {
               cb(toError(error));
@@ -609,6 +627,10 @@ type PendingSaveEntry = {
       this.loading = false;
     }
     this.logger.log("constructed LocalTauriAdaptor");
+    // A note that never reached the disk gets no delete from the syncer.
+    this.wiki.addEventListener("change", (changes) => {
+      for (const title of unsaved.keys()) if (changes[title]?.deleted) noteSave(this.wiki, title);
+    });
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       const flushOnUnload = () => {
         if (!this.hasPendingEdits) {
@@ -664,6 +686,8 @@ type PendingSaveEntry = {
     b.tw_get_status()
       .then((status) => {
         this.hasStatus = true;
+        // A reloaded frame has nothing unsaved, so an older notice goes.
+        b.report_unsaved?.([...unsaved]);
         // The bridge can come after the constructor ran.
         this.loading = !this.hasPrefetched;
         this.wikiRootPath = status.wikiRootPath;
@@ -846,7 +870,10 @@ type PendingSaveEntry = {
       queue();
       return;
     }
-    keepSavedCopy(this, title, outgoing.text).then(queue, (error) => done(toError(error)));
+    keepSavedCopy(this, title, outgoing.text).then(queue, (error) => {
+      noteSave(this.wiki, title, error);
+      done(toError(error));
+    });
   };
 
   LocalTauriAdaptor.prototype.loadTiddler = function (
@@ -935,6 +962,7 @@ type PendingSaveEntry = {
     const bag = options?.tiddlerInfo?.adaptorInfo?.bag;
     if (options?.tiddlerInfo != null && !bag) {
       this.logger.log("deleteTiddler: skipped (no server bag)", title);
+      noteSave(this.wiki, title);
       callback(null, null);
       return;
     }
@@ -943,11 +971,13 @@ type PendingSaveEntry = {
       .then(() => getBridge().tw_delete_tiddler(title))
       .then(() => {
         this.written += 1;
+        noteSave(this.wiki, title);
         this.logger.log("deleteTiddler: ok", title);
         callback(null, null);
       })
       .catch((error) => {
         const err = toError(error);
+        noteSave(this.wiki, title, err);
         this.logger.log("deleteTiddler: error", title, err);
         callback(err);
       });

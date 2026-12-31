@@ -227,6 +227,8 @@ export interface TauriBridge {
   tw_put_tiddler: (title: string, fields: TwFields) => Promise<TwPutTiddlerResult>;
   tw_delete_tiddler: (title: string) => Promise<void>;
   tw_rename_tiddler: (oldTitle: string, newTitle: string) => Promise<TwPutTiddlerResult>;
+  /** The syncadaptor's notes that are not on disk, with the reason for each. Empty when all are. */
+  report_unsaved: (unsaved: [title: string, reason: string][]) => void;
   semantic_search: (query: string, limit?: number, debug?: boolean) => Promise<SemanticSearchResponse>;
   /** AnkiConnect (shell commands, not syncadaptor ones): review decks kept in Anki. */
   anki_status: () => Promise<AnkiStatus>;
@@ -411,16 +413,38 @@ function ensureWorkflowListener(): void {
 }
 
 const FOLDER_TOAST = "wiki-folder";
+const FOLDER_GONE = /^Cannot (find|read) the wiki folder/;
+export const UNSAVED_TOAST = "not-saved";
 
 /** TiddlyWiki's own alerts are not on screen here, so the shell says that the wiki folder is gone. */
 const sayIfFolderIsGone = <T>(call: Promise<T>): Promise<T> =>
   call.catch((error: unknown) => {
     const message = String(error);
-    if (/^Cannot (find|read) the wiki folder/.test(message)) {
+    if (FOLDER_GONE.test(message)) {
       toast.error(message, { id: FOLDER_TOAST, duration: Infinity });
     }
     throw error;
   });
+
+/** The titles and reasons of the last report, so a retry neither redraws nor reopens a closed notice. */
+let told = new Set<string>();
+
+/** Shows the notice again at the next retry. */
+export const forgetUnsaved = () => told.clear();
+
+const sayUnsaved: TauriBridge["report_unsaved"] = (unsaved) => {
+  const failed = unsaved.filter(([, reason]) => !FOLDER_GONE.test(reason));
+  const news = failed.find(([title, reason]) => !told.has(title) || !told.has(reason));
+  if (news) {
+    toast.error("Your last changes are not saved", {
+      id: UNSAVED_TOAST,
+      description: `${news[1].replace(/\.?$/, ".")} Keep this window open: Tiddly tries again every few seconds.`,
+      duration: Infinity,
+      closeButton: true,
+    });
+  } else if (!failed.length && told.size) toast.dismiss(UNSAVED_TOAST);
+  told = new Set(failed.flat());
+};
 
 /** Lets the sync driver schedule a round soon after a local write (see `src/sync/SyncProvider.tsx`). */
 const notifyLocalChange = () => {
@@ -503,6 +527,7 @@ export const bridge: TauriBridge = {
       throw error;
     }
   },
+  report_unsaved: sayUnsaved,
   org_resolve_link: (link) => ipcOrgResolveLink(link),
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
   can_publish: () => supabase !== null && import.meta.env.MODE !== "web",

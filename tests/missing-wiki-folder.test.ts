@@ -35,3 +35,38 @@ describe("a missing wiki folder", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 });
+
+describe("changes that are not saved", () => {
+  const notice = { id: "not-saved" };
+  const report = (...failed: [string, string][]) => {
+    installTauriBridge();
+    window.__TW_TAURI_BRIDGE__!.report_unsaved(failed);
+  };
+  beforeEach(() => {
+    report();
+    vi.clearAllMocks();
+  });
+
+  it("are said once, and again only for another note or reason, until all are saved", () => {
+    report(["A", "disk full"]);
+    report(["A", "disk full"]);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenLastCalledWith("Your last changes are not saved", expect.objectContaining(notice));
+    report(["A", "disk full"], ["B", "disk full"]);
+    report(["B", "disk full"]);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    report(["B", "Permission denied"]);
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Your last changes are not saved",
+      expect.objectContaining({ description: expect.stringMatching(/^Permission denied\. Keep this window open/) }),
+    );
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    report();
+    expect(toast.dismiss).toHaveBeenCalledWith("not-saved");
+  });
+
+  it("are left to the missing-folder notice when that is the reason", () => {
+    report(["A", GONE]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
