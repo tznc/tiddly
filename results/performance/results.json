@@ -515,6 +515,57 @@
         "Source edits no longer record the modifier, as in the rich editor"
       ],
       "state": "draft"
+    },
+    "zettelkasten": {
+      "findings": [
+        "views11"
+      ],
+      "confirmed": true,
+      "pullRequest": 1426,
+      "gallery": "https://claude.ai/artifact/KSGS5gWohse7ojsmi8PWYr",
+      "review": "pass in round 1; Show more in two open views and under a held Enter fixed test-first after it",
+      "numbers": [
+        {
+          "what": "Open, 5,000 zettels",
+          "before": "379 ms",
+          "after": "90 ms"
+        },
+        {
+          "what": "Another note changes, 5,000 zettels",
+          "before": "about 300 ms",
+          "after": "about 65 ms"
+        }
+      ],
+      "left": [
+        "Find in page sees only the rows shown",
+        "A held Enter on Show more in the All page (#1405) and Inbox (#1416) not checked"
+      ],
+      "state": "draft"
+    },
+    "history-diff": {
+      "findings": [
+        "views14"
+      ],
+      "confirmed": true,
+      "pullRequest": 1427,
+      "gallery": "https://claude.ai/artifact/2gvA9Pt6tCUade7vVSxKDQ",
+      "review": "needs changes in round 1: a stack overflow on a line of 100,000 words, and a line added on both sides merged twice; both fixed test-first",
+      "numbers": [
+        {
+          "what": "Lines marked as changed, 20,000 lines with one added",
+          "before": "19,999",
+          "after": "1"
+        },
+        {
+          "what": "Time to compare, same note",
+          "before": "549 ms",
+          "after": "10 ms"
+        }
+      ],
+      "left": [
+        "A rewritten stretch of more than about 700 lines still shows as removed and added"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
