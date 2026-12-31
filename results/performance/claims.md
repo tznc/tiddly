@@ -27,9 +27,9 @@ Finding ids are area plus position in `results.json`.
 | bulk-save | hunt4 | tauri-syncadaptor.ts, leave-wiki.ts | #1417 |
 | quit-limit | hunt5 | leaving.rs, leave-wiki.ts | after bulk-save and autosave-protect |
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
-| calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
+| calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | #1437; meets #898 #954 |
 | zettelkasten | views11 | tiddly-zettelkasten/index.ts, zettel-core.ts | #1426 |
-| outline | views12 | tiddly-bullets/OutlineView.tsx | in progress; meets #839 to #848 |
+| outline | views12 | tiddly-bullets/OutlineView.tsx | #1436, focus #1435; meets #1173 |
 | trash | views13 | tiddly-trash/index.ts | #1431 |
 | history-diff | views14 | tiddly-history/diff.ts, template-src/draft-merge.ts | #1427 |
-| release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react later |
+| release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react in progress |

@@ -367,7 +367,7 @@
         "One note that always fails to save holds back those after it, as before",
         "200 notes in a wiki of 10,000 take about 18 s"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "autosave-protect": {
       "findings": [
@@ -381,7 +381,7 @@
       "left": [
         "Words typed during the last moment of a wiki switch are dropped, as before"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "autosave-delay": {
       "findings": [
@@ -435,7 +435,7 @@
         "Opening still reads every note",
         "6 MB more memory at 10,000 short notes, 20 MB with ten notes of 2 MB"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "tag-index": {
       "findings": [
@@ -461,7 +461,7 @@
         "A real tag change still rebuilds the whole index",
         "Little gain at 1,000 notes"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "web-saves": {
       "findings": [
@@ -651,6 +651,76 @@
       ],
       "left": [
         "After Delete forever in the dialog the focus goes to the page, as before"
+      ],
+      "state": "draft"
+    },
+    "outline": {
+      "findings": [
+        "views12"
+      ],
+      "confirmed": true,
+      "pullRequest": 1436,
+      "review": "pass; found an older focus bug, fixed in #1435",
+      "numbers": [
+        {
+          "what": "Tab, 2,000 lines",
+          "before": "156 ms",
+          "after": "72 ms"
+        },
+        {
+          "what": "Mod+Enter, 2,000 lines",
+          "before": "264 ms",
+          "after": "187 ms"
+        },
+        {
+          "what": "Enter, 2,000 lines",
+          "before": "351 ms",
+          "after": "320 ms"
+        }
+      ],
+      "left": [
+        "About 100 ms of each insert is style recalculation from :has() rules (hunt6)",
+        "#1173 must pass view-only state to the row as a prop"
+      ],
+      "state": "draft"
+    },
+    "outline-focus": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1435,
+      "review": "found by the outline review; no review of its own",
+      "numbers": [],
+      "left": [],
+      "state": "draft"
+    },
+    "calendar": {
+      "findings": [
+        "views9",
+        "views10"
+      ],
+      "confirmed": true,
+      "pullRequest": 1437,
+      "review": "pass; 880 random steps gave the same page as main",
+      "numbers": [
+        {
+          "what": "Key in New event, 2,000 events",
+          "before": "75 ms",
+          "after": "10 ms"
+        },
+        {
+          "what": "Change to another note, 2,000 events",
+          "before": "109 ms",
+          "after": "33 ms"
+        },
+        {
+          "what": "One event edited, 2,000 events",
+          "before": "129 ms",
+          "after": "66 ms"
+        }
+      ],
+      "left": [
+        "Opening waits for #903",
+        "An event with unreadable text as its start blanks the page, on main too"
       ],
       "state": "draft"
     }
