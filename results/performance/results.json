@@ -462,6 +462,59 @@
         "Little gain at 1,000 notes"
       ],
       "state": "draft"
+    },
+    "web-saves": {
+      "findings": [
+        "core10"
+      ],
+      "confirmed": true,
+      "pullRequest": 1423,
+      "alsoNeeds": 1422,
+      "review": "needs changes in round 1: a write refused at once could leave a wiki that no version opens; fixed test-first. No other lost note in cut-off, full-disk, two-tab and version-swap tests",
+      "numbers": [
+        {
+          "what": "Written per save, 5,000 notes",
+          "before": "3.4 MB",
+          "after": "under 1 KB, up to 430 KB after many different edits"
+        },
+        {
+          "what": "Time per save, 5,000 notes",
+          "before": "26 ms",
+          "after": "4 ms"
+        }
+      ],
+      "left": [
+        "A wiki linked to an account still writes its whole sync database on each change: 8.6 MB at 5,000 notes",
+        "Safari and Firefox not tested",
+        "Opening is about 14 ms slower at 5,000 notes after many different edits"
+      ],
+      "state": "draft"
+    },
+    "source-editor": {
+      "findings": [
+        "type5"
+      ],
+      "confirmed": true,
+      "pullRequest": 1425,
+      "alsoNeeds": 1424,
+      "review": "pass in round 1; focus lost on an outside change fixed test-first after it",
+      "numbers": [
+        {
+          "what": "Each key, 10,000 notes, 1 KB note",
+          "before": "82 ms",
+          "after": "14 ms"
+        },
+        {
+          "what": "Each key, 10,000 notes, 100 KB note",
+          "before": "87 ms",
+          "after": "16 ms"
+        }
+      ],
+      "left": [
+        "A crash can lose up to 2 seconds of typing",
+        "Source edits no longer record the modifier, as in the rich editor"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

@@ -13,10 +13,10 @@ Finding ids are area plus position in `results.json`.
 | launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | done by #1360 |
 | watcher (on #814) | core3 | app_core/sync.rs | #1393 |
 | history-size | core4 | history.rs | #1391 |
-| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | in progress |
+| web-saves | core10 | wiki-storage.ts, vfs.rs, web.rs | #1422, #1423 |
 | autosave-protect, autosave-delay | type2 refresh5 | tiddly-editor/Editor.tsx, tauri-syncadaptor.ts, leave-wiki.ts | #1418, #1419 |
 | editor-serialise, citations | type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | waits for the editor work of another session |
-| source-editor | type5 | SourceNote.tid | in progress |
+| source-editor | type5 | held-text.ts, SourceNote.tid, widgets.tsx | #1424, #1425 |
 | shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | #1412; meets #960 |
 | palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | #1420 |
 | tag-index | hunt3 refresh7 | template-src/tag-index.ts | #1421 |
@@ -26,8 +26,8 @@ Finding ids are area plus position in `results.json`.
 | quit-limit | hunt5 | leaving.rs, leave-wiki.ts | after bulk-save and autosave-protect |
 | dashboard | views8, Home part of views7 | tiddly-dashboard/index.ts, shell-home.ts | #1392 |
 | calendar | views9 views10 | tiddly-calendar/calendar.tsx, index.tsx | later |
-| zettelkasten | views11 | tiddly-zettelkasten/index.ts | later; meets #837 |
+| zettelkasten | views11 | tiddly-zettelkasten/index.ts | in progress; meets #837 |
 | outline | views12 | tiddly-bullets/OutlineView.tsx | later; meets #839 to #848 |
 | trash | views13 | tiddly-trash/index.ts | later |
-| history-diff | views14 | tiddly-history/diff.ts | later |
+| history-diff | views14 | tiddly-history/diff.ts | in progress |
 | release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react later |
