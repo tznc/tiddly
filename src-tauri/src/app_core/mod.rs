@@ -60,6 +60,7 @@ pub(crate) use excalidraw::indexable_text;
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
+pub(crate) use logseq::is_binary_type;
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use obsidian::parse_tw_tags_field;
 pub(crate) use org::link_aliases as org_link_aliases;

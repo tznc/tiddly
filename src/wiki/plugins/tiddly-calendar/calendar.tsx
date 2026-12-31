@@ -105,6 +105,8 @@ function loadEvents(wiki: CalendarWikiAdapter): CalendarEvent[] {
 interface EventFormState {
   title: string;
   date: string;
+  /** The last day of the event. */
+  endDate: string;
   startTime: string;
   endTime: string;
   allDay: boolean;
@@ -113,10 +115,26 @@ interface EventFormState {
   source: string;
 }
 
+const DAY_MS = 86_400_000;
+
+/** Calendar-day arithmetic in UTC, so DST and two-digit years do not shift it. */
+function addDays(dayKey: string, days: number): string {
+  const time = Date.parse(dayKey) + days * DAY_MS;
+  return Number.isNaN(time) ? dayKey : new Date(time).toISOString().slice(0, 10);
+}
+
+/** Moves the start date and takes the end date along. */
+export function moveStart(form: EventFormState, date: string): EventFormState {
+  const days = (Date.parse(date) - Date.parse(form.date)) / DAY_MS;
+  return { ...form, date, endDate: addDays(form.endDate, days) };
+}
+
 export function blankForm(dayKey?: string): EventFormState {
+  const date = dayKey ?? formatDayKeyLocal(new Date());
   return {
     title: "",
-    date: dayKey ?? formatDayKeyLocal(new Date()),
+    date,
+    endDate: date,
     startTime: "09:00",
     endTime: "10:00",
     allDay: false,
@@ -134,9 +152,13 @@ function localTime(value: string): string {
 }
 
 export function formFromEvent(event: CalendarEvent): EventFormState {
+  const date = event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start);
+  // An all-day end is the day after the last one.
+  const endDate = event.allDay ? addDays(event.end.slice(0, 10), -1) : dayKeyForEvent(event.end);
   return {
     title: event.title,
-    date: event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start),
+    date,
+    endDate: endDate > date ? endDate : date,
     startTime: event.allDay ? "09:00" : localTime(event.start) || "09:00",
     endTime: event.allDay ? "10:00" : localTime(event.end) || "10:00",
     allDay: event.allDay,
@@ -149,8 +171,12 @@ export function formFromEvent(event: CalendarEvent): EventFormState {
 export function formToDraft(form: EventFormState, previous?: CalendarEvent | null): CalendarEventDraft {
   const title = form.title.trim() || "Untitled event";
   const before = previous ? formFromEvent(previous) : null;
-  // An untouched time keeps its stored form: UTC marker, seconds, end date.
-  if (previous && before && (["date", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])) {
+  // An untouched time keeps its stored form: UTC marker, seconds.
+  if (
+    previous &&
+    before &&
+    (["date", "endDate", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])
+  ) {
     return {
       title,
       start: previous.start,
@@ -162,13 +188,10 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
     };
   }
   if (form.allDay) {
-    const start = form.date;
-    const end = new Date(`${form.date}T00:00:00`);
-    end.setDate(end.getDate() + 1);
     return {
       title,
-      start,
-      end: formatDayKeyLocal(end),
+      start: form.date,
+      end: addDays(form.endDate, 1),
       allDay: true,
       location: form.location.trim(),
       description: form.description,
@@ -178,7 +201,7 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
   return {
     title,
     start: `${form.date}T${form.startTime || "09:00"}:00`,
-    end: `${form.date}T${form.endTime || form.startTime || "10:00"}:00`,
+    end: `${form.endDate}T${form.endTime || form.startTime || "10:00"}:00`,
     allDay: false,
     location: form.location.trim(),
     description: form.description,
@@ -238,36 +261,48 @@ function EventDialog({
               All day
             </label>
 
-            <div className="flex flex-wrap gap-2">
-              <div className="basis-full">
-                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Date</span>
-                <DateField label="Date" onChange={(date) => onChange({ ...form, date })} value={form.date} />
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Starts</span>
+                <DateField label="Starts" onChange={(date) => onChange(moveStart(form, date))} value={form.date} />
               </div>
               {!form.allDay && (
-                <>
-                  <div className="flex-1">
-                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
-                      Start
-                    </label>
-                    <Input
-                      id="cal-start"
-                      type="time"
-                      value={form.startTime}
-                      onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
-                      End
-                    </label>
-                    <Input
-                      id="cal-end"
-                      type="time"
-                      value={form.endTime}
-                      onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
-                    />
-                  </div>
-                </>
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
+                    Start time
+                  </label>
+                  <Input
+                    id="cal-start"
+                    type="time"
+                    value={form.startTime}
+                    onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Ends</span>
+                <DateField
+                  label="Ends"
+                  min={form.date}
+                  onChange={(endDate) => onChange({ ...form, endDate })}
+                  value={form.endDate}
+                />
+              </div>
+              {!form.allDay && (
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
+                    End time
+                  </label>
+                  <Input
+                    id="cal-end"
+                    type="time"
+                    value={form.endTime}
+                    onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
+                  />
+                </div>
               )}
             </div>
 
