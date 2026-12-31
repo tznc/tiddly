@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { SAVE_NOW_EVENT } from "../src/wiki/plugins/lib/save-now";
 import { installLeaveWiki } from "../src/wiki/template-src/leave-wiki";
 
 const require = createRequire(import.meta.url);
@@ -196,5 +197,21 @@ describe("leaving a wiki with many unsaved notes", () => {
 
   it("still gives up when nothing more is saved", async () => {
     expect(await leave(1, 120_000)).toContain("Saving takes too long.");
+  });
+
+  it("include the words typed while they were being saved", async () => {
+    const { change, puts, syncer, wiki } = await start();
+    const win = new EventTarget() as Window;
+    let typed = "";
+    win.addEventListener(SAVE_NOW_EVENT, () => {
+      if (typed) wiki.addTiddler({ title: "Typed", text: typed });
+      typed = "";
+    });
+    await change(notes(50));
+    const left = installLeaveWiki(win, () => syncer)(async () => typed);
+    typed = "last words";
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await left).toBe("");
+    expect(puts.at(-1)).toBe("Typed");
   });
 });

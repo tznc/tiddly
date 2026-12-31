@@ -45,7 +45,7 @@ const unsavedOrgSource = ({ wiki }: LeavingSyncer): [note: string, text: unknown
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const saveAll = async (syncer: LeavingSyncer): Promise<void> => {
+const saveAll = async (win: Window, syncer: LeavingSyncer): Promise<void> => {
   const { throttleInterval } = syncer;
   const { syncadaptor } = syncer;
   let { written } = syncadaptor;
@@ -53,7 +53,8 @@ const saveAll = async (syncer: LeavingSyncer): Promise<void> => {
   // The syncer otherwise waits a second between two saves of the same note.
   syncer.throttleInterval = -1;
   try {
-    while (syncer.isDirty()) {
+    // Once all is saved, the editors hand over what was typed meanwhile.
+    while (syncer.isDirty() || (win.dispatchEvent(new Event(SAVE_NOW_EVENT)), syncer.isDirty())) {
       // Many notes can take longer than the limit. Give up only when nothing gets saved.
       if (syncadaptor.written !== written) {
         written = syncadaptor.written;
@@ -99,8 +100,7 @@ export const installLeaveWiki = (win: Window, getSyncer: () => LeavingSyncer | u
       if (!confirmed) throw new DOMException("The wiki stays open.", "AbortError");
       dropped = JSON.stringify(drafts);
     }
-    win.dispatchEvent(new Event(SAVE_NOW_EVENT));
-    await saveAll(syncer).catch((error: unknown) => {
+    await saveAll(win, syncer).catch((error: unknown) => {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`Your last changes are not saved, so this wiki stays open. ${reason}`);
     });
