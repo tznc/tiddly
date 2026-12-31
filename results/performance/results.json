@@ -540,7 +540,7 @@
         "Find in page sees only the rows shown",
         "A held Enter on Show more in the All page (#1405) and Inbox (#1416) not checked"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "history-diff": {
       "findings": [
@@ -565,7 +565,7 @@
       "left": [
         "A rewritten stretch of more than about 700 lines still shows as removed and added"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "long-notes": {
       "findings": [
@@ -627,7 +627,7 @@
       "review": "none; found while making CI green",
       "numbers": [],
       "left": [],
-      "state": "draft"
+      "state": "merged"
     },
     "trash": {
       "findings": [
