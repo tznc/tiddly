@@ -368,6 +368,74 @@
         "200 notes in a wiki of 10,000 take about 18 s"
       ],
       "state": "draft"
+    },
+    "autosave-protect": {
+      "findings": [
+        "type2",
+        "refresh5"
+      ],
+      "confirmed": true,
+      "pullRequest": 1418,
+      "review": "three rounds; the last found saving off without a word after a sub wiki's main folder is opened again; the frame now loads the open wiki, with a test and a run in the app",
+      "numbers": [],
+      "left": [
+        "Words typed during the last moment of a wiki switch are dropped, as before"
+      ],
+      "state": "draft"
+    },
+    "autosave-delay": {
+      "findings": [
+        "type2",
+        "refresh5"
+      ],
+      "confirmed": true,
+      "pullRequest": 1419,
+      "stackedOn": 1418,
+      "review": "pass in round 3",
+      "numbers": [
+        {
+          "what": "Page updates in a minute of typing",
+          "before": "196",
+          "after": "55"
+        },
+        {
+          "what": "File writes in a minute of typing",
+          "before": "34",
+          "after": "28"
+        }
+      ],
+      "left": [],
+      "state": "draft"
+    },
+    "palette": {
+      "findings": [
+        "hunt2"
+      ],
+      "confirmed": true,
+      "pullRequest": 1420,
+      "review": "pass in round 1; 616,000 comparisons of old and new results, no difference",
+      "numbers": [
+        {
+          "what": "Each key, 10,000 notes",
+          "before": "58 to 81 ms",
+          "after": "19 to 21 ms"
+        },
+        {
+          "what": "Close, 10,000 notes",
+          "before": "98 ms",
+          "after": "11 ms"
+        },
+        {
+          "what": "First open, 10,000 notes",
+          "before": "107 ms",
+          "after": "73 ms"
+        }
+      ],
+      "left": [
+        "Opening still reads every note",
+        "6 MB more memory at 10,000 short notes, 20 MB with ten notes of 2 MB"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

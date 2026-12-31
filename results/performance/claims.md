@@ -13,12 +13,13 @@ Finding ids are area plus position in `results.json`.
 | launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | done by #1360 |
 | watcher (on #814) | core3 | app_core/sync.rs | #1393 |
 | history-size | core4 | history.rs | #1391 |
-| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | next, after the high ones; #1270 is merged |
-| autosave-delay, editor-serialise, citations | type2 refresh5 type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | final review |
+| web-saves | core10 | web.rs, src/web/core-host.ts, wiki-storage.ts | in progress |
+| autosave-protect, autosave-delay | type2 refresh5 | tiddly-editor/Editor.tsx, tauri-syncadaptor.ts, leave-wiki.ts | #1418, #1419 |
+| editor-serialise, citations | type1 type7 type8 | tiddly-editor/Editor.tsx, citation-picker.ts, citation-chips.ts | waits for the editor work of another session |
 | source-editor | type5 | SourceNote.tid | next, after the high ones |
 | shell-scans | type6 refresh4 hunt1 views15 | tiddly-shell.tsx (sidebar, river header, inspector) | #1412; meets #960 |
-| palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | in review |
-| tag-index | hunt3 refresh7 | startup patch of the TiddlyWiki tag index and keyboard manager | after the high ones |
+| palette | hunt2 | tiddly-cmdk/index.tsx, search-entries.ts | #1420 |
+| tag-index | hunt3 refresh7 | startup patch of the TiddlyWiki tag index and keyboard manager | in progress |
 | all-rows | refresh1 views1 views5 views6 | tiddly-all/all-view.tsx, index.ts | #1405; views1 done by #1131 |
 | inbox | refresh2 views3 views4 | tiddly-inbox/index.ts | #1416 |
 | bulk-save | hunt4 | tauri-syncadaptor.ts, leave-wiki.ts | #1417 |
