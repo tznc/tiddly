@@ -13,7 +13,6 @@ import {
   syncRequestLink,
   syncRestoreKeys,
   syncSetupKeys,
-  syncSignOut,
   syncUnlinkDevice,
   webMoveToAccount,
   collabAcceptInvite,
@@ -24,7 +23,8 @@ import { supabase } from "./auth";
 import { removeBrowserWiki } from "../web/browser-wikis";
 import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
 import { onWikiMessage } from "../wiki/plugins/lib/messages";
-import { completeSignIn, startGoogleSignIn } from "./oauth";
+import { signInWithGoogle, signOut } from "./account";
+import { completeSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
 
@@ -109,10 +109,7 @@ export const SyncPanelHost = () => {
   };
 
   const actions: SyncPanelActions = {
-    signInWithGoogle: () =>
-      isWeb
-        ? startGoogleSignIn(client, async (url) => window.location.assign(url), window.location.href)
-        : startGoogleSignIn(client, openUrl),
+    signInWithGoogle: () => signInWithGoogle(client),
     setupKeys: () => command(syncSetupKeys),
     restoreKeys: (recoveryKey) => command(() => syncRestoreKeys(recoveryKey)),
     requestLink: syncRequestLink,
@@ -151,12 +148,7 @@ export const SyncPanelHost = () => {
       if (isWeb) window.open(`/${page}/`, "_blank", "noopener");
       else await openUrl(`https://tiddly.app/${page}/`);
     },
-    signOut: async () => {
-      // Wipe the key first: a failed server sign-out must not leave it behind.
-      await syncSignOut();
-      const { error } = await client.auth.signOut();
-      if (error) throw error;
-    },
+    signOut: () => signOut(client),
   };
 
   const web = isWeb ? { accountWikiId: isAccountWiki(openedWiki.id) ? openedWiki.id : null } : undefined;
