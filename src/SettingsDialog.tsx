@@ -50,7 +50,7 @@ export interface ConvertedNotes {
 
 interface SettingsDialogProps {
   open: boolean;
-  /** The tab to show when the dialog opens; Plugins by default. */
+  /** The tab to show when the dialog opens; the first one by default. */
   tab?: string;
   onOpenChange: (open: boolean) => void;
   /** Called with the new disabled set after a toggle; the wiki must reload to apply it. */
@@ -96,7 +96,7 @@ const installedRows = (list: PluginList, unapproved: Set<string>): PluginRow[] =
 
 const SettingsDialog = ({
   open,
-  tab = "plugins",
+  tab = supabase ? "account" : "plugins",
   onOpenChange,
   onPluginsChanged,
   onStorageChanged,
