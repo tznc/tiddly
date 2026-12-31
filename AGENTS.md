@@ -51,7 +51,7 @@ The shipped wiki is built from repo sources. Built-in plugins are compiled in, a
 
 - **Setup.** Install elan. Clone `midspiral/LemmaScript` to `../LemmaScript` and `namin/velvet` (branch `lemma2`) to `../velvet`. Run `lake exe cache get` once.
 - **Files.** `<m>.types.lean` and `<m>.def.lean` are generated: commit them and never edit them. You write `<m>.spec.lean` and `<m>.proof.lean`. Always set `//@ lean-module <plugin>-<file>`, because Lean module names are global.
-- **Add a module.** Mark the function `//@ verify`. Add the file to `LemmaScript-files.txt` and to the `changes` path list in `.github/workflows/lemmascript.yml`. Add a `lean_lib` to `lakefile.lean`.
+- **Add a module.** Mark the function `//@ verify`. Add the file to `LemmaScript-files.txt` and to both path lists in `.github/workflows/lemmascript.yml`. Add a `lean_lib` to `lakefile.lean`.
 - **Limits (v0.6.22).**
   - A type with a `Record` or `Map` field does not build. Mark it `//@ skip` (see `trash-core.ts`).
   - `.indexOf()` and spreading a `Record` are not supported.
