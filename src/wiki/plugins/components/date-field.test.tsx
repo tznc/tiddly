@@ -8,13 +8,13 @@ import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
 afterEach(cleanup);
 
-function Form({ start, clearable }: { start: string; clearable?: boolean }) {
+function Form({ start, ...props }: { start: string; clearable?: boolean; min?: string }) {
   const [day, setDay] = useState(start);
   return (
     <Dialog open>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle>Edit</DialogTitle>
-        <DateField clearable={clearable} label="Due date" onChange={setDay} value={day} />
+        <DateField label="Due date" onChange={setDay} value={day} {...props} />
         <output>{day}</output>
       </DialogContent>
     </Dialog>
@@ -54,4 +54,12 @@ it("starts empty and clears where a date is optional", async () => {
   await userEvent.click(field());
   await userEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect(value()).toBe("");
+});
+
+it("offers no day before the first one allowed", async () => {
+  render(<Form min="2026-12-15" start="2026-12-29" />);
+  await userEvent.click(field());
+  const day = (name: RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+  expect(day(/December 14, 2026/).disabled).toBe(true);
+  expect(day(/December 15, 2026/).disabled).toBe(false);
 });
