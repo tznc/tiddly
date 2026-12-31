@@ -40,3 +40,37 @@ describe("tiddly-cmdk word match", () => {
     expect(buildSearchEntries(wiki)[0].tags).toEqual(["spice"]);
   });
 });
+
+describe("tiddly-cmdk entries between openings", () => {
+  it("reads a note again only after it changed", async () => {
+    const { buildSearchEntries, matchingEntries } = await import("./search-entries");
+    let reads = 0;
+    const tiddler = (text: string) => ({
+      fields: {
+        get text() {
+          reads++;
+          return text;
+        },
+      },
+    });
+    let note = tiddler("Plum");
+    const wiki = { filterTiddlers: () => ["Fruit"], getTiddler: () => note };
+    const first = buildSearchEntries(wiki);
+    expect(matchingEntries(first, "plum")).toEqual(first);
+    expect(buildSearchEntries(wiki)[0]).toBe(first[0]);
+    expect(reads).toBe(1);
+    note = tiddler("Quince");
+    expect(matchingEntries(buildSearchEntries(wiki), "quince")).toHaveLength(1);
+    expect(reads).toBe(2);
+  });
+
+  it("lists the last changed notes as TiddlyWiki sorts them", async () => {
+    const { recentTitles } = await import("./search-entries");
+    const days = [1, 3, 2, 3, 1, 4, 2, 3];
+    const wiki = {
+      filterTiddlers: () => days.map((_, at) => `Note ${at}`),
+      getTiddler: (title: string) => ({ fields: { modified: new Date(2026, 0, days[+title.slice(5)]) } }),
+    };
+    expect(recentTitles(wiki)).toEqual(["Note 5", "Note 1", "Note 3", "Note 7", "Note 2"]);
+  });
+});

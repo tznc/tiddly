@@ -82,6 +82,19 @@ describe("confirming an edit of a note that changed meanwhile", () => {
     expect(note().text).toBe(file("TODO\n:CLOSED: [2026-12-27]\n:OWNER: me"));
   });
 
+  it("keeps a line once when both added the same one, in a long file too", () => {
+    for (const length of [3, 2_000]) {
+      const lines = Array.from({ length }, (_, i) => `line ${i}`);
+      const added = (mine: string) => ["new", ...lines.slice(0, 2), "same", ...lines.slice(2), mine].join("\n");
+      change("Plan", { text: lines.join("\n") });
+      send("tm-edit-tiddler", "Plan");
+      change("Plan", { text: added("theirs") });
+      type({ text: added("mine") });
+      send("tm-save-tiddler", tw.wiki.findDraft("Plan")!);
+      expect(note().text).toBe(`${added("theirs")}\nmine`);
+    }
+  });
+
   it("keeps the line of the draft when both changed it", () => {
     send("tm-edit-tiddler", "Plan");
     change("Plan", { text: file("NEXT") });
