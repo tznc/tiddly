@@ -852,6 +852,25 @@
         "Not checked in WebKit"
       ],
       "state": "draft"
+    },
+    "lazy-files": {
+      "findings": [
+        "core9"
+      ],
+      "confirmed": true,
+      "review": "not built: a PDF that is not loaded in the window loses its content on trash, rename or copy, so every PDF still loads at launch",
+      "numbers": [
+        {
+          "what": "all notes loaded, 20 PDFs of 5 MB against none",
+          "before": "4.1 to 4.5 s",
+          "after": "not changed; 1.8 to 2.2 s without PDFs"
+        }
+      ],
+      "left": [
+        "100 MB of PDFs cost about 140 MB of memory",
+        "Loading the PDFs after all other notes is being tried"
+      ],
+      "state": "declined"
     }
   },
   "measuredAt": "origin/main e8fcca0",

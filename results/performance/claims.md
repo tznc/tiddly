@@ -9,7 +9,7 @@ Finding ids are area plus position in `results.json`.
 | search-binary, then search-write (stacked) | core2 core5 core7 type4 core6 | rag.rs, lib.rs (save and import commands), bench.rs, web.rs | search-binary #925, search-write #1098 |
 | load-guard, then load-batch (stacked) | start1 start7 start3 start2 | template-src/tauri-syncadaptor.ts, Journal | load-guard #909, load-batch #1097; meets #817 |
 | flashcards | type3 start4 refresh3 | template-src/tiddly-shell.tsx (reviewCount), tiddly-srs/wiki-cards.ts | #1078; meets claude/srs-* |
-| lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | next, after the high ones |
+| lazy-files (on load-batch) | core9 | tauri-syncadaptor.ts, PDF and picture readers | not built: trash, rename and copy would lose the PDF; loading PDFs last is being tried |
 | launch (on search-write) | start6 | app_core/mod.rs open_record_for_window | done by #1360 |
 | watcher (on #814) | core3 | app_core/sync.rs | #1393 |
 | history-size | core4 | history.rs | #1391 |
