@@ -15,7 +15,7 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_yaml::{Mapping, Value};
 
 use super::{
@@ -63,6 +63,41 @@ pub(crate) fn is_attachment_extension(ext: &str) -> Option<&'static str> {
 fn format_tw_timestamp(time: SystemTime) -> String {
     let datetime: DateTime<Utc> = time.into();
     datetime.format("%Y%m%d%H%M%S%3f").to_string()
+}
+
+/// Gives a note the dates its properties state, in TiddlyWiki's form, else those of its file.
+pub(super) fn set_dates(fields: &mut TwFields, path: &Path) {
+    let modified = fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    for (name, of_file) in [("created", created(path)), ("modified", modified)] {
+        let stated = fields.get(name).and_then(|text| read_date(text.trim()));
+        if let Some(date) = stated.or_else(|| of_file.map(format_tw_timestamp)) {
+            fields.insert(name.to_string(), date);
+        }
+    }
+}
+
+/// A TiddlyWiki date as it is, or an ISO one. Without a time zone it is in the local one.
+fn read_date(text: &str) -> Option<String> {
+    if text.len() >= 8 && text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Some(text.to_string());
+    }
+    let zoned = || {
+        DateTime::parse_from_rfc3339(text)
+            .or_else(|_| DateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S %z"))
+            .ok()
+    };
+    let local = || {
+        let spaced = text.replacen('T', " ", 1);
+        ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
+            .iter()
+            .find_map(|format| NaiveDateTime::parse_from_str(&spaced, format).ok())
+            .or_else(|| text.parse::<NaiveDate>().ok()?.and_hms_opt(0, 0, 0))
+            .and_then(|time| Local.from_local_datetime(&time).earliest())
+    };
+    let date = zoned()
+        .map(|date| date.to_utc())
+        .or_else(|| local().map(|date| date.to_utc()))?;
+    Some(format_tw_timestamp(date.into()))
 }
 
 // ---------- Title <-> path mapping ----------
@@ -178,17 +213,7 @@ pub(crate) fn read_md_file(
         }
     }
 
-    let metadata = fs::metadata(path).ok();
-    if let Some(created) = created(path) {
-        fields
-            .entry("created".to_string())
-            .or_insert_with(|| format_tw_timestamp(created));
-    }
-    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields
-            .entry("modified".to_string())
-            .or_insert_with(|| format_tw_timestamp(modified));
-    }
+    set_dates(&mut fields, path);
 
     let head = &normalized[..normalized.len() - body.len()];
     heads.insert(path.to_path_buf(), head.to_string());
