@@ -283,24 +283,28 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     // Files that share a title can arrive at any time, from a cloud folder for example.
-    let shown = new Set<string>();
+    // Each notice has an id of its own: while one is going away, a new one with its id would go with it.
+    const shown = new Map<string, string | number>();
     let left = false;
     const check = async () => {
       const warnings = new Set(await wikiFileWarnings());
       if (left) return;
-      for (const warning of shown) if (!warnings.has(warning)) toast.dismiss(warning);
+      for (const [warning, id] of shown) {
+        if (warnings.has(warning)) continue;
+        toast.dismiss(id);
+        shown.delete(warning);
+      }
       for (const warning of warnings) {
         if (shown.has(warning)) continue;
-        toast.warning(warning, { id: warning, duration: Number.POSITIVE_INFINITY, closeButton: true });
+        shown.set(warning, toast.warning(warning, { duration: Number.POSITIVE_INFINITY, closeButton: true }));
       }
-      shown = warnings;
     };
     void check().catch(console.warn);
     const timer = window.setInterval(() => void check().catch(console.warn), 15_000);
     return () => {
       left = true;
       window.clearInterval(timer);
-      for (const warning of shown) toast.dismiss(warning);
+      for (const id of shown.values()) toast.dismiss(id);
     };
   }, [wikiId]);
 
