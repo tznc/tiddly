@@ -8,8 +8,7 @@ const TITLE = "Your last changes are not saved";
 const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const report = (...failed: [string, string][]) => act(() => bridge.report_unsaved(failed));
 const shown = (count: number) => waitFor(() => expect(screen.queryAllByText(TITLE)).toHaveLength(count));
-/** Long enough for a notice that is on its way out to go. */
-const stays = async (count: number) => {
+const staysPastFadeOut = async (count: number) => {
   await wait(600);
   await shown(count);
 };
@@ -27,9 +26,9 @@ describe("the notice that changes are not saved", () => {
     report();
     await waitFor(() => expect(document.querySelector("[data-sonner-toast][data-removed=true]")).not.toBeNull());
     report(["B", "disk full"]);
-    await stays(1);
+    await staysPastFadeOut(1);
     report(["B", "disk full"]);
-    await stays(1);
+    await staysPastFadeOut(1);
     report();
     await shown(0);
   });
@@ -39,10 +38,10 @@ describe("the notice that changes are not saved", () => {
     report(["A", "disk full"]);
     await close();
     report(["B", "disk full"]);
-    await stays(1);
+    await staysPastFadeOut(1);
     await close();
     await shown(0);
     report(["B", "disk full"]);
-    await stays(0);
+    await staysPastFadeOut(0);
   });
 });
