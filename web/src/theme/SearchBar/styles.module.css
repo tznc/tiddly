@@ -1,0 +1,94 @@
+.search {
+  position: relative;
+}
+
+.input {
+  width: 200px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-sm);
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-text);
+}
+
+/* Infima's icon is always black: currentColor means nothing inside a data URI. The fill is --color-muted. */
+:global(html[data-theme="dark"]) .input {
+  --ifm-navbar-search-input-icon: url('data:image/svg+xml;utf8,<svg fill="%23a9a5b8" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M6.03 10.2a4.17 4.17 0 1 1 4.17-4.17 4.16 4.16 0 0 1-4.17 4.17Zm9.69 4.22L10.9 9.6a5.88 5.88 0 0 0 1.16-3.57A6 6 0 1 0 9.6 10.9l4.82 4.82a.9.9 0 0 0 1.3 0 .9.9 0 0 0 0-1.3Z"/></svg>');
+}
+
+.input::placeholder {
+  color: var(--color-muted);
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 400px;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+}
+
+.panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.match {
+  display: block;
+  padding: 8px;
+  border-radius: var(--r-sm);
+  color: var(--color-ink);
+}
+
+.match:hover,
+.match:focus-visible {
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.title {
+  display: block;
+}
+
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.all {
+  display: block;
+  padding: 8px;
+}
+
+.message {
+  margin: 0;
+  padding: 8px;
+  color: var(--color-muted);
+}
+
+@media (max-width: 996px) {
+  .input {
+    width: min(200px, 44vw);
+  }
+
+  .panel {
+    position: fixed;
+    top: var(--ifm-navbar-height);
+    right: 16px;
+    left: 16px;
+    width: auto;
+  }
+}

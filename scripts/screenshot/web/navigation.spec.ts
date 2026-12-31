@@ -51,6 +51,50 @@ test("navigation: the footer leads to the product, docs, plugins and community",
   });
 });
 
+test("navigation: the search box lists matching docs and Enter opens every match", async ({ page }, info) => {
+  const loaded: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/assets/docs-search/")) loaded.push(request.url());
+  });
+  await page.goto("/pricing/", { waitUntil: "networkidle" });
+  expect(loaded, "the index waits for a search").toEqual([]);
+  const box = page.getByRole("searchbox", { name: "Search the docs" });
+  await box.fill("recovery key");
+  const matches = page.getByRole("list", { name: "Top matches" });
+  await expect(matches.getByRole("link").first()).toBeVisible();
+  await capture(page, {
+    name: `navigation-06-search-${info.project.name}`,
+    expectations: [
+      "The navbar has a search input holding recovery key, clear of the logo and the other items.",
+      "A panel below it lists docs with bold hits and ends with See all results, inside the window.",
+    ],
+  });
+  await box.press("Escape");
+  await expect(matches).toHaveCount(0);
+  await box.fill("recovery key");
+  await box.press("Enter");
+  await expect(page).toHaveURL(/\/search\/\?q=recovery%20key$/);
+  await expect(page.getByRole("searchbox", { name: "Find a task, widget or field" })).toHaveValue("recovery key");
+  const results = page.getByRole("list", { name: "Search results" });
+  await expect(results.locator('a[href*="/docs/service/"]').first()).toBeVisible();
+  await capture(page, {
+    name: `navigation-07-search-page-${info.project.name}`,
+    expectations: ["The search page holds the same query and lists its matches with bold hits."],
+  });
+});
+
+test("navigation: the search box says when nothing matches or the index fails to load", async ({ page }) => {
+  await page.goto("/pricing/");
+  const box = page.getByRole("searchbox", { name: "Search the docs" });
+  const panel = page.getByRole("banner").or(page.getByRole("navigation", { name: "Main" }));
+  await page.route("**/assets/docs-search/*.db", (route) => route.abort());
+  await box.fill("sync");
+  await expect(panel.getByText("Could not load the search index.")).toBeVisible();
+  await page.unroute("**/assets/docs-search/*.db");
+  await box.fill("no_matching_symbol");
+  await expect(panel.getByText("No matching docs.")).toBeVisible();
+});
+
 test("navigation: a missing page offers search, docs and home", async ({ page }, info) => {
   await page.goto("/no-such-page/");
   const main = page.getByRole("main");

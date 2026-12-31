@@ -67,6 +67,13 @@ h3 {
   letter-spacing: var(--tracking-display);
 }
 
+/* Search hits, in the navbar and on /search/. */
+mark {
+  background: none;
+  color: inherit;
+  font-weight: var(--weight-strong);
+}
+
 .navbar__logo img {
   border-radius: var(--r-sm);
 }
