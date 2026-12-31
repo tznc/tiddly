@@ -2,6 +2,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
+import { SAVE_NOW_EVENT } from "../../src/wiki/plugins/lib/save-now";
 import { TestWiki } from "../test-utils";
 
 type Tw = {
@@ -37,7 +38,13 @@ describe("Typing while a code block runs", () => {
     wiki = undefined;
   });
 
-  const pastTheSaveDelay = () => new Promise((resolve) => setTimeout(resolve, 600));
+  let frame: Window & typeof globalThis;
+  const pastTheSaveDelay = async () => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      frame.dispatchEvent(new frame.Event(SAVE_NOW_EVENT));
+    }
+  };
 
   const runNote = async (
     stdout: string,
@@ -48,6 +55,7 @@ describe("Typing while a code block runs", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
+    frame = iframeWin as typeof frame;
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
     tw.wiki.addTiddler({
       title: "Host",

@@ -2,6 +2,7 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
+import { SAVE_NOW_EVENT } from "../../src/wiki/plugins/lib/save-now";
 import { TestWiki } from "../test-utils";
 
 type Tw = {
@@ -84,8 +85,10 @@ async function open(format: Format, text: string) {
     expect(at).toBeGreaterThan(-1);
     editor.commands.setTextSelection(at);
   };
+  const frame = iframeWin as Window & typeof globalThis;
   const saved = async () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
+    frame.dispatchEvent(new frame.Event(SAVE_NOW_EVENT));
     editor.state.doc.check();
     return stored().trimEnd();
   };

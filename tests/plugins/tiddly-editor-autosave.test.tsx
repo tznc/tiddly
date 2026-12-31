@@ -1,6 +1,6 @@
 import path from "node:path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../../src/App";
@@ -109,6 +109,26 @@ describe("Words typed just before the note is left", () => {
     expect(sent(puts)).toEqual(expect.arrayContaining(["a typed", "a typed more"]));
   });
 
+  it("do not make the browser ask once they are saved", async () => {
+    const { iframeWin, dom } = await typeInNote();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    dom.editor.commands.focus("end");
+    iframeWin.dispatchEvent(new (iframeWin as unknown as typeof window).Event("tiddly:save-now"));
+    await waitFor(() => expect($tw.syncer.isDirty()).toBe(false), { timeout: 5000 });
+    expect(unloadAsInChromium(iframeWin)).toBe(false);
+  });
+
+  it("are saved while a change from outside keeps arriving", async () => {
+    const { $tw } = await typeInNote();
+    const added = vi.spyOn($tw.wiki, "addTiddler");
+    for (let round = 0; round < 8; round++) {
+      $tw.wiki.addTiddler({ title: "Note", text: `a\n\nround ${round}` });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const written = added.mock.calls.map(([tiddler]) => (tiddler as { fields?: { text: string } }).fields?.text);
+    expect(written.some((text) => text?.includes("typed"))).toBe(true);
+  });
+
   it("are kept in a copy when the note of an editor in another note is deleted", async () => {
     const { $tw, iframeWin, iframeBody } = await typeInNote("first");
     $tw.wiki.addTiddler({ title: "Host", text: '<$tiddly-editor tiddler="Note"/>' });
@@ -191,6 +211,32 @@ describe("Words typed just before the note is left", () => {
     await (iframeWin as Window & { $tw?: any }).$tw.syncer.syncadaptor.flush();
     expect(sent(puts).at(-1)).toBe("a typed more");
     expect(onDisk()).toContain("a typed more");
+  });
+
+  it("go to the trash with a note that is deleted", async () => {
+    const { iframeBody, user, $tw } = await typeInNote();
+    const note = within(iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Note"]')!);
+    await user.click(note.getByTitle("More actions"));
+    await user.click(await note.findByTitle("Move to trash"));
+    expect(JSON.stringify(JSON.parse($tw.wiki.getTiddlerText("$:/TiddlyTrash")).items)).toContain("a typed");
+  });
+
+  it("go with a note that gets a new title", async () => {
+    const { iframeBody, user, stored } = await typeInNote();
+    const title = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Note"] .tc-title')!;
+    await user.click(title);
+    await user.clear(title);
+    await user.keyboard("Renamed{Enter}");
+    await waitFor(() => expect(stored("Renamed")).toBe("a typed"));
+    expect(stored()).toBeUndefined();
+  });
+
+  it("merge with a change from outside that arrives in the pause", async () => {
+    const { $tw, stored } = await typeInNote();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(stored()).toBe("a");
+    $tw.wiki.addTiddler({ title: "Note", text: "a\n\ntheirs" });
+    await waitFor(() => expect(stored()).toBe("a typed\n\ntheirs"), { timeout: 4000 });
   });
 
   it.each([
