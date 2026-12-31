@@ -541,7 +541,8 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields, head: &mut String)
     // The last line of a repeated key is the one the app shows.
     let shown: TwFields = old.iter().map(|(_, property)| property.clone()).collect();
     // The last `tags` line that names any gives the tags, and no tags means no line.
-    let named = |tags: &String| Some(parse_tw_tags_field(tags)).filter(|tags| !tags.is_empty());
+    let named =
+        |tags: &String| Some(super::parse_tw_tags_field(tags)).filter(|tags| !tags.is_empty());
     let shown_tags = old.iter().rev().filter(|(_, (key, _))| key == "tags");
     let shown_tags = shown_tags
         .filter_map(|(_, (_, value))| properties_tags_to_tw_tags(value))
@@ -689,41 +690,11 @@ fn tw_tags_field_from_list(tags: &[String]) -> String {
 }
 
 fn tw_tags_field_to_properties(field: &str) -> Option<String> {
-    let tags = parse_tw_tags_field(field);
+    let tags = super::parse_tw_tags_field(field);
     if tags.is_empty() {
         return None;
     }
     Some(tags.join(", "))
-}
-
-/// Parses TW's space-separated tags field, honoring `[[tag with spaces]]`
-/// bracket groups.
-fn parse_tw_tags_field(field: &str) -> Vec<String> {
-    let mut tags = Vec::new();
-    let mut rest = field;
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        if let Some(after_open) = rest.strip_prefix("[[") {
-            if let Some(end) = after_open.find("]]") {
-                let tag = after_open[..end].trim();
-                if !tag.is_empty() {
-                    tags.push(tag.to_string());
-                }
-                rest = &after_open[end + 2..];
-                continue;
-            }
-        }
-        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (tag, remainder) = rest.split_at(end);
-        if !tag.is_empty() {
-            tags.push(tag.to_string());
-        }
-        rest = remainder;
-    }
-    tags
 }
 
 // ---------- Attachments (images, PDFs) ----------

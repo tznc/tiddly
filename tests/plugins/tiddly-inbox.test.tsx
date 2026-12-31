@@ -727,7 +727,10 @@ describe("inbox integration", () => {
     await iframeQueries.findByRole("option", { name: "garden" });
     expect(iframeQueries.queryByRole("option", { name: /\$:/ })).toBeNull();
 
-    await user.keyboard("$:/mine{Enter}gard{Enter}herbs{Enter}");
+    await user.keyboard("$:/mine{Enter}");
+    expect(iframeQueries.getByText(/belong to the app/)).toBeTruthy();
+    await user.clear(iframeDoc.activeElement as HTMLInputElement);
+    await user.keyboard("gard{Enter}herbs{Enter}");
     expect(iframeQueries.queryByRole("button", { name: "Remove $:/mine" })).toBeNull();
     expect(iframeQueries.getByRole("button", { name: "Remove garden" })).toBeTruthy();
     expect(iframeQueries.getByRole("button", { name: "Remove herbs" })).toBeTruthy();

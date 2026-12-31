@@ -20,6 +20,8 @@ type MultiSelectProps = {
   defaultValue?: string[];
   onValueChange?: (value: string[]) => void;
   creatable?: boolean;
+  /** Why a typed name cannot be created. It shows in place of Create. */
+  createProblem?: (name: string) => string | undefined;
   /** Show only what can still be added: no chips, and nothing that removes a selected value. */
   hideSelected?: boolean;
   disabled?: boolean;
@@ -41,6 +43,7 @@ export function MultiSelect({
   defaultValue = [],
   onValueChange,
   creatable = false,
+  createProblem,
   hideSelected = false,
   disabled = false,
   label = "Select options",
@@ -73,8 +76,9 @@ export function MultiSelect({
     .filter((option) => !(hideSelected && selected.includes(option.value)))
     .filter((option) => option.label.toLowerCase().includes(needle))
     .sort((a, b) => closeness(b.label) - closeness(a.label));
-  const canCreate =
-    creatable && candidate !== "" && !all.some((option) => isExact(option.label) || isExact(option.value));
+  const isNew = creatable && candidate !== "" && !all.some((option) => isExact(option.label) || isExact(option.value));
+  const problem = isNew ? createProblem?.(candidate) : undefined;
+  const canCreate = isNew && !problem;
 
   const update = (next: string[]) => {
     setInternal(next);
@@ -246,8 +250,8 @@ export function MultiSelect({
               ) : null}
               {renderMatches("inside")}
               {renderMatches("chosen")}
-              {matches.length === 0 && !canCreate ? (
-                <div className="px-2 py-3 text-sm text-muted-foreground">{emptyText}</div>
+              {problem || (matches.length === 0 && !canCreate) ? (
+                <div className="px-2 py-3 text-sm text-muted-foreground">{problem ?? emptyText}</div>
               ) : null}
             </Command.List>
           </PopoverContentInPlace>
