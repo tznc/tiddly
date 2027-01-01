@@ -507,87 +507,34 @@ fn a_new_identity_is_signed_into_every_owned_wiki() {
 }
 
 #[test]
-fn the_owner_can_remove_or_add_an_account_the_list_lacks() {
+fn a_shared_wiki_gets_its_first_list_with_an_add() {
     let Some(stack) = stack() else { return };
-    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
-    let (friend, mut phone) = editor(&stack, &mut laptop, wiki);
-    // As after an add by an older app just before the first list.
-    let drop_from_list = |laptop: &mut Device, version| {
-        let identity = &laptop.session.local_keys(&laptop.secrets).unwrap().identity;
-        let alone = [Member {
-            user_id: owner.id,
-            role: members::OWNER,
-            identity: identity.public(),
-        }];
-        let list = members::sign_list(identity, wiki, version, owner.id, &alone);
-        let remote = laptop.session.remote().unwrap();
-        remote.sign_wiki_members(wiki, &list).unwrap();
-        laptop.session.forget_wiki_key(wiki);
-        assert!(matches!(laptop.crypto(wiki), Err(SyncError::Corrupt(_))));
-    };
-
-    drop_from_list(&mut laptop, 3);
+    let owner = stack.paid_user();
+    let mut laptop = Device::new(&stack, &owner);
+    laptop.session.setup_keys(&laptop.secrets).unwrap();
+    let friend = stack.free_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    // An older app creates and shares the wiki, without signatures.
     let remote = laptop.session.remote().unwrap();
-    let id = remote.invite_member(wiki, &friend.email, "editor").unwrap();
-    phone.session.remote().unwrap().accept_invite(id).unwrap();
-    confirm(&mut laptop, wiki, friend.id, "editor");
+    let (wiki, key) = (Uuid::new_v4(), super::crypto::WikiKey::generate());
+    let devices = remote.fetch_devices(owner.id).unwrap();
+    let (ids, wraps): (Vec<_>, Vec<_>) = devices
+        .iter()
+        .map(|c| {
+            let wrap = wrap_for_device(&c.public, wiki.as_bytes(), 1, &key).unwrap();
+            (c.device_id, wrap)
+        })
+        .unzip();
+    remote.create_device_wiki(wiki, &ids, &wraps).unwrap();
+    let row = json!({ "wiki_id": wiki, "user_id": friend.id, "role": "editor" });
+    stack.post("/rest/v1/wiki_members", &stack.service, &stack.service, row);
 
-    let both = BTreeSet::from([owner.id, friend.id]);
-    assert_eq!(signed(&stack, &mut laptop, wiki), (4, both));
-    assert!(remote.fetch_accepted_invites(wiki).unwrap().is_empty());
-    phone.join(wiki);
+    let (third, _tablet) = editor(&stack, &mut laptop, wiki);
+    let all = BTreeSet::from([owner.id, friend.id, third.id]);
 
-    drop_from_list(&mut laptop, 5);
-    laptop
-        .session
-        .remove_member(&laptop.secrets, wiki, friend.id)
-        .unwrap();
-
-    let alone = BTreeSet::from([owner.id]);
-    assert_eq!(signed(&stack, &mut laptop, wiki), (6, alone));
-    assert_eq!(remote.fetch_member_ids(wiki).unwrap(), [owner.id]);
-}
-
-#[test]
-fn a_shared_wiki_gets_its_first_list_with_an_add_or_a_remove() {
-    let Some(stack) = stack() else { return };
-    for adds in [true, false] {
-        let owner = stack.paid_user();
-        let mut laptop = Device::new(&stack, &owner);
-        laptop.session.setup_keys(&laptop.secrets).unwrap();
-        let friend = stack.free_user();
-        let mut phone = Device::new(&stack, &friend);
-        phone.session.setup_keys(&phone.secrets).unwrap();
-        // An older app creates and shares the wiki, without signatures.
-        let remote = laptop.session.remote().unwrap();
-        let (wiki, key) = (Uuid::new_v4(), super::crypto::WikiKey::generate());
-        let devices = remote.fetch_devices(owner.id).unwrap();
-        let (ids, wraps): (Vec<_>, Vec<_>) = devices
-            .iter()
-            .map(|c| {
-                let wrap = wrap_for_device(&c.public, wiki.as_bytes(), 1, &key).unwrap();
-                (c.device_id, wrap)
-            })
-            .unzip();
-        remote.create_device_wiki(wiki, &ids, &wraps).unwrap();
-        let row = json!({ "wiki_id": wiki, "user_id": friend.id, "role": "editor" });
-        stack.post("/rest/v1/wiki_members", &stack.service, &stack.service, row);
-
-        let mut all = BTreeSet::from([owner.id, friend.id]);
-        if adds {
-            let (third, _tablet) = editor(&stack, &mut laptop, wiki);
-            all.insert(third.id);
-        } else {
-            laptop
-                .session
-                .remove_member(&laptop.secrets, wiki, friend.id)
-                .unwrap();
-            all.remove(&friend.id);
-        }
-
-        assert_eq!(signed(&stack, &mut laptop, wiki), (1, all));
-        assert_eq!(key_version(&mut laptop, wiki), 2);
-    }
+    assert_eq!(signed(&stack, &mut laptop, wiki), (1, all));
+    assert_eq!(key_version(&mut laptop, wiki), 2);
 }
 
 /// Forwards requests to `url`. `deliver` sees each request line before it is

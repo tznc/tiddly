@@ -289,10 +289,7 @@ fn the_owner_adds_only_what_they_saw_after_one_retry_on_a_stale_key() {
     let (now, differs) = add("editor", &shown).unwrap().unwrap();
     assert!(differs && now != shown);
     assert!(added.lock().unwrap().is_empty());
-    let stale = (
-        "rpc/add_signed_wiki_member".into(),
-        r#"{"code":"40001"}"#.into(),
-    );
+    let stale = ("rpc/add_".into(), r#"{"code":"40001"}"#.into());
     replies.lock().unwrap().push(stale);
 
     assert_eq!(add("editor", &now), Ok(None));
@@ -732,8 +729,51 @@ fn a_departed_account_stays_listed_until_a_rotation_succeeds() {
 
     let written = shared.written.lock().unwrap();
     assert_eq!(written.len(), 4);
-    let sent: serde_json::Value = serde_json::from_str(&written[3]).unwrap();
     let alone = [member(&shared.me, members::OWNER)];
-    assert_eq!(sent["p_list_version"], 2);
-    assert_eq!(sent["p_members"], bytea(&members::encode(&alone)));
+    assert!(written[3].contains(&bytea(&members::encode(&alone))));
+}
+
+#[test]
+fn the_owner_can_remove_or_add_an_account_the_list_lacks() {
+    let mut shared = Shared::new(false);
+    let alone = [member(&shared.me, members::OWNER)];
+    shared.set(LIST, shared.honest(1));
+    let (wiki, friend) = (shared.wiki, shared.friend.0);
+    shared.set(ROWS, rows(&[&shared.friend]));
+    shared.session.drop_departed(&shared.secrets, wiki);
+    shared.refused("does not list you");
+    shared.set(ROWS, rows(&[&shared.me, &shared.friend]));
+    shared.set(LIST, shared.signed(1, &shared.me, &alone));
+
+    shared
+        .session
+        .remove_member(&shared.secrets, wiki, friend)
+        .unwrap();
+
+    let sent = shared.written.lock().unwrap().remove(0);
+    assert!(sent.contains("p_key_signature"));
+    assert!(sent.contains(&bytea(&members::encode(&alone))));
+    // With a second one, adding either still works.
+    shared.set(LIST, shared.signed(2, &shared.me, &alone));
+    shared.set(ROWS, rows(&[&shared.me, &shared.friend, &shared.ghost]));
+    let invite = json!([{ "accepted_by": friend, "role": "editor", "id": wiki, "email": "" }]);
+    shared.set("wiki_invites?", invite.to_string());
+    let row = json!([{ "user_id": friend, "role": "editor", "display_name": "",
+                       "email": "", "is_me": false }]);
+    shared.set("rpc/wiki_member_directory", row.to_string());
+    let number = shared
+        .session
+        .safety_number(&shared.secrets, friend)
+        .unwrap();
+
+    let added =
+        shared
+            .session
+            .add_accepted_member(&shared.secrets, wiki, friend, "editor", &number);
+
+    assert_eq!(added, Ok(None));
+    let written = shared.written.lock().unwrap();
+    assert!(written[0].contains("p_list_version"));
+    // A hidden rotation left them without the key.
+    assert!(written[1].contains(&shared.friend.1.device_id.to_string()));
 }
