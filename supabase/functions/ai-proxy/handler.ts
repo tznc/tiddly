@@ -179,7 +179,7 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
       const done = relay(c);
-      deps.waitUntil?.(done.catch(() => {}));
+      deps.waitUntil?.(done.catch((e) => console.error("ai-proxy settle failed", e)));
       return done;
     },
     cancel() {
