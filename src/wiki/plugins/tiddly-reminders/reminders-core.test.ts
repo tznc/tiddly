@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   computeDueDate,
@@ -110,6 +110,31 @@ describe("reminders-core: computeDueDate", () => {
     });
     const due = computeDueDate(reminder, new Date("2026-08-10T09:00:00.000Z"));
     expect(due.toISOString()).toBe("2026-08-17T09:00:00.000Z");
+  });
+});
+
+describe("reminders-core: a repeat across a clock change", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it.each([
+    ["spring", 1, 2, 14],
+    ["autumn", 1, 10, 7],
+    ["spring", 3, 2, 14],
+    ["autumn", 3, 10, 7],
+  ])("%s: every %i days stays at 09:00", (_season, everyDays, month, changeDay) => {
+    process.env.TZ = "America/New_York";
+    const day = (offset: number) => new Date(2027, month, changeDay + offset, 9);
+    let reminder = makeReminder({
+      schedule: { type: "interval", anchorAt: day(-everyDays).toISOString(), everyDays },
+    });
+    for (const offset of [0, everyDays, 2 * everyDays]) {
+      reminder = markReminderDone(reminder, computeDueDate(reminder, day(0)));
+      expect(computeDueDate(reminder, day(0))).toEqual(day(offset));
+    }
   });
 });
 
