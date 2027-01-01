@@ -20,7 +20,7 @@ export interface SyncDriverState {
 export interface SyncDriverDeps {
   syncNow: () => Promise<SyncReport>;
   syncStatus: () => Promise<SyncStatus>;
-  /** Called after a round wrote remote changes to disk. */
+  /** Called after a round wrote remote changes or saved copies to disk. */
   onPulled: () => void;
 }
 
@@ -139,7 +139,7 @@ export class SyncDriver {
         lastError: report.windowClosed ? "rate_limited" : null,
         lastSyncedAt: report.windowClosed ? this.state.lastSyncedAt : Date.now(),
       });
-      if (report.pulled > 0) this.deps.onPulled();
+      if (report.pulled > 0 || report.copied > 0) this.deps.onPulled();
     } catch (error) {
       const code = syncErrorCode(error) ?? "local";
       // A free-plan wait changes the next round and queue position.

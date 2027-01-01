@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::change::Hlc;
-use super::store::StoreResult;
+use super::store::{self, StoreResult};
 
 const CONTAINER: &str = "text";
 
@@ -61,7 +61,57 @@ pub fn init_schema(conn: &Connection) -> StoreResult<()> {
         )
         .map_err(|e| e.to_string())?;
     }
-    Ok(())
+    if conn
+        .table_exists(None, "sync_copy_pending")
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(());
+    }
+    // Titles whose histories changed since the last look for saved copies. A
+    // database from before this table gets one full look.
+    store::atomic(conn, |conn| {
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS sync_copy_pending (
+                wiki_root TEXT NOT NULL,
+                title TEXT NOT NULL,
+                PRIMARY KEY (wiki_root, title)
+            );
+            INSERT OR IGNORE INTO sync_copy_pending
+                SELECT wiki_root, title FROM sync_text_histories
+                GROUP BY wiki_root, title HAVING COUNT(*) > 1;
+            ",
+        )
+        .map_err(|e| e.to_string())
+    })
+}
+
+fn mark_copy_pending(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO sync_copy_pending (wiki_root, title) VALUES (?1, ?2)",
+        params![wiki_root, title],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn clear_copy_pending(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<()> {
+    conn.execute(
+        "DELETE FROM sync_copy_pending WHERE wiki_root = ?1 AND title = ?2",
+        params![wiki_root, title],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn copy_pending(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<String>> {
+    let mut stmt = conn
+        .prepare("SELECT title FROM sync_copy_pending WHERE wiki_root = ?1")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
 struct History {
@@ -260,8 +310,49 @@ pub fn apply_remote(
         .map_err(|e| format!("invalid text update: {e}"))?;
     history.latest = history.latest.max(hlc);
     save(conn, wiki_root, title, history)?;
+    if histories.len() > 1 {
+        mark_copy_pending(conn, wiki_root, title)?;
+    }
     let after = shown(&histories, floor).map(History::text);
     Ok(after.filter(|after| before.as_ref() != Some(after)))
+}
+
+/// The texts that another history hides and that differ from the one that shows
+/// in more than whitespace, each with the HLC of its newest edit. Blank texts
+/// are left out.
+pub fn hidden_texts(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    floor: Option<Hlc>,
+) -> StoreResult<Vec<(String, Hlc)>> {
+    let histories = load(conn, wiki_root, title)?;
+    let Some(winner) = shown(&histories, floor) else {
+        return Ok(Vec::new());
+    };
+    let kept = winner.text();
+    Ok(histories
+        .iter()
+        .filter(|history| floor.is_none_or(|floor| history.latest > floor))
+        .map(|history| (history.text(), history.latest))
+        .filter(|(text, _)| {
+            !text.trim().is_empty() && !text.split_whitespace().eq(kept.split_whitespace())
+        })
+        .collect())
+}
+
+/// The update that starts a tiddler's first history with `text`. Devices that
+/// make it apart make the same operation, so it stays one history.
+pub fn first_update(text: &str) -> StoreResult<Vec<u8>> {
+    let doc = LoroDoc::new();
+    doc.set_peer_id(first_peer(text))
+        .map_err(|e| e.to_string())?;
+    doc.get_text(CONTAINER)
+        .update(text, UpdateOptions::default())
+        .map_err(|e| format!("text diff failed: {e}"))?;
+    doc.commit();
+    doc.export(ExportMode::all_updates())
+        .map_err(|e| e.to_string())
 }
 
 /// Whether [`apply_remote`] can read the update. It imports it into an empty

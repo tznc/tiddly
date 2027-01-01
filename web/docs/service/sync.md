@@ -22,4 +22,8 @@ Start on the device with the complete wiki. [Make a backup](../guides/back-up-wi
 
 If the list is unexpectedly empty, check the account and connection before uploading anything. For a pending change, see [sync status](./status.md). Signing in and linking a device establish access. Each open folder still needs its own wiki selection.
 
+## Notes with the same title
+
+Two devices can each create a note with the same title before they sync, such as a journal day. Tiddly then keeps the newer text under the title. It keeps the other text in a new note named `Title (saved copy 1a2b3c4d)`. Move what you need into one note and delete the copy.
+
 [Trace a missing change across two devices](./troubleshoot-sync.md).

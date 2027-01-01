@@ -53,7 +53,7 @@ describe("SyncPanel", () => {
   afterEach(cleanup);
 
   it("tells a viewer that their changes stay on this device", () => {
-    const lastReport = { pushed: 0, pulled: 0, skipped: 0, rejected: 0, viewOnly: true };
+    const lastReport = { pushed: 0, pulled: 0, copied: 0, skipped: 0, rejected: 0, viewOnly: true };
     renderPanel(withStatus({ linkedWikiId: "w1", pending: 2 }, { lastReport }));
     expect(screen.getByText("View only: your changes stay on this device.")).toBeTruthy();
     expect(screen.queryByText(/waiting to upload/)).toBeNull();
