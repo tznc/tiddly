@@ -17,7 +17,7 @@ const config: Config = {
   title: "Tiddly",
   // The homepage meta description.
   tagline:
-    "Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is fully Markdown compatible and opens Obsidian vaults.",
+    "Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is Markdown and Org-mode compatible.",
   favicon: "favicon.png",
 
   future: {
@@ -93,8 +93,8 @@ const config: Config = {
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
       { property: "og:image:type", content: "image/png" },
-      { property: "og:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
-      { name: "twitter:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
+      { property: "og:image:alt", content: "Tiddly: your personal knowledge operating system, on every device" },
+      { name: "twitter:image:alt", content: "Tiddly: your personal knowledge operating system, on every device" },
       ...(process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : []),
     ],
     navbar: {
