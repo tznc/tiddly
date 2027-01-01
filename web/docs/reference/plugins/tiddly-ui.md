@@ -8,6 +8,8 @@ sidebar_label: "UI kit"
 
 React components for building plugin interfaces that match Tiddly's theme.
 
+<PluginShot slug="tiddly-ui" />
+
 **Plugin**  `$:/plugins/tiddly-ui`
 
 ## Library

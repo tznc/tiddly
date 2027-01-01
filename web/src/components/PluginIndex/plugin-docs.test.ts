@@ -52,3 +52,15 @@ test("plugin references pin implementation and test links to reviewed files", ()
     assert.ok(page.includes("../compatibility.md#version-and-verification"), slug);
   }
 });
+
+test("every built-in plugin has its picture on its reference page and in the README table", () => {
+  const rows = readFileSync("../README.md", "utf8").split("\n");
+  for (const { slug } of FIRST_PARTY_PLUGINS) {
+    const page = readFileSync(`docs/reference/plugins/${slug}.md`, "utf8");
+    assert.ok(page.includes(`<PluginShot slug="${slug}" />`), slug);
+    const row = rows.find((line) => line.startsWith("|") && line.includes(`/plugins/${slug}/)`));
+    for (const theme of ["light", "dark"]) {
+      assert.ok(row?.includes(`"web/static/img/plugins/${slug}-${theme}.webp"`), `${slug}-${theme}`);
+    }
+  }
+});

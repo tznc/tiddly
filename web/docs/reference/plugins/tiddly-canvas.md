@@ -8,6 +8,8 @@ sidebar_label: "Canvas"
 
 Read positions from a canvas data tiddler and trace links back to their source notes.
 
+<PluginShot slug="tiddly-canvas" />
+
 **Plugin**  `$:/plugins/tiddly-canvas`
 
 **Current build** · Without the pane, inspect the layout as JSON and use ordinary backlinks to follow edges.

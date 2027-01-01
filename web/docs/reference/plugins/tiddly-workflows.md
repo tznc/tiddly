@@ -8,6 +8,8 @@ sidebar_label: "Workflows"
 
 Define a workflow with trigger fields and a JSON list of actions that Tiddly runs in order.
 
+<PluginShot slug="tiddly-workflows" />
+
 **Plugin**  `$:/plugins/tiddly-workflows`
 
 **Preview feature** · Off by default. Turn on **Workflows** in **Settings → Plugins**, then open **Workflows** in the sidebar. While it is off, enabled workflows do not run.

@@ -8,6 +8,8 @@ sidebar_label: "Trees"
 
 Query a tree by root, identify immediate children and preserve sibling order.
 
+<PluginShot slug="tiddly-tree" />
+
 **Plugin**  `$:/plugins/tiddly-tree`
 
 **Preview feature** · Off by default. Turn on **Trees** in **Settings → Plugins**, then choose **New…**, **Tree**. Without the tree view, the root and parent fields remain queryable with core filters.

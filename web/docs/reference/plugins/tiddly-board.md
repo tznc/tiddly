@@ -8,6 +8,8 @@ sidebar_label: "Boards"
 
 A board shows existing notes as cards in columns. The board itself is an ordinary note, so it still reads well where the plugin is off.
 
+<PluginShot slug="tiddly-board" />
+
 **Plugin**  `$:/plugins/tiddly-board`
 
 **Feature preview** · Turn on Boards in Settings, under Plugins.
