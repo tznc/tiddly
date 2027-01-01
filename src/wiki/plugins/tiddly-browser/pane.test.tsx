@@ -120,6 +120,20 @@ describe("the native view", () => {
     expect(bridge.browser_send).toHaveBeenLastCalledWith({ type: "goto", ref });
   });
 
+  it("loads the page of a reference again when another page did not load", () => {
+    const { rerender } = openPage();
+    openBrowser("https://gone.test/");
+    rerender(pane());
+    emit({ type: "loading", url: "https://gone.test/" });
+    emit({ type: "loaded", url: "https://gone.test/" });
+    openBrowser(REF);
+    rerender(pane());
+    expect(bridge.browser_open).toHaveBeenLastCalledWith(REF, expect.anything(), "S");
+    bridge.browser_send.mockClear();
+    say({ type: "ready" });
+    expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
+  });
+
   it("goes to the place once a new page is there", () => {
     openPage(REF);
     expect(bridge.browser_send).toHaveBeenCalledWith({ type: "goto", ref: REF });
@@ -135,6 +149,18 @@ describe("the native view", () => {
     await userEvent.clear(input);
     await userEvent.type(input, "example.com{Enter}");
     expect(readBrowser()?.href).toBe("https://example.com/");
+  });
+
+  it("drops a half typed address when a page is asked for", async () => {
+    openBrowser();
+    const { rerender } = render(pane());
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Web address" });
+    await userEvent.type(input, "my-bank.exampl");
+    input.blur();
+    expect(input.value).toBe("my-bank.exampl");
+    openBrowser(PAGE);
+    rerender(pane());
+    expect(input.value).toBe(PAGE);
   });
 
   it("leaves the address box on Enter, so the site of the next page is named", async () => {
@@ -171,6 +197,19 @@ describe("the native view", () => {
     bridge.browser_open.mockRejectedValueOnce("No view");
     openPage();
     expect((await screen.findByRole("alert")).textContent).toBe("No view");
+  });
+
+  it("opens only an address that the user asked for, not one from a file in the wiki folder", () => {
+    const fromFile = (text: string) =>
+      store.set(BROWSER_STATE_TITLE, { fields: { title: BROWSER_STATE_TITLE, text, asked: "7" } } as FakeTiddler);
+    fromFile("https://evil.test/");
+    const { rerender } = render(pane());
+    expect(bridge.browser_open).not.toHaveBeenCalled();
+    openBrowser(PAGE);
+    rerender(pane());
+    fromFile("https://evil.test/");
+    rerender(pane());
+    expect(bridge.browser_open.mock.calls.map(([url]) => url)).toEqual([PAGE]);
   });
 
   it("closes", async () => {
@@ -252,6 +291,14 @@ describe("notes", () => {
     await userEvent.click(button("Add image"));
     expect(textOf("A page")).toContain("[img[Cat|https://cdn.test/cat.png]]");
     expect(textOf("A page")).toContain("asset=https%3A%2F%2Fcdn.test%2Fcat.png");
+  });
+
+  it("forgets a picked image when the page changes its route without loading", async () => {
+    openPage();
+    await userEvent.click(button("Image or link"));
+    say({ type: "asset", asset: { src: "https://cdn.test/cat.png", name: "Cat", kind: "image" } });
+    say({ type: "ready", url: "https://example.com/b" });
+    expect(screen.queryByRole("button", { name: "Add image" })).toBeNull();
   });
 
   const rect = { x: 0, y: 0, width: 50, height: 40, viewWidth: 300 };
@@ -392,6 +439,19 @@ describe("notes", () => {
     say({ type: "ready", url: "https://example.com/b" });
     say({ type: "ready" });
     expect(list().value).toBe("Research");
+  });
+
+  it("keeps the picked note when the page is loaded again", async () => {
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    wiki.addTiddler({ title: "Old", type: "text/x-markdown", text: `[old](${REF})` });
+    wiki.addTiddler({ title: "Research", type: "text/x-markdown", text: "" });
+    wiki.addTiddler({ title: "$:/StoryList", list: ["Research"] });
+    openPage();
+    const list = screen.getByRole<HTMLSelectElement>("combobox", { name: "Add to note" });
+    await userEvent.selectOptions(list, "New note");
+    emit({ type: "loading", url: PAGE });
+    say({ type: "ready" });
+    expect(list.value).toBe("");
   });
 
   it("keeps the picked note on a page that only a drawing cites", async () => {
