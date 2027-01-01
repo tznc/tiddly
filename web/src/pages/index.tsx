@@ -4,7 +4,7 @@ import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import Layout from "@theme/Layout";
 import ThemedImage from "@theme/ThemedImage";
 import type { ReactNode } from "react";
-import AppWindow, { PhoneWindow } from "../components/AppWindow";
+import HeroShowcase from "../components/HeroShowcase";
 import JsonLd from "../components/JsonLd";
 import { Hosted, LocalFiles, Workshop } from "../components/Highlights";
 import { AiNative, Close, Demo, Questions } from "../components/HomeSections";
@@ -95,16 +95,7 @@ export default function Home(): ReactNode {
             <DiscordGlyph />
             Join the Community
           </Link>
-          <div className={styles.stage} data-testid="hero-stage">
-            <div className={styles.canvas}>
-              <div className={styles.frame}>
-                <AppWindow />
-              </div>
-              <div className={styles.phone}>
-                <PhoneWindow />
-              </div>
-            </div>
-          </div>
+          <HeroShowcase />
         </div>
         {video && <Demo video={video} />}
         <LocalFiles />

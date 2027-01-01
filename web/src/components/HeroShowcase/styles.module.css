@@ -1,0 +1,32 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 32px;
+  width: 100%;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 600 15px / 1.5 var(--font-text);
+}
+.grid img {
+  width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-md);
+}
+
+.preview {
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-weight: 400;
+  font-size: var(--t-label);
+}
+
+@media (max-width: 639px) {
+  .grid {
+    gap: 16px;
+    margin-top: 32px;
+  }
+}

@@ -1,4 +1,4 @@
-/* Layout F: a centred hero on the paper ground, with the desktop and phone apps below it. */
+/* Layout F: a centred hero on the paper ground, with pictures of the app below it. */
 .hero {
   display: flex;
   flex-direction: column;
@@ -123,48 +123,6 @@
   color: var(--color-ink);
 }
 
-/* The showcase is drawn on a fixed canvas (--cw by --ch px) and scaled to the stage's width, so
-   the desktop window and the phone are shown whole at every size. The phone overlaps the window's
-   right side. tan(atan2(a, b)) is a / b as a number. */
-.stage {
-  --cw: 1200;
-  --ch: 760;
-  container-type: inline-size;
-  position: relative;
-  width: 100%;
-  aspect-ratio: var(--cw) / var(--ch);
-  margin-top: 40px;
-}
-
-.canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: calc(var(--cw) * 1px);
-  height: calc(var(--ch) * 1px);
-  transform-origin: 0 0;
-  scale: tan(atan2(100cqw, calc(var(--cw) * 1px)));
-}
-
-.frame {
-  position: absolute;
-  inset: 48px 0 0;
-  padding: 28px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--r-xl);
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--color-ink) 7%, var(--color-surface)),
-    var(--color-surface) 46%
-  );
-}
-
-.phone {
-  position: absolute;
-  top: 0;
-  right: 64px;
-}
-
 /* Entrance, once on load. The tokens set --dur-enter to 0 under reduced motion. */
 @keyframes enter {
   from {
@@ -197,9 +155,6 @@
 }
 .hero > :nth-child(8) {
   animation-delay: 380ms;
-}
-.phone {
-  animation: enter var(--dur-enter) var(--ease-out) 420ms both;
 }
 
 @media (max-width: 1023px) {
@@ -235,22 +190,5 @@
 
   .btn {
     justify-content: center;
-  }
-
-  /* On a phone, a narrower canvas: the phone app stands in front of a smaller desktop window. */
-  .stage {
-    --cw: 760;
-    --ch: 620;
-    margin-top: 32px;
-  }
-  .frame {
-    inset: 0 auto auto 0;
-    width: 700px;
-    height: 417px;
-    padding: 20px;
-  }
-  .phone {
-    top: 60px;
-    right: 0;
   }
 }

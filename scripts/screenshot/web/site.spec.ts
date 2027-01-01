@@ -50,10 +50,6 @@ test("home: the hero", async ({ page }, info) => {
     .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
   expect(icons).toHaveLength(5);
   expect(new Set(icons).size, "macOS and iOS share the Apple mark").toBe(4);
-  await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
-  await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
-  await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toHaveAttribute("src", /\/hero\/desktop-/);
-  await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toHaveAttribute("src", /\/hero\/phone-/);
   const stage = page.getByTestId("hero-stage");
   await page.waitForFunction(() =>
     document
@@ -61,19 +57,29 @@ test("home: the hero", async ({ page }, info) => {
       .getAnimations({ subtree: true })
       .every((a) => a.playState === "finished"),
   );
-  await expect(stage).toHaveCSS("mask-image", "none");
-  for (const name of [/^The Tiddly window/, /^The Tiddly phone app/]) {
-    const [s, b] = [await stage.boundingBox(), await page.getByRole("img", { name }).boundingBox()];
-    expect(b!.y + b!.height).toBeLessThanOrEqual(s!.y + s!.height + 1);
-    expect(b!.x).toBeGreaterThanOrEqual(0);
-    expect(b!.x + b!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const pictures = stage.getByRole("img");
+  await expect(pictures).toHaveCount(10);
+  const boxes = await Promise.all((await pictures.all()).map(async (picture) => (await picture.boundingBox())!));
+  expect(new Set(boxes.map((b) => Math.round(b.x))).size, "columns").toBe(2);
+  for (const b of boxes) {
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   }
+  expect(boxes[1]!.x - boxes[0]!.x - boxes[0]!.width, "space between pictures").toBeGreaterThanOrEqual(16);
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
       "The h1 reads as a personal knowledge operating system and fits without an orphaned word. The sub-line says Tiddly is a PKM app built on TiddlyWiki, fully programmable and fully customizable, then says it is Markdown and Org-mode compatible. Under it: a plum Open Tiddly Web button, an outlined Read the docs button, then 'Or download the full app:' over a button for each of the five platforms with its own mark (Apple, Windows, Tux, Apple, Android), Android with a small Preview tag and iOS greyed out with a Soon tag. Last, a Join the Community link button with the Discord mark, underlined and in the link colour.",
-      "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
+    ],
+  });
+  await stage.scrollIntoViewIfNeeded();
+  await page.waitForLoadState("networkidle");
+  await capture(page, {
+    name: `home-01b-hero-grid-${info.project.name}`,
+    expectations: [
+      "Named close-ups of the app in two columns with even gaps.",
+      "Those behind a feature preview have a Preview tag.",
     ],
   });
 });
