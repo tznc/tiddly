@@ -135,7 +135,7 @@ describe("Words typed just before the note is left", () => {
     openNote(iframeWin, "Host");
     const inner = await waitFor(() => {
       const found = iframeBody.querySelector<Live>('[data-tiddler-title="Host"] .ProseMirror');
-      expect(found).toBeTruthy();
+      expect(found?.textContent).toBe("a first");
       return found!;
     });
     inner.editor.commands.focus("end");

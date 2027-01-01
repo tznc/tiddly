@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { clipMarkup, findRefs, imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
 import { addClip } from "./notes";
 import { buildRef } from "./page-ref";
+import { CITATION_PATTERN } from "../tiddly-cite/citations";
 import { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { installWiki } from "./test-wiki";
 
@@ -143,6 +144,88 @@ describe.each(["text/vnd.tiddlywiki", "text/x-markdown"])("in a %s note", (type)
   it("finds its references again", () => {
     const text = `${quoteMarkup(type, "a", "P", REF)}\n${linkMarkup(type, "Q", "https://other.test/#:~:text=c")}`;
     expect(findRefs(text)).toEqual([REF, "https://other.test/#:~:text=c"]);
+  });
+});
+
+describe("page words in a wikitext note", () => {
+  const TYPE = "text/vnd.tiddlywiki";
+  const stored = (text: string) => quoteMarkup(TYPE, text, "Page", REF).split("\n")[1];
+  const sharedPage = new JSDOM("").window.document.body;
+  const shown = (text: string) => {
+    const note = quoteMarkup(TYPE, text, "Page", REF);
+    sharedPage.innerHTML = tw.wiki.renderText("text/html", TYPE, note);
+    const quote = sharedPage.querySelector("blockquote")!;
+    quote.lastElementChild!.remove();
+    expect(
+      [...quote.querySelectorAll("*")].map((el) => el.outerHTML).filter((html) => !html.startsWith("<p>")),
+    ).toEqual([]);
+    expect(stored(text)).not.toMatch(new RegExp(CITATION_PATTERN.source));
+    return quote.textContent?.trim().replace(/\s+/g, " ");
+  };
+  const plain = (text: string) => text.trim().replace(/\s+/g, " ");
+
+  it.each([
+    "at 10:30 sharp",
+    "JavaScript",
+    "use JavaScript/TypeScript at 10:30",
+    "Note:text and a::b",
+    "ÉcoleNationale",
+  ])("keeps the words searchable: %s", (text) => {
+    expect(stored(text).replace(/~/g, "")).toBe(text);
+    expect(shown(text)).toBe(text);
+  });
+
+  const CASES = [
+    "~JavaScript ~~JavaScript ~~~JavaScript a~JavaScript é~JavaScript",
+    "~~JavaScript~~ ~10:30 ~http://a.test ~$:/x",
+    "1JavaScript _JavaScript -JavaScript éJavaScript /JavaScript .JavaScript 'JavaScript'",
+    "JavaScript at the line start, ABcD, straßeHalle, Ünit ÜnitTest",
+    "http://a.test https:x HTTPS://A.TEST HtTp:x mailto:a@b.test data:text/plain,x javascript:alert(1)",
+    "file:/x ftp:x irc:x news:x skype:x metadata:x data:<b> http:[x] news:&amp;",
+    ": not a definition",
+    "  * not a list",
+    "  ! not a heading",
+    "$:/config/x ~$:/x $:x",
+    "((version)) (((a))) ((a||,))",
+    "ask @alice or @@bob, mail a@b.test at @10:30",
+    "@JavaScript and [@key]",
+  ];
+  it.each(CASES)("shows page text as it was, with no link or widget: %s", (text) => {
+    expect(shown(text)).toBe(plain(text));
+  });
+
+  it("shows the same words with CamelCase links off", () => {
+    tw.wiki.addTiddler({ title: "$:/config/WikiParserRules/Inline/wikilink", text: "disable" });
+    const text = "JavaScript ~JavaScript ~~JavaScript";
+    expect(shown(text)).toBe(text);
+    tw.wiki.addTiddler({ title: "$:/config/WikiParserRules/Inline/wikilink", text: "enable" });
+  });
+
+  it("shows random page text as it was", () => {
+    const parts = [
+      ..."~/_-$@!*#;:.'\"=,^+?%&<>(){}[]`|\\ aZ1é".split(""),
+      "JavaScript",
+      "ÉcoleNationale",
+      "ABcD",
+      "http:",
+      "HTTPS:",
+      "mailto:",
+      "data:",
+      "file:",
+      "$:/",
+      "10:30",
+      "~~",
+      "((",
+      "  ",
+      "::",
+      "x@y.com",
+    ];
+    let seed = 7;
+    const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    for (let n = 0; n < 2000; n++) {
+      const text = Array.from({ length: 1 + next(8) }, () => parts[next(parts.length)]).join("");
+      if (text.trim()) expect(shown(text), JSON.stringify(text)).toBe(plain(text));
+    }
   });
 });
 

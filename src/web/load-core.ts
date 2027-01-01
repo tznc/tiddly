@@ -6,6 +6,8 @@ import type { SavedWiki } from "./wiki-storage";
 export type WasmCore = {
   invoke: (cmd: string, args: string) => string;
   exportFiles?: () => string;
+  /** The files changed since the last call, as `exportFiles` gives them; null for a removed one. */
+  takeChanges?: () => string;
   exportSecrets?: () => string;
   importSecrets?: (secrets: string) => void;
   exportApprovalKey?: () => string;
@@ -16,7 +18,7 @@ export type WasmCore = {
 
 type CoreModule = {
   default: () => Promise<unknown>;
-  WebCore: { new (): WasmCore; fromFiles?: (files: string) => WasmCore };
+  WebCore: { new (): WasmCore; fromFiles?: (files: string) => WasmCore; prototype?: Partial<WasmCore> };
 };
 
 const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackIgnore: true */ /* @vite-ignore */ url);
@@ -26,13 +28,14 @@ const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackI
  * record cannot be read: a fresh wiki would then be saved over it. */
 export const loadWebCore = async (
   base: string,
-  loadSaved: (key: keyof SavedWiki) => Promise<SavedWiki[keyof SavedWiki] | undefined>,
+  loadSaved: (key: keyof SavedWiki, spliced?: boolean) => Promise<SavedWiki[keyof SavedWiki] | undefined>,
   importModule: (url: string) => Promise<CoreModule> = importAtRuntime,
 ): Promise<WasmCore> => {
   const core = await importModule(`${base}core/tiddly_web_core.js`);
   await core.default();
-  const { fromFiles } = core.WebCore;
-  const files = await loadSaved("files");
+  const { fromFiles, prototype } = core.WebCore;
+  // A core with takeChanges reads the changes appended to the base (wiki-storage.ts).
+  const files = await loadSaved("files", !!prototype?.takeChanges);
   const wiki = files !== undefined && fromFiles ? fromFiles(files as string) : new core.WebCore();
   const secrets = await loadSaved("secrets");
   try {
