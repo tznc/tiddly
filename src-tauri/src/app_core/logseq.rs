@@ -21,7 +21,7 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 
 use super::{
     line_breaks,
-    obsidian::{titles, write_like},
+    obsidian::{set_dates, titles, write_like},
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -507,17 +507,7 @@ pub(crate) fn read_page_file(
         fields.insert(key, value);
     }
 
-    let metadata = fs::metadata(path).ok();
-    if let Some(created) = created(path) {
-        fields
-            .entry("created".to_string())
-            .or_insert_with(|| format_tw_timestamp(created));
-    }
-    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields
-            .entry("modified".to_string())
-            .or_insert_with(|| format_tw_timestamp(modified));
-    }
+    set_dates(&mut fields, path);
 
     let head = &normalized[..normalized.len() - body.len()];
     heads.insert(path.to_path_buf(), head.to_string());
