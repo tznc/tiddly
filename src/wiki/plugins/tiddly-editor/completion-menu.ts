@@ -99,6 +99,8 @@ export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() 
     typeText(field, insert);
     field.setSelectionRange(from + caret, from + caret);
     taking = false;
+    // `tag[` goes on to the notes.
+    update(field);
   };
 
   const draw = (found: NonNullable<typeof open>) => {
@@ -135,7 +137,7 @@ export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() 
     const found = complete(before + value + after, before.length + caret, names);
     const typed = found && value.slice(found.from - before.length, caret);
     // A space or a bracket of its own does not open the menu, or Enter would type a name in place of a new line.
-    const starts = typed || /<[$/]?$/.test(before + value.slice(0, caret));
+    const starts = typed || /(?:<[$/]?|<<|\{\{|\[|\\)$/.test(before + value.slice(0, caret));
     if (!found || (!asked && !starts) || found.options.some(({ insert }) => insert === typed)) return close();
     draw({ ...found, from: found.from - before.length, to: caret, field, names });
   };

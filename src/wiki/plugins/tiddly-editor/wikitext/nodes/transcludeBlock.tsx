@@ -104,6 +104,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       <label className="flex items-center gap-2">
         <span className="w-16 shrink-0 text-muted-foreground">Note</span>
         <input
+          data-complete="{{|}}"
           value={title}
           onChange={(event) => updateAttributes({ title: event.target.value })}
           placeholder="Note title"
@@ -113,6 +114,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       <label className="flex items-center gap-2">
         <span className="w-16 shrink-0 text-muted-foreground">Template</span>
         <input
+          data-complete="{{|}}"
           value={template}
           onChange={(event) => updateAttributes({ template: event.target.value })}
           placeholder="optional"

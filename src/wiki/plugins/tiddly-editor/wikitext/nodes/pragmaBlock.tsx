@@ -13,6 +13,7 @@ function PragmaBlockView({ node, updateAttributes, editor }: NodeViewProps) {
     >
       <div className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Pragma</div>
       <textarea
+        data-complete="|"
         value={source}
         readOnly={!editor.isEditable}
         onChange={(event) => updateAttributes({ source: event.target.value })}

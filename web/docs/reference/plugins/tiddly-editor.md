@@ -25,7 +25,19 @@ Before it opens a note, the editor writes the note back in memory and compares h
 
 ## Code completion
 
-In an HTML block and in a note's plain source, a menu at the cursor completes what you type: HTML tags, widgets, their attributes, and the closing tag after `</`. The widgets are those of your wiki, with the ones from plugins. Enter or Tab takes the selected name, the arrow keys move, and Escape closes the menu. Ctrl+Space opens it.
+In a note's plain source and in HTML, widget, macro, transclusion and pragma blocks, a menu at the cursor completes what you type. The names are those of your wiki, with the ones from plugins and from the note itself.
+
+| After | The menu offers |
+| --- | --- |
+| `<` or `</` | HTML tags, or the tag to close |
+| `<$` | Widgets |
+| A space in a tag | Its attributes, once you type a letter |
+| `<<` | Macros, procedures, functions and variables, then their parameters |
+| `[` in a filter | Filter operators, then note titles after `tag[` |
+| `{{` or `[[` | Note titles |
+| `\` at the start of a line | Pragmas |
+
+Enter or Tab takes the selected name, the arrow keys move, and Escape closes the menu. Ctrl+Space opens it.
 
 ## Links
 

@@ -1,10 +1,19 @@
-// What completion of HTML and widget source shares: the names, an option, and the tag around the caret.
+// What completion of HTML and wikitext source shares: the names, an option, and the tag around the caret.
+
+export interface Call {
+  name: string;
+  params: string[];
+}
 
 /** The names that the wiki knows. Each is read only when the caret is where it can stand. */
 export interface Names {
+  /** Macros, procedures, functions and other variables. */
+  calls(): Call[];
   /** Widgets, without the `$`. */
   widgets(): string[];
   attributes(widget: string): string[];
+  operators(): string[];
+  titles(): string[];
 }
 
 export interface Completion {

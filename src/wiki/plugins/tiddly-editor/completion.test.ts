@@ -4,8 +4,15 @@ import { complete } from "./completion";
 import type { Names } from "./completion-core";
 
 const names: Names = {
+  calls: () => [
+    { name: "toc", params: ["tag", "sort"] },
+    { name: "toc-tabbed", params: ["tag"] },
+    { name: "version", params: [] },
+  ],
   widgets: () => ["action-log", "button", "link", "list"],
   attributes: (widget) => (widget === "list" ? ["filter", "template"] : []),
+  operators: () => ["tag", "tagging", "sort"],
+  titles: () => ["Getting Started", "Book list", "Pros|cons"],
 };
 
 const completeAt = (source: string) => {
@@ -68,6 +75,56 @@ describe("complete", () => {
     ]);
     expect(takeAt("<div>a</|", "div")).toBe("<div>a</div>|");
     expect(completeAt("a</|").labels).toEqual([]);
+  });
+
+  it.each([
+    ["<<to|", "toc", "<<toc |>>"],
+    ["<<ver|", "version", "<<version>>|"],
+    ["<<to|>>", "toc", "<<toc|>>"],
+    ["<<toc ta|>>", "tag", '<<toc tag:"|">>'],
+    ['<<toc tag:"a b" |>>', "sort", '<<toc tag:"a b" sort:"|">>'],
+    ["<$list filter=<<to|", "toc", "<$list filter=<<toc |>>"],
+  ])("completes the macro call in %s", (source, label, result) => {
+    expect(takeAt(source, label)).toBe(result);
+  });
+
+  it("offers what the text itself defines", () => {
+    expect(takeAt('\\procedure greet(who, how:"Hi")\nHi\n\\end\n<<gre|', "greet")).toContain("<<greet |>>");
+    expect(completeAt('\\define greet(who, how:"Hi, you")\n<<greet |>>').labels).toEqual(["who", "how"]);
+  });
+
+  it.each([
+    ['<$list filter="[ta|">', "tag", '<$list filter="[tag[|]">'],
+    ['<$list filter="[tag[a]!so|">', "sort", '<$list filter="[tag[a]!sort[|]">'],
+    ['<$list filter="[tag<toc>so|">', "sort", '<$list filter="[tag<toc>sort[|]">'],
+    ['<$list filter="[tag[boo|]]">', "Book list", '<$list filter="[tag[Book list|]]">'],
+    ['<$list filter="[tag<to|">', "toc", '<$list filter="[tag<toc>|">'],
+    ["{{{ [so|", "sort", "{{{ [sort[|]"],
+  ])("completes the filter in %s", (source, label, result) => {
+    expect(takeAt(source, label)).toBe(result);
+  });
+
+  it.each([
+    ["{{boo|", "Book list", "{{Book list}}|"],
+    ["[[get|]]", "Getting Started", "[[Getting Started|]]"],
+    ["[[see|]]", "", ""],
+    ["[[text/get|", "", ""],
+  ])("completes the note title in %s", (source, label, result) => {
+    if (label) expect(takeAt(source, label)).toBe(result);
+    else expect(completeAt(source).labels).toEqual([]);
+  });
+
+  it("puts the caret after a title with a bar in it", () => {
+    expect(complete("{{pro", 5, names)?.options).toEqual([{ label: "Pros|cons", insert: "Pros|cons}}", caret: 11 }]);
+  });
+
+  it("completes the note title after a link's text", () => {
+    expect(complete("[[a|get", 7, names)?.options.map(({ insert }) => insert)).toEqual(["Getting Started]]"]);
+  });
+
+  it("completes a pragma at the start of a line", () => {
+    expect(takeAt("\\proc|", "\\procedure")).toBe("\\procedure |()\n\n\\end");
+    expect(completeAt("a \\proc|").labels).toEqual([]);
   });
 
   it.each(["plain|", "a < b|", "<div>text|", '<div class="ab|">', "<<<\nquote|", "```js\nif (a <b|\n```"])(
