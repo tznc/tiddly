@@ -1017,6 +1017,31 @@
         "A faster check needs a second record of used file names. If it went out of step, a new note could take another note's file"
       ],
       "state": "declined"
+    },
+    "reminders": {
+      "findings": [
+        "views16"
+      ],
+      "confirmed": true,
+      "pullRequest": 1476,
+      "review": "pass in round 1",
+      "numbers": [
+        {
+          "what": "CPU per key, 500 reminders",
+          "before": "87-108 ms",
+          "after": "37-46 ms; 9-10 ms with #1451 too"
+        },
+        {
+          "what": "CPU per key, 100 reminders",
+          "before": "24-28 ms",
+          "after": "12-16 ms"
+        }
+      ],
+      "left": [
+        "On main too: text typed and not saved is lost when you leave the page",
+        "Not checked in WebKit"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
