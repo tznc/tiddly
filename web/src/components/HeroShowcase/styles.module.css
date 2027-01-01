@@ -1,19 +1,42 @@
-.grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 32px;
+.showcase {
   width: 100%;
-  margin: 40px 0 0;
-  padding: 0;
-  list-style: none;
-  font: 600 15px / 1.5 var(--font-text);
+  max-width: 960px;
+  margin-top: 40px;
 }
-.grid img {
+
+.shot {
+  vertical-align: top;
   width: 100%;
   height: auto;
-  margin-bottom: 8px;
   border: 1px solid var(--color-line);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+.caption p {
+  min-width: 17em;
+  margin: 0;
+  font: 600 16px / 1.5 var(--font-text);
+}
+.caption button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--color-ink);
+  font: 500 16px / 1 var(--font-text);
+  cursor: pointer;
+}
+.caption button:hover {
+  border-color: var(--color-ink);
 }
 
 .preview {
@@ -24,9 +47,55 @@
   font-size: var(--t-label);
 }
 
+.strip {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  padding: 4px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+}
+.strip button {
+  flex: 1 0 76px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-md);
+  background: none;
+  cursor: pointer;
+}
+.strip button:hover {
+  border-color: var(--color-ink);
+}
+.strip button[aria-selected="true"] {
+  border-color: var(--color-action);
+  box-shadow: 0 0 0 2px var(--color-action);
+}
+.strip button:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+.strip img {
+  vertical-align: top;
+  width: 100%;
+  height: auto;
+}
+
 @media (max-width: 639px) {
-  .grid {
-    gap: 16px;
+  .showcase {
     margin-top: 32px;
+  }
+  .caption {
+    gap: 8px;
+  }
+  .caption p {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip {
+    scroll-behavior: auto;
   }
 }

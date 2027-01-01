@@ -57,15 +57,27 @@ test("home: the hero", async ({ page }, info) => {
       .getAnimations({ subtree: true })
       .every((a) => a.playState === "finished"),
   );
-  const pictures = stage.getByRole("img");
-  await expect(pictures).toHaveCount(10);
-  const boxes = await Promise.all((await pictures.all()).map(async (picture) => (await picture.boundingBox())!));
-  expect(new Set(boxes.map((b) => Math.round(b.x))).size, "columns").toBe(2);
-  for (const b of boxes) {
-    expect(b.x).toBeGreaterThanOrEqual(0);
-    expect(b.x + b.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  }
-  expect(boxes[1]!.x - boxes[0]!.x - boxes[0]!.width, "space between pictures").toBeGreaterThanOrEqual(16);
+  const shot = stage.getByRole("tabpanel").getByRole("img");
+  const thumbnails = stage.getByRole("tab");
+  await expect(thumbnails).toHaveCount(10);
+  await expect(shot).toHaveAttribute("src", /agents-/);
+  await thumbnails.nth(2).click();
+  await expect(shot).toHaveAttribute("src", /excalidraw-/);
+  await page.keyboard.press("ArrowRight");
+  await expect(stage.getByRole("tab", { selected: true })).toHaveAccessibleName("Hierarchical tags and boards");
+  await expect(stage.getByRole("tab", { selected: true })).toBeFocused();
+  await stage.getByRole("button", { name: "Next feature" }).click();
+  await expect(shot).toHaveAttribute("src", /canvas-/);
+  await thumbnails.first().click();
+  await stage.getByRole("button", { name: "Previous feature" }).click();
+  await expect(shot).toHaveAttribute("src", /citations-/);
+  await expect(thumbnails.last(), "the strip follows the selection").toBeInViewport({ ratio: 0.9 });
+  const [large, small] = [(await shot.boundingBox())!, (await thumbnails.last().boundingBox())!];
+  expect(large.width).toBeGreaterThan(small.width * 4);
+  expect(small.y).toBeGreaterThan(large.y + large.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await stage.getByRole("button", { name: "Next feature" }).click();
+  await page.evaluate(() => window.scrollTo(0, 0));
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
@@ -76,10 +88,10 @@ test("home: the hero", async ({ page }, info) => {
   await stage.scrollIntoViewIfNeeded();
   await page.waitForLoadState("networkidle");
   await capture(page, {
-    name: `home-01b-hero-grid-${info.project.name}`,
+    name: `home-01b-hero-showcase-${info.project.name}`,
     expectations: [
-      "Named close-ups of the app in two columns with even gaps.",
-      "Those behind a feature preview have a Preview tag.",
+      "One large picture of a feature, its name between two arrow buttons, and a row of small thumbnails below.",
+      "The thumbnail of the large picture has a plum ring.",
     ],
   });
 });
