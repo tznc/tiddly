@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { showNotice } from "../lib/notice";
+import { showNotice, UNSAVED_EVENT, type Unsaved } from "../lib/notice";
 import { installNotice } from "./notice";
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -71,5 +71,48 @@ describe("notice", () => {
     expect(hint()).not.toBeNull();
     await show("Nothing to undo");
     expect(hint()).toBeNull();
+  });
+
+  describe("of changes that are not saved", () => {
+    const FULL = "No space left on device (os error 28)";
+    const TEXT = "Not saved: No space left on device. Retrying…";
+    const report = (...failed: Unsaved) =>
+      act(async () => void window.dispatchEvent(new CustomEvent(UNSAVED_EVENT, { detail: failed })));
+    const shown = () => screen.getByRole("status").querySelector("span")?.textContent ?? "";
+    const close = () => fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    afterEach(() => report());
+
+    it("stays until all are saved, and comes back after another notice", async () => {
+      await report(["A", FULL]);
+      await wait(60_000);
+      expect(shown()).toBe(TEXT);
+      await show("Marked done");
+      expect(shown()).toBe("Marked done");
+      await wait(8000);
+      expect(shown()).toBe(TEXT);
+      await report();
+      expect(shown()).toBe("");
+    });
+
+    it("stays closed while the same saves fail, and shows for another note or reason", async () => {
+      await report(["A", FULL]);
+      close();
+      await report(["A", FULL]);
+      expect(shown()).toBe("");
+      await report(["A", FULL], ["B", FULL]);
+      expect(shown()).toBe(TEXT);
+      close();
+      await report(["A", FULL], ["B", "Permission denied."]);
+      expect(shown()).toBe("Not saved: Permission denied. Retrying…");
+      close();
+      await report();
+      await report(["A", FULL]);
+      expect(shown()).toBe(TEXT);
+    });
+
+    it("leaves a missing wiki folder to the notice of the shell", async () => {
+      await report(["A", "Cannot find the wiki folder /w/tiddlers."]);
+      expect(shown()).toBe("");
+    });
   });
 });
