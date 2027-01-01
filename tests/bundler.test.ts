@@ -704,6 +704,14 @@ describe("bundler: tiddly-org babel", () => {
   });
 });
 
+describe("bundler: tiddly-graph layout worker", () => {
+  it("ships the worker's code inside the graph module", async () => {
+    const code = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-graph/graph.js");
+    expect(code).toContain("new Worker(");
+    expect(code).not.toContain("__GRAPH_LAYOUT_WORKER__");
+  });
+});
+
 describe("bundler: tiddly-cite bibliography procedure", () => {
   it("ships <<bibliography>> as a global procedure inside the plugin", async () => {
     const macros = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/macros");
