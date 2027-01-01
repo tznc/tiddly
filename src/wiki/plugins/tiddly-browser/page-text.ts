@@ -23,6 +23,8 @@ export type Block = { text: string; isCode: boolean };
 export type PageIndex = {
   /** One line per block of text, with runs of white space as one space. */
   text: string;
+  /** The same text on one line, once a search made it. */
+  flat?: string;
   /** The page's text between two offsets into `text`. */
   range: (start: number, end: number) => Range;
   /** The offset of the first character at or after a point, or `text.length`. */
@@ -125,7 +127,7 @@ export const indexPage = (root: Element): PageIndex => {
 const flat = (text: string): string => text.replace(/\n/g, " ");
 
 const findQuote = (index: PageIndex, { start, end, prefix, suffix }: Quote): [number, number] | null => {
-  const text = flat(index.text);
+  const text = (index.flat ??= flat(index.text));
   // A page can be long and repeat itself, so nothing here copies the text or searches a part of it twice.
   const isSpace = (at: number) => /\s/.test(text.charAt(at));
   const isPreceded = (from: number) => {
