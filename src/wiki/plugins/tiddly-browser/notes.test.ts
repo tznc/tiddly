@@ -19,6 +19,13 @@ describe("a new note named after a page", () => {
     expect(titleFor(name)).toBe(name.slice(0, name.lastIndexOf(" ")));
   });
 
+  it.each(["$:/$:/temp/gone", "$:/ $:/temp/gone", "$:/$:/$:/temp/gone"])(
+    "is no system note when the page is %s",
+    (name) => {
+      expect(titleFor(name)).toBe("temp/gone");
+    },
+  );
+
   it("is not cut through the middle of an emoji", () => {
     expect(titleFor(`${"a".repeat(99)}😀 more`)).toBe("a".repeat(99));
   });
