@@ -147,10 +147,14 @@ fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
     let word = "[A-Za-z]*[A-Z][A-Za-z]*";
     let maths = MATHS.get_or_init(|| {
         let value = r#"(?:\{(?:[^{}]|\{[^{}]*\})*\}|"[^"]*")"#;
-        // The first branch steps over URL, DOI and file values, the second over TeX commands
-        // and `\$`, and the last finds a dollar with no partner on its line.
+        // Maths can go over a line, but not out of its field: its braces are balanced, and it has
+        // no quote.
+        let plain = r#"\\(?:.|\n)|[^$\\{}"]"#;
+        let group = format!(r"\{{(?:{plain}|\{{(?:{plain}|\{{(?:{plain})*\}})*\}})*\}}");
+        // The first branch steps over URL, DOI and file values, the next two over TeX commands,
+        // `\$` and `$$` maths, and the last finds a dollar with no partner.
         Regex::new(&format!(
-            r"(?i:\b(?:url|doi|file)\s*=\s*|\\url){value}|\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$)((?:\\[,;:! ]|~)?)({word})?|(\$)"
+            r"(?i:\b(?:url|doi|file)\s*=\s*|\\url){value}|\\(?:[A-Za-z]+|.)|\$\$(?:{plain}|{group})+\$\$|({word})?(\$(?:{plain}|{group})+\$)((?:\\[,;:! ]|~)?)({word})?|(\$)"
         ))
         .expect("a valid pattern")
     });
@@ -162,12 +166,14 @@ fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
         from = all.end();
         let price = match (found.get(2), found.get(5)) {
             (Some(math), _) => {
-                is_price(&math.as_str()[1..math.len() - 1], &text[math.end()..]).then_some(math)
+                let body = &math.as_str()[1..math.len() - 1];
+                is_price(&text[..math.start()], body, &text[math.end()..]).then_some(math)
             }
             (None, Some(lone)) => {
                 let amount = text[lone.end()..].trim_start_matches([' ', '~']);
                 let escaped = after_price == Some(lone.start())
-                    || amount.starts_with(|c: char| c.is_ascii_digit());
+                    || amount.starts_with(|c: char| c.is_ascii_digit() || c == '/')
+                    || ends_with_currency(&text[..lone.start()]);
                 escaped.then_some(lone)
             }
             _ => continue,
@@ -210,19 +216,35 @@ fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// Whether `text` ends with the letters before a dollar sign, as in `US$`.
+fn ends_with_currency(text: &str) -> bool {
+    let word = &text[text.trim_end_matches(char::is_alphanumeric).len()..];
+    ["US", "A", "AU", "C", "CA", "NZ", "HK", "S", "R"].contains(&word)
+}
+
 /// Whether the text between two dollars is an amount and the words after it, such as the `5 to US`
-/// of `US$5 to US$10`. `after` is the text that follows the second dollar.
-fn is_price(body: &str, after: &str) -> bool {
+/// of `US$5 to US$10`, or goes from one currency to the next, as in `A$/US$`. `before` and `after`
+/// are the text around the dollars.
+fn is_price(before: &str, body: &str, after: &str) -> bool {
     let amount = body.trim_start();
     let number = |c: char| c.is_ascii_digit() || ".,".contains(c);
     let rest = amount.trim_start_matches(number);
-    let tex = rest.replace(r"\%", "").contains(['\\', '^', '_']);
-    if rest.len() == amount.len() || amount.starts_with(['.', ',']) || tex {
+    if rest.replace(r"\%", "").contains(['\\', '^', '_']) {
         return false;
     }
-    if rest.is_empty() {
-        // In `$10$^{*}$` the second dollar opens the maths.
-        return after.starts_with(['^', '_']);
+    let digits = amount.starts_with(|c: char| c.is_ascii_digit());
+    if ends_with_currency(before) && (digits || ends_with_currency(body)) {
+        return true;
+    }
+    if !digits {
+        return false;
+    }
+    // In `$10$^{*}$` the second dollar opens the maths.
+    if after.starts_with(['^', '_']) {
+        return true;
+    }
+    if rest.trim().is_empty() {
+        return false;
     }
     let words = rest
         .split(|c: char| !c.is_alphabetic())
@@ -1255,6 +1277,39 @@ mod tests {
             ("From $5-$10 a day", "From $5-$10 a day"),
         ] {
             assert_eq!(bib_title(tex), shown);
+        }
+        for title in [
+            "Forecasting the A$/US$ exchange rate",
+            "The US$/£ and US$/€ exchange rates",
+            "SMEs and US$1M-US$5M loans",
+            "From US$100-US$200",
+            "US$-denominated and A$-denominated debt",
+            "Pricing of US$-denominated debt",
+            "US$ 20,000 a year",
+            "The $/£ exchange rate",
+        ] {
+            assert_eq!(bib_title(title), title);
+        }
+        assert_eq!(bib_title("The US$ 1,000 $n$-gram"), "The US$ 1,000 n-gram");
+        assert_eq!(bib_title("Carbon at $50/tCO$_2$"), "Carbon at $50/tCO₂");
+        // Maths that pads a number or goes over a line.
+        for (tex, kept) in [
+            (
+                r"Solutions of the $ 2 $-D equations in $ \mathbb{R}^2 $",
+                "equations in",
+            ),
+            ("On $ 2 $D and $ 3 $D flows", "D flows"),
+            (
+                "Graphs of girth $5 $, $6 $ and $7 $",
+                "Graphs of girth 5, 6 and 7",
+            ),
+            ("Rank of $2\n\\times 2$ matrices", "Rank of 2"),
+            ("Flux of $10^{-3}\n\\pm 1$ and $x$", "and x"),
+            ("The $$K$$3 case", "3 case"),
+            ("Studies of $p p\n\\to X$ 7 TeV and $b$ jets", "and b jets"),
+        ] {
+            let title = bib_title(tex);
+            assert!(title.contains(kept), "{tex}: {title}");
         }
         // Real maths, also before a digit or around a number.
         for (tex, shown) in [
