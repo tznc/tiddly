@@ -80,12 +80,53 @@ describe("history follows a rename", () => {
     expect(history_rename).not.toHaveBeenCalled();
   });
 
+  const leaveAfterRenames = (count: number, moveMs: number) => {
+    const titles = Array.from({ length: count }, (_, index) => `N${index}`);
+    const { syncer, history_rename, rename } = setup(titles);
+    history_rename.mockImplementation(() => new Promise<void>((resolve) => setTimeout(resolve, moveMs)));
+    for (const title of titles) rename(title, `${title}!`);
+    syncer.tiddlerInfo = {};
+    const reports: (string | null)[] = [];
+    const times: number[] = [];
+    const win = new EventTarget();
+    win.addEventListener("tiddly:leaving", (event) => {
+      reports.push((event as CustomEvent<{ text: string } | null>).detail?.text ?? null);
+      times.push(Date.now());
+    });
+    const outcome = installLeaveWiki(win as unknown as Window, () => ({
+      wiki: { filterTiddlers: () => [], getTiddler: () => undefined },
+      syncadaptor: { hasStatus: true, flush: async () => {} },
+      throttleInterval: 1,
+      isDirty: () => false,
+      processTaskQueue: () => {},
+    }))(async () => "left").catch((error: Error) => error.message);
+    return { outcome, reports, times };
+  };
+
+  it("keeps saying so while the versions of a large rename move", async () => {
+    const start = Date.now();
+    const { outcome, reports, times } = leaveAfterRenames(100, 200);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(await outcome).toBe("left");
+    expect(Math.max(...times.map((time, index) => time - (times[index - 1] ?? start)))).toBeLessThan(2000);
+    expect(reports.length).toBeGreaterThan(15);
+    expect(reports.indexOf(null)).toBe(reports.length - 1);
+  });
+
+  it("gives up on a move of versions that does not come back", async () => {
+    const { outcome, reports } = leaveAfterRenames(1, 60_000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await Promise.race([outcome, "still waiting"])).toContain("takes too long");
+    expect(reports.at(-1)).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+
   it("holds a change of wiki until the versions have moved", async () => {
     const { syncer, history_rename, rename } = setup(["Recipe"]);
     const change = vi.fn(async () => expect(history_rename).toHaveBeenCalled());
     const leave = installLeaveWiki(new EventTarget() as Window, () => ({
       wiki: { filterTiddlers: () => [], getTiddler: () => undefined },
-      syncadaptor: { hasStatus: true, written: 0, flush: async () => {} },
+      syncadaptor: { hasStatus: true, flush: async () => {} },
       throttleInterval: 1,
       isDirty: () => false,
       processTaskQueue: () => {},

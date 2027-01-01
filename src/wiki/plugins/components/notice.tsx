@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { NOTICE_EVENT, NOTICE_MS, type Notice, UNSAVED_EVENT, type Unsaved } from "../lib/notice";
+import {
+  LEAVING_EVENT,
+  NOTICE_EVENT,
+  NOTICE_MS,
+  type Notice,
+  notSaved,
+  UNSAVED_EVENT,
+  type Unsaved,
+} from "../lib/notice";
 import { Button } from "./ui/button";
 
 /** The shell says this one itself. */
@@ -15,8 +23,6 @@ const useUnsavedNotice = (): Notice | null => {
   useEffect(() => {
     const onUnsaved = (event: Event) => {
       const all = (event as CustomEvent<Unsaved>).detail;
-      // The shell may still offer to close the window without saving.
-      if (!all.length) window.parent.postMessage({ type: "tiddly:all-saved" }, "*");
       const failed = all.filter(([, reason]) => !FOLDER_GONE.test(reason));
       setUnsaved(failed);
       setClosed((known) => known.filter((item) => failed.flat().includes(item)));
@@ -27,18 +33,30 @@ const useUnsavedNotice = (): Notice | null => {
 
   const news = unsaved.find((failed) => failed.some((item) => !closed.includes(item)));
   if (!news) return null;
-  const reason = news[1].replace(/ \(os error \d+\)/, "").replace(/\.$/, "");
   return {
-    text: `Not saved: ${reason}. Retrying…`,
+    text: `${notSaved(news[1])} Retrying…`,
     action: { label: "Close", run: () => setClosed(unsaved.flat()) },
   };
+};
+
+const useLeavingNotice = (): Notice | null => {
+  const [leaving, setLeaving] = useState<Notice | null>(null);
+
+  useEffect(() => {
+    const show = (event: Event) => setLeaving((event as CustomEvent<Notice | null>).detail);
+    window.addEventListener(LEAVING_EVENT, show);
+    return () => window.removeEventListener(LEAVING_EVENT, show);
+  }, []);
+
+  return leaving;
 };
 
 /** The live region is always there, because screen readers miss a region that arrives with its text. */
 const NoticeRegion = () => {
   const [passing, setNotice] = useState<Notice | null>(null);
   const unsaved = useUnsavedNotice();
-  const notice = passing ?? unsaved;
+  const leaving = useLeavingNotice();
+  const notice = leaving ?? passing ?? unsaved;
   // The time does not run while the pointer or the focus is on the notice.
   const [held, setHeld] = useState(false);
   const [byKeyboard, setByKeyboard] = useState(false);
@@ -96,6 +114,11 @@ const NoticeRegion = () => {
           onBlur={() => setHeld(false)}
         >
           <span className="min-w-0 [overflow-wrap:anywhere]">{notice.text}</span>
+          {notice.cancel && (
+            <Button variant="ghost" className="shrink-0 pointer-coarse:min-h-[44px]" onClick={notice.cancel}>
+              Cancel
+            </Button>
+          )}
           {notice.action && (
             <Button
               ref={button}

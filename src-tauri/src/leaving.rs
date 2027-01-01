@@ -1,7 +1,13 @@
 //! Closing a window, quitting and reloading all wait until the page has saved its wiki.
 //! The page answers `leave-window` with `leave_window`, or with `stay_in_window` when a save fails.
+//! While its save takes long, it says `still_saving` about once a second.
 
-use std::{collections::HashMap, sync::Mutex, thread, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -9,7 +15,8 @@ use tauri::{
 };
 
 const LEAVE_WINDOW_EVENT: &str = "leave-window";
-/// A page that hangs must not keep the window open.
+/// A page that hangs must not keep the window open. A page that saves gets this long again
+/// each time it says so, and it gives up by itself when nothing gets saved (`leave-wiki.ts`).
 const LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,31 +42,52 @@ struct Waiting {
     turn: u64,
     /// macOS waits for `answer_quit`.
     quitting: bool,
-    windows: HashMap<String, (u64, Leave)>,
+    windows: HashMap<String, Wait>,
+}
+
+struct Wait {
+    turn: u64,
+    leave: Leave,
+    until: Instant,
 }
 
 impl Waiting {
     /// `None` when the window waits already. A close then replaces a reload.
-    fn start(&mut self, label: &str, leave: Leave) -> Option<u64> {
-        if let Some((_, waiting)) = self.windows.get_mut(label) {
+    fn start(&mut self, label: &str, leave: Leave, now: Instant) -> Option<u64> {
+        if let Some(wait) = self.windows.get_mut(label) {
             if leave == Leave::Close {
-                *waiting = leave;
+                wait.leave = leave;
             }
             return None;
         }
         self.turn += 1;
-        self.windows.insert(label.into(), (self.turn, leave));
-        Some(self.turn)
+        let (turn, until) = (self.turn, now + LIMIT);
+        let wait = Wait { turn, leave, until };
+        self.windows.insert(label.into(), wait);
+        Some(turn)
     }
 
     fn stop(&mut self, label: &str) -> Option<Leave> {
-        self.windows.remove(label).map(|(_, leave)| leave)
+        self.windows.remove(label).map(|wait| wait.leave)
     }
 
-    /// Like `stop`, but only for the wait that `start` numbered `turn`.
-    fn expire(&mut self, label: &str, turn: u64) -> Option<Leave> {
-        let (waiting, _) = self.windows.get(label)?;
-        (*waiting == turn).then(|| self.stop(label)).flatten()
+    /// The limit of a window that waits starts again.
+    fn keep(&mut self, label: &str, now: Instant) {
+        if let Some(wait) = self.windows.get_mut(label) {
+            wait.until = now + LIMIT;
+        }
+    }
+
+    /// Like `stop`, but only for the wait that `start` numbered `turn`, and only once its
+    /// limit has passed. `Err` holds the time that is left.
+    fn expire(&mut self, label: &str, turn: u64, now: Instant) -> Result<Option<Leave>, Duration> {
+        let Some(wait) = self.windows.get(label).filter(|wait| wait.turn == turn) else {
+            return Ok(None);
+        };
+        match wait.until.checked_duration_since(now) {
+            Some(left) if !left.is_zero() => Err(left),
+            _ => Ok(self.stop(label)),
+        }
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -106,16 +134,23 @@ fn waiting<T>(app: &AppHandle, change: impl FnOnce(&mut Waiting) -> T) -> T {
     change(&mut waiting)
 }
 
-/// Asks the page of `label` to save, and leaves when it answers or after `LIMIT`.
+/// Asks the page of `label` to save, and leaves when it answers or says nothing for `LIMIT`.
 pub fn request(app: &AppHandle, label: &str, leave: Leave) {
-    let Some(turn) = waiting(app, |waiting| waiting.start(label, leave)) else {
+    let now = Instant::now();
+    let Some(turn) = waiting(app, |waiting| waiting.start(label, leave, now)) else {
         return;
     };
     let _ = app.emit_to(label, LEAVE_WINDOW_EVENT, leave);
     let (app, label) = (app.clone(), label.to_string());
     thread::spawn(move || {
-        thread::sleep(LIMIT);
-        let expired = waiting(&app, |waiting| waiting.expire(&label, turn));
+        let mut left = LIMIT;
+        let expired = loop {
+            thread::sleep(left);
+            match waiting(&app, |waiting| waiting.expire(&label, turn, Instant::now())) {
+                Ok(expired) => break expired,
+                Err(more) => left = more,
+            }
+        };
         if let (Some(leave), Some(window)) = (expired, app.get_webview_window(&label)) {
             let _ = perform(&window, leave);
         }
@@ -151,6 +186,14 @@ fn perform(window: &WebviewWindow, leave: Leave) -> tauri::Result<()> {
 pub fn leave_window(window: WebviewWindow, asked: Leave) -> tauri::Result<()> {
     let leave = waiting(window.app_handle(), |waiting| waiting.stop(window.label()));
     perform(&window, leave.unwrap_or(asked))
+}
+
+#[command]
+pub fn still_saving(window: WebviewWindow) {
+    let now = Instant::now();
+    waiting(window.app_handle(), |waiting| {
+        waiting.keep(window.label(), now)
+    });
 }
 
 #[command]
@@ -246,11 +289,11 @@ mod tests {
 
     #[test]
     fn a_window_waits_once_and_a_close_replaces_a_reload() {
-        let mut waiting = Waiting::default();
-        assert!(waiting.start("main", Leave::Reload).is_some());
-        assert_eq!(waiting.start("main", Leave::Close), None);
-        assert_eq!(waiting.start("main", Leave::Reload), None);
-        assert!(waiting.start("other", Leave::Reload).is_some());
+        let (mut waiting, now) = (Waiting::default(), Instant::now());
+        assert!(waiting.start("main", Leave::Reload, now).is_some());
+        assert_eq!(waiting.start("main", Leave::Close, now), None);
+        assert_eq!(waiting.start("main", Leave::Reload, now), None);
+        assert!(waiting.start("other", Leave::Reload, now).is_some());
         assert_eq!(waiting.stop("main"), Some(Leave::Close));
         assert_eq!(waiting.stop("main"), None);
         assert_eq!(waiting.stop("other"), Some(Leave::Reload));
@@ -258,12 +301,38 @@ mod tests {
 
     #[test]
     fn the_time_limit_of_an_answered_wait_does_not_end_the_next_one() {
-        let mut waiting = Waiting::default();
-        let first = waiting.start("main", Leave::Close).unwrap();
+        let (mut waiting, now) = (Waiting::default(), Instant::now());
+        let first = waiting.start("main", Leave::Close, now).unwrap();
         waiting.stop("main");
-        let second = waiting.start("main", Leave::Close).unwrap();
-        assert_eq!(waiting.expire("main", first), None);
-        assert_eq!(waiting.expire("main", second), Some(Leave::Close));
+        let second = waiting.start("main", Leave::Close, now).unwrap();
+        assert_eq!(waiting.expire("main", first, now + LIMIT), Ok(None));
+        assert_eq!(
+            waiting.expire("main", second, now + LIMIT),
+            Ok(Some(Leave::Close))
+        );
+    }
+
+    #[test]
+    fn a_page_that_still_saves_gets_its_time_again() {
+        let (mut waiting, start) = (Waiting::default(), Instant::now());
+        let second = Duration::from_secs(1);
+        let turn = waiting.start("main", Leave::Close, start).unwrap();
+        waiting.start("other", Leave::Close, start);
+        waiting.keep("main", start + 4 * second);
+        assert_eq!(waiting.expire("main", turn, start + LIMIT), Err(4 * second));
+        // Another window has its own limit.
+        assert_eq!(
+            waiting.expire("other", turn + 1, start + LIMIT),
+            Ok(Some(Leave::Close))
+        );
+        // A page that says no more is cut.
+        assert_eq!(
+            waiting.expire("main", turn, start + 4 * second + LIMIT),
+            Ok(Some(Leave::Close))
+        );
+        // A word from a window that does not wait starts nothing.
+        waiting.keep("main", start);
+        assert_eq!(waiting.stop("main"), None);
     }
 
     #[test]

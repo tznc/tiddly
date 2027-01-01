@@ -226,21 +226,30 @@ describe("typing in one note", () => {
 
 describe("leaving a wiki with many unsaved notes", () => {
   const slowSyncer = (saves: number, msPerSave: number) => {
-    const syncadaptor = { hasStatus: true, written: 0, flush: async () => {} };
+    const syncadaptor = { hasStatus: true, flush: async () => {} };
     const began = Date.now();
+    const done = () => Math.min(saves, Math.floor((Date.now() - began) / msPerSave));
     return {
       syncadaptor,
-      wiki: { filterTiddlers: () => [], getTiddler: () => undefined },
-      throttleInterval: 1000,
-      processTaskQueue: () => {
-        syncadaptor.written = Math.min(saves, Math.floor((Date.now() - began) / msPerSave));
+      wiki: {
+        filterTiddlers: () => [],
+        getTiddler: () => undefined,
+        tiddlerExists: () => true,
+        getChangeCount: () => 1,
       },
-      isDirty: () => syncadaptor.written < saves,
+      tiddlerInfo: {},
+      getSyncedTiddlers: () => Array.from({ length: saves - done() }, (_, index) => `N${index}`),
+      throttleInterval: 1000,
+      processTaskQueue: () => {},
+      isDirty: () => done() < saves,
     };
   };
-  const leave = async (saves: number, msPerSave: number) => {
+  const restlessSyncer = () => {
+    const syncer = slowSyncer(1, Number.POSITIVE_INFINITY);
+    return { ...syncer, isDirty: () => true };
+  };
+  const leave = async (saves: number, msPerSave: number, syncer = slowSyncer(saves, msPerSave)) => {
     vi.useFakeTimers();
-    const syncer = slowSyncer(saves, msPerSave);
     const change = vi.fn(async () => {});
     const left = installLeaveWiki(
       new EventTarget() as Window,
@@ -250,11 +259,20 @@ describe("leaving a wiki with many unsaved notes", () => {
       (error: Error) => error.message,
     );
     await vi.advanceTimersByTimeAsync(60_000);
-    return left;
+    return Promise.race([left, "still waiting"]);
   };
 
   it("goes on past the time limit while notes are still being saved", async () => {
     expect(await leave(30, 1000)).toBe("left");
+  });
+
+  it("goes on while a few large notes are written slowly", async () => {
+    expect(await leave(3, 8000)).toBe("left");
+  });
+
+  it("gives up on a note that changes faster than it is written", async () => {
+    vi.useFakeTimers();
+    expect(await leave(1, 1, restlessSyncer())).toContain("Saving takes too long.");
   });
 
   it("still gives up when nothing more is saved", async () => {

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { showNotice, UNSAVED_EVENT, type Unsaved } from "../lib/notice";
+import { LEAVING_EVENT, type Notice, showNotice, UNSAVED_EVENT, type Unsaved } from "../lib/notice";
 import { installNotice } from "./notice";
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -90,10 +90,8 @@ describe("notice", () => {
       expect(shown()).toBe("Marked done");
       await wait(8000);
       expect(shown()).toBe(TEXT);
-      const post = vi.spyOn(window.parent, "postMessage");
       await report();
       expect(shown()).toBe("");
-      expect(post).toHaveBeenCalledWith({ type: "tiddly:all-saved" }, "*");
     });
 
     it("stays closed while the same saves fail, and shows for another note or reason", async () => {
@@ -109,6 +107,22 @@ describe("notice", () => {
       close();
       await report();
       await report(["A", FULL]);
+      expect(shown()).toBe(TEXT);
+    });
+
+    it("makes way for a notice about leaving", async () => {
+      const leaving = (detail: Notice | null) =>
+        act(async () => void window.dispatchEvent(new CustomEvent(LEAVING_EVENT, { detail })));
+      const run = vi.fn();
+      const cancel = vi.fn(() => leaving(null));
+      await report(["A", FULL]);
+      await show("Marked done");
+      await leaving({ text: "Leaving", action: { label: "Close anyway", run }, cancel });
+      await wait(60_000);
+      expect(shown()).toBe("Leaving");
+      fireEvent.click(screen.getByRole("button", { name: "Close anyway" }));
+      expect(run).toHaveBeenCalledOnce();
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
       expect(shown()).toBe(TEXT);
     });
 

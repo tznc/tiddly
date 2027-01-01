@@ -187,8 +187,6 @@ type LocalAdaptorInstance = SyncAdaptor & {
   flushInProgress: Promise<void> | null;
   /** True while a saved note calls back: a save that arrives then was already waiting in the syncer. */
   inSaveCallback: boolean;
-  /** Writes and deletes that reached the disk, so that leaving the wiki sees them go on. */
-  written: number;
   saveError: Error | null;
   hasPendingEdits: boolean;
   /** Fetched by `getUpdatedTiddlers` but changed here since, so `loadTiddler` answers for them. */
@@ -506,7 +504,6 @@ type PendingSaveEntry = {
               revision: result.revision,
               savedPath: result.savedPath,
             });
-            instance.written += 1;
             noteSave(instance.wiki, title);
             // The syncer starts its next task inside these calls.
             instance.inSaveCallback = !title.startsWith("$:/");
@@ -614,7 +611,6 @@ type PendingSaveEntry = {
     this.flushTimer = null;
     this.flushInProgress = null;
     this.inSaveCallback = false;
-    this.written = 0;
     this.saveError = null;
     this.hasPendingEdits = false;
     this.prefetched = new Map();
@@ -969,7 +965,6 @@ type PendingSaveEntry = {
     flushPendingSaves(this, "before-delete")
       .then(() => getBridge().tw_delete_tiddler(title))
       .then(() => {
-        this.written += 1;
         noteSave(this.wiki, title);
         this.logger.log("deleteTiddler: ok", title);
         callback(null, null);
