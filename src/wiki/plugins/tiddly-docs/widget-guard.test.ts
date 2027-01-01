@@ -92,6 +92,13 @@ describe("widgets that a document cannot run", () => {
     );
   });
 
+  it("writes nothing for a user's plugin that cannot be exported", async () => {
+    define("user-books", () => {
+      throw new Error("no browser");
+    });
+    expect(await source("Before.\n\n<$user-books/>\n\nAfter.")).toBe("<p>Before.</p><p>After.</p>");
+  });
+
   it("does not say widget twice, and keeps an abbreviation in capitals", async () => {
     for (const name of ["tiddly-inbox-home-widget", "tiddly-ai-actions"]) {
       define(name, () => {

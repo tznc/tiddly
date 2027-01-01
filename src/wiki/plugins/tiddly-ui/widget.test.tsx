@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { act, useEffect, useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import * as kit from "./kit";
 import type { PluginWiki } from "./widget";
 
@@ -321,19 +321,60 @@ describe("kit.widget", () => {
     act(() => widget.onDestroy?.());
   });
 
-  it("leaves a line of text in an export, which has no browser", async () => {
-    vi.stubGlobal("window", undefined);
-    const tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
-    tw.boot.argv = ["--version"];
-    await new Promise<void>((resolve) => tw.boot.boot(resolve));
-    vi.unstubAllGlobals();
-    const { widget: Core } = tw.modules.execute("$:/core/modules/widgets/widget.js");
-    const root = tw.wiki.makeWidget(tw.wiki.parseText("text/vnd.tiddlywiki", "Before <$user-demo/> after"), {
-      document: tw.fakeDocument,
+  describe("in an export, which has no browser", () => {
+    let tw: ReturnType<typeof boot>;
+    const boot = () => createRequire(import.meta.url)("tiddlywiki").TiddlyWiki();
+    beforeAll(async () => {
+      vi.stubGlobal("window", undefined);
+      tw = boot();
+      tw.boot.argv = ["--version"];
+      await new Promise<void>((resolve) => tw.boot.boot(resolve));
+      vi.unstubAllGlobals();
+      for (const title of ["Dune", "Emma"]) tw.wiki.addTiddler({ title, tags: "Book" });
+      tw.wiki.addTiddler({ title: "$:/plugins/user/demo/assets/unit.txt", text: "books" });
+    }, 60_000);
+
+    type Exported = Parameters<typeof kit.widget>[1]["exportMarkdown"];
+    const html = (exportMarkdown?: Exported, text = 'A <$user-demo tag="Book"/> Z', format = "") => {
+      const View = Object.assign(() => <p>Live</p>, { exportMarkdown });
+      const { widget: Core } = tw.modules.execute("$:/core/modules/widgets/widget.js");
+      const root = tw.wiki.makeWidget(tw.wiki.parseText("text/vnd.tiddlywiki", text), {
+        document: tw.fakeDocument,
+        variables: format ? { "tiddly-export-format": format } : {},
+      });
+      root.widgetClasses["user-demo"] = kit.widget(Core, View, "$:/plugins/user/demo/assets/");
+      const page = tw.fakeDocument.createElement("div");
+      root.render(page, null);
+      return page.innerHTML as string;
+    };
+    const books: Exported = ({ wiki, attributes, assets }) => {
+      const titles = wiki.filter(`[tag[${attributes.tag}]]`);
+      return `**${titles.length} ${assets["unit.txt"]}**: ${titles.map((title) => String(wiki.get(title)?.title)).join(", ")}`;
+    };
+
+    it("leaves nothing of a plugin that says nothing about exports", () => {
+      expect(html()).toBe("<p>A  Z</p>");
+      expect(html(() => " ")).toBe("<p>A  Z</p>");
     });
-    root.widgetClasses["user-demo"] = kit.widget(Core, () => <p>Live</p>, "$:/plugins/user/demo/assets/");
-    const page = tw.fakeDocument.createElement("div");
-    root.render(page, null);
-    expect(page.textContent).toBe("Before (<$user-demo/> shows only in Tiddly.) after");
-  }, 60_000);
+
+    it("writes the Markdown that the plugin gives", () => {
+      expect(html(books, undefined, "markdown")).toContain(
+        '<div data-export-markdown="yes">**2 books**: Dune, Emma</div>',
+      );
+      expect(html(() => "''Books''")).toBe("<p>A <p><strong>Books</strong></p> Z</p>");
+      expect(html(() => '<div class="markdown">\n\n* Dune\n\n</div>')).toBe("<p>A <ul><li>Dune</li></ul> Z</p>");
+    });
+
+    it("says so when the plugin fails, also when it tries to save a note", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const saves: Exported = ({ wiki }) => (wiki as unknown as PluginWiki).save({ title: "Dune" }) as never;
+      expect(html(saves, undefined, "markdown")).toContain("`&lt;$user-demo/&gt;` could not be exported.");
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("does not export itself again inside its own text", () => {
+      expect(html(() => "Once <$user-demo/>").match(/Once/g)).toHaveLength(1);
+    });
+  });
 });

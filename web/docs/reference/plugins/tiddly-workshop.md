@@ -47,6 +47,20 @@ The component renders again when the wiki changes.
 
 Drop files on the workshop, or select **Add files**. It takes PNG, JPG, GIF, WebP, SVG, MP3, CSS, JSON, CSV, TXT and MD files up to 2 MB each. Tiddly applies CSS files as stylesheets, to the plugin only.
 
+## Show the plugin in exports
+
+An export, such as PDF, Word or Markdown, leaves your plugin out. To put something in its place, give the component an `exportMarkdown` function that returns Markdown:
+
+```jsx
+Books.exportMarkdown = ({ wiki, attributes }) =>
+  wiki
+    .filter(`[tag[${attributes.tag ?? "Book"}]sort[title]]`)
+    .map((title) => `- ${title}`)
+    .join("\n");
+```
+
+It gets `attributes`, `assets`, `wiki.filter` and `wiki.get`, and it cannot change notes. If it returns an empty text, the export leaves the plugin out. If it stops with an error, the document says that the plugin could not be exported. Give a second component, such as `Shelf`, its own function.
+
 ## Test and debug
 
 - The preview starts with the **Sample notes**. You give each a title, tags and text. It has no other fields, except `created` and `modified`, set to when the preview loads it.

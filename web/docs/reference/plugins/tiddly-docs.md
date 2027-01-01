@@ -16,7 +16,7 @@ Assemble sections from transclusions and expose document preview and export cont
 
 Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Report"/>` mounts a preview. `<$tiddly-docs-export-button tiddler="Report"/>` opens the document export controls. File conversion needs the app's export service.
 
-An export cannot run a widget that needs the app, such as a calendar. A line in its place names it, and a button or similar control leaves nothing.
+An export cannot run a widget that needs the app, such as a calendar. A line in its place names it, and a button or similar control leaves nothing. A plugin from the [Workshop](./tiddly-workshop.md#show-the-plugin-in-exports) leaves nothing either, unless it says what to export.
 
 ## Assembly
 

@@ -4,6 +4,7 @@ import { Button } from "../components/ui/button";
 import { WebLinks } from "./links";
 import { PluginAssets } from "./portals";
 import { explainError } from "./react-errors";
+import { EXPORT_FORMAT_VARIABLE, EXPORT_MARKDOWN_ATTRIBUTE } from "../lib/plugin-export";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 
 type Fields = Record<string, unknown>;
@@ -28,6 +29,17 @@ export interface PluginProps {
   assets: Record<string, string>;
 }
 
+/** What a component can use to write its part of an exported document. It can read notes, and not change them. */
+export type ExportProps = Omit<PluginProps, "wiki"> & { wiki: Pick<PluginWiki, "filter" | "get"> };
+
+export type PluginView = ComponentType<PluginProps> & {
+  /** The Markdown that stands for the component in an export. Without it, an export leaves the component out. */
+  exportMarkdown?: (props: ExportProps) => string;
+};
+
+/** The components being exported now. One whose Markdown holds its own tag must not export itself for ever. */
+const exporting = new Set<PluginView>();
+
 declare const $tw: { Tiddler: new (...fields: unknown[]) => unknown };
 
 interface Host extends TwWidget {
@@ -36,6 +48,8 @@ interface Host extends TwWidget {
   wiki: {
     filterTiddlers(filter: string, widget: unknown): string[];
     getTiddler(title: string): { fields: Fields } | undefined;
+    parseText(type: string, text: string): unknown;
+    makeWidget(parser: unknown, options: object): TwWidget;
     addTiddler(tiddler: unknown): void;
     getCreationFields(): Fields;
     getModificationFields(): Fields;
@@ -128,7 +142,7 @@ const assetValue = ({ type, text }: Fields) =>
  * `require("$:/core/modules/widgets/widget.js").widget`. Tiddlers whose title starts with
  * `assetPrefix` become the component's `assets`.
  */
-export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, assetPrefix = ""): TwWidgetClass =>
+export const widget = (Base: TwWidgetClass, View: PluginView, assetPrefix = ""): TwWidgetClass =>
   class extends Base {
     root: Root | null = null;
     /** The plugin's element in the wiki. */
@@ -208,16 +222,11 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       this.computeAttributes();
       this.execute();
       const page: NonNullable<Host["document"]> = this.host.document ?? document;
+      // An export or a PDF is text without a browser, where React cannot run.
+      if (page.isTiddlyWikiFakeDom) return this.writeExport(page, parent, nextSibling);
       const node = page.createElement("div");
       parent.insertBefore(node, nextSibling);
       this.domNodes.push(node);
-      if (page.isTiddlyWikiFakeDom) {
-        // An export or a PDF is text without a browser, where React cannot run.
-        node.appendChild(
-          page.createTextNode(`(<${this.host.parseTreeNode?.tag ?? "$plugin"}/> shows only in Tiddly.)`),
-        );
-        return;
-      }
       // The workshop's stylesheets apply only below this.
       if (assetPrefix) node.dataset.pluginAssets = assetPrefix;
       this.node = node;
@@ -225,6 +234,42 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, as
       this.root = createRoot(page.createElement("div"));
       this.readAssets();
       this.paint();
+    }
+
+    /** Writes what the component gives for an export. */
+    writeExport(page: Document, parent: Element, nextSibling: Element | null) {
+      if (typeof View.exportMarkdown !== "function" || exporting.has(View)) return;
+      exporting.add(View);
+      try {
+        const { filter, get } = this.api;
+        let markdown: string;
+        try {
+          this.readAssets();
+          const props = { wiki: { filter, get }, attributes: { ...this.host.attributes }, assets: this.assets };
+          markdown = String(View.exportMarkdown(props) ?? "");
+        } catch (error) {
+          const tag = `<${this.host.parseTreeNode?.tag ?? "$plugin"}/>`;
+          console.warn(`[tiddly-ui] ${tag} could not be exported:`, error);
+          markdown = `\`${tag}\` could not be exported.`;
+        }
+        if (!markdown.trim()) return;
+        const node = page.createElement("div");
+        if (this.getVariable(EXPORT_FORMAT_VARIABLE) === "markdown") {
+          node.setAttribute(EXPORT_MARKDOWN_ATTRIBUTE, "yes");
+          node.appendChild(page.createTextNode(markdown));
+          parent.insertBefore(node, nextSibling);
+          return;
+        }
+        const { wiki } = this.host;
+        const options = { document: page, parentWidget: this };
+        wiki.makeWidget(wiki.parseText("text/x-markdown", markdown), options).render(node, null);
+        // Without this element and the Markdown renderer's own: a Markdown export writes each `<div>` as `:::`.
+        const [first] = node.children;
+        const body = node.children.length === 1 && first.getAttribute?.("class") === "markdown" ? first : node;
+        for (const child of [...body.children]) parent.insertBefore(child, nextSibling);
+      } finally {
+        exporting.delete(View);
+      }
     }
 
     refresh(changedTiddlers: Record<string, boolean>) {
