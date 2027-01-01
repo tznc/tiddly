@@ -968,6 +968,37 @@
         "A description saved and then replaced by another writer keeps the other writer's text on close; main wrote the older text back"
       ],
       "state": "draft"
+    },
+    "search-cache": {
+      "findings": [
+        "hunt9"
+      ],
+      "confirmed": true,
+      "pullRequest": 1475,
+      "review": "pass in round 1",
+      "numbers": [
+        {
+          "what": "Core memory after searching four wikis of 10,000 notes, one thread",
+          "before": "1,186 MB",
+          "after": "452 MB"
+        },
+        {
+          "what": "The same, with commands on several threads (test bridge)",
+          "before": "1,269-1,283 MB",
+          "after": "973-1,026 MB"
+        },
+        {
+          "what": "First search after switching back, 10,000 notes",
+          "before": "140-183 ms",
+          "after": "443-560 ms"
+        }
+      ],
+      "left": [
+        "The one open wiki still holds about 276 MB of search data at 10,000 notes",
+        "The first save after switching back takes 25-34 ms instead of 4-13 ms",
+        "The real app and macOS were not measured"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
