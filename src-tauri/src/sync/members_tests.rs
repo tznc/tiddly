@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::crypto::WikiKey;
 use super::identity::{verify, IdentityKey};
 use super::members::*;
-use super::session::FileSecretStore;
+use super::session::{FileSecretStore, SecretStore};
 
 fn member(user_id: Uuid, role: u8, identity: &IdentityKey) -> Member {
     Member {
@@ -94,6 +94,7 @@ fn a_rolled_back_missing_or_taken_over_list_is_refused() {
     let seen = WikiTrust {
         owner: Some(me),
         list_version: 2,
+        ..WikiTrust::default()
     };
     assert!(open_list(wiki, Some(&list(2, me)), seen).is_ok());
     assert!(open_list(wiki, Some(&list(1, me)), seen).is_err());
@@ -107,10 +108,46 @@ fn what_is_remembered_about_a_wiki_only_moves_forward() {
     let dir = tempdir().unwrap();
     let secrets = FileSecretStore::new(dir.path().to_path_buf());
     let [me, wiki, owner, thief] = [1, 2, 3, 4].map(Uuid::from_u128);
-    remember(&secrets, me, wiki, owner, 2).unwrap();
-    remember(&secrets, me, wiki, thief, 1).unwrap();
+    let key = IdentityKey::generate();
+    let list =
+        |version, owner| sign_list(&key, wiki, version, owner, &[member(owner, OWNER, &key)]);
+    remember(&secrets, me, wiki, &list(2, owner)).unwrap();
+    remember(&secrets, me, wiki, &list(1, thief)).unwrap();
 
     let kept = trust(&secrets, me, wiki).unwrap();
     assert_eq!((kept.owner, kept.list_version), (Some(owner), 2));
     assert_eq!(trust(&secrets, thief, wiki).unwrap().owner, None);
+}
+
+#[test]
+fn another_list_with_the_remembered_version_is_refused() {
+    let dir = tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    let [me, wiki, friend] = [1, 2, 3].map(Uuid::from_u128);
+    let key = IdentityKey::generate();
+    let owner = member(me, OWNER, &key);
+    let list = |members: &[Member]| sign_list(&key, wiki, 2, me, members);
+    let first = list(std::slice::from_ref(&owner));
+    let other = list(&[owner.clone(), member(friend, EDITOR, &key)]);
+    remember(&secrets, me, wiki, &first).unwrap();
+    // Remembering it does not replace what was seen first.
+    remember(&secrets, me, wiki, &other).unwrap();
+
+    let seen = trust(&secrets, me, wiki).unwrap();
+    assert!(open_list(wiki, Some(&first), seen).is_ok());
+    assert!(open_list(wiki, Some(&other), seen).is_err());
+}
+
+#[test]
+fn a_remembered_wiki_with_missing_fields_still_loads() {
+    let dir = tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    let [me, wiki] = [1, 2].map(Uuid::from_u128);
+    let stored = format!(r#"{{"{wiki}":{{}}}}"#);
+    secrets
+        .set(&format!("wiki-trust-{me}"), stored.as_bytes())
+        .unwrap();
+
+    let kept = trust(&secrets, me, wiki).unwrap();
+    assert_eq!((kept.owner, kept.list_version), (None, 0));
 }

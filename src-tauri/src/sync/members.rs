@@ -72,6 +72,11 @@ fn message(wiki_id: Uuid, version: u32, owner: Uuid, blob: &[u8]) -> Vec<u8> {
     [wiki.as_slice(), &version, owner.as_bytes(), blob].concat()
 }
 
+fn hash(wiki_id: Uuid, list: &SignedList) -> [u8; 32] {
+    let signed = message(wiki_id, list.version, list.signed_by, &list.members);
+    Sha256::digest(signed).into()
+}
+
 pub fn sign_list(
     identity: &IdentityKey,
     wiki_id: Uuid,
@@ -109,9 +114,12 @@ pub fn sign_key(
 
 /// What this device last verified about a wiki. It only moves forward.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WikiTrust {
     pub owner: Option<Uuid>,
     pub list_version: u32,
+    /// SHA-256 of the signed message of the list with that version.
+    pub list_hash: Option<[u8; 32]>,
 }
 
 /// The list's members, after checking it against what is remembered and
@@ -140,6 +148,12 @@ pub fn open_list(
     let owner = members.iter().find(|m| m.role == OWNER).expect("decoded");
     let signed = message(wiki_id, list.version, list.signed_by, &list.members);
     verify(&owner.identity, LIST_DOMAIN, &signed, &list.signature)?;
+    let other = trust
+        .list_hash
+        .is_some_and(|seen| seen != hash(wiki_id, list));
+    if list.version == trust.list_version && other {
+        return Err("the server shows another member list with the same version".into());
+    }
     Ok(Some(members))
 }
 
@@ -154,18 +168,21 @@ pub fn trust(secrets: &dyn SecretStore, me: Uuid, wiki_id: Uuid) -> CryptoResult
     Ok(all_trust(secrets, me)?.remove(&wiki_id).unwrap_or_default())
 }
 
-/// Call only with a verified or self-signed list.
+/// Call only with a verified or self-signed list, and only while the session
+/// is held (`&mut self` or its mutex): the store has no lock of its own.
 pub fn remember(
     secrets: &dyn SecretStore,
     me: Uuid,
     wiki_id: Uuid,
-    owner: Uuid,
-    list_version: u32,
+    list: &SignedList,
 ) -> CryptoResult<()> {
     let mut all = all_trust(secrets, me)?;
     let trust = all.entry(wiki_id).or_default();
-    trust.owner = trust.owner.or(Some(owner));
-    trust.list_version = trust.list_version.max(list_version);
+    trust.owner = trust.owner.or(Some(list.signed_by));
+    if list.version > trust.list_version {
+        trust.list_version = list.version;
+        trust.list_hash = Some(hash(wiki_id, list));
+    }
     let bytes = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
     secrets.set(&format!("{TRUST_PREFIX}{me}"), &bytes)
 }
