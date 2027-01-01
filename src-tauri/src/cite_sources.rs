@@ -90,7 +90,7 @@ pub fn source_paths(connection: &Connection, wiki_root: &str) -> AppResult<Vec<S
 /// The source entry that stands for Zotero on this computer (through Better BibTeX).
 pub const ZOTERO_SOURCE: &str = "zotero";
 
-/// The CSL items found for some keys, and a warning when Zotero could not be asked.
+/// The CSL items found for some keys, and a warning when a source could not be asked.
 #[derive(Debug, Default, Serialize)]
 pub struct Found {
     pub items: Vec<Value>,
@@ -126,8 +126,9 @@ impl LibraryCache {
 
     /// The CSL items for `keys`, in that order: from library files first, then from Zotero (when it
     /// is one of the sources) for the keys the files do not have, then from `saved` copies (the
-    /// `@key` tiddlers' CSL-JSON). If Zotero cannot be asked, the warning says so and the saved
-    /// copies stand in, so citations still format offline.
+    /// `@key` tiddlers' CSL-JSON). If Zotero cannot be asked, or a file cannot be read and keys are
+    /// still not found, the warning says so and the saved copies stand in, so citations still
+    /// format offline.
     pub fn references(
         &mut self,
         paths: &[String],
@@ -135,7 +136,7 @@ impl LibraryCache {
         saved: &[Value],
         zotero: impl FnOnce(&[String]) -> AppResult<Vec<Value>>,
     ) -> Found {
-        let (items, _) = self.library(paths);
+        let (items, status) = self.library(paths);
         let mut by_key: HashMap<String, Value> = items
             .into_iter()
             .filter_map(|item| Some((item["id"].as_str()?.to_owned(), item)))
@@ -145,7 +146,7 @@ impl LibraryCache {
             .filter(|key| !by_key.contains_key(*key))
             .cloned()
             .collect();
-        let mut warning = None;
+        let mut problems = Vec::new();
         if !missing.is_empty() && paths.iter().any(|path| path == ZOTERO_SOURCE) {
             match zotero(&missing) {
                 Ok(found) => {
@@ -155,11 +156,20 @@ impl LibraryCache {
                         }
                     }
                 }
-                Err(error) => {
-                    warning = Some(format!("{error}; using saved copies of your sources"))
-                }
+                Err(error) => problems.push(error),
             }
         }
+        // A key that nothing has may be in a file that moved or broke.
+        if keys.iter().any(|key| !by_key.contains_key(key)) {
+            let unread = status.iter().filter(|source| source.error.is_some());
+            problems.extend(unread.map(|source| format!("Cannot read {}", source.path)));
+        }
+        let warning = (!problems.is_empty()).then(|| {
+            format!(
+                "{}; using saved copies of your sources",
+                problems.join("; ")
+            )
+        });
         for item in saved {
             if let Some(id) = item["id"].as_str() {
                 by_key.entry(id.to_owned()).or_insert_with(|| item.clone());
@@ -412,6 +422,25 @@ mod tests {
         );
         assert_eq!(ids(&found.items), vec!["x"]);
         assert!(found.warning.unwrap().contains("Zotero is not running"));
+    }
+
+    #[test]
+    fn an_unreadable_file_is_named_when_it_leaves_keys_unfound() {
+        let dir = tempdir().unwrap();
+        let bib = dir.path().join("lib.bib");
+        fs::write(&bib, BIB).unwrap();
+        let gone = dir.path().join("moved.bib").to_str().unwrap().to_string();
+        let paths = vec![gone.clone(), bib.to_str().unwrap().to_string()];
+        let references = |key: &str| {
+            LibraryCache::default().references(&paths, &[key.to_string()], &[], |_| Ok(Vec::new()))
+        };
+        assert_eq!(
+            references("smith2024").warning,
+            Some(format!(
+                "Cannot read {gone}; using saved copies of your sources"
+            ))
+        );
+        assert_eq!(references("lee2020").warning, None);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-cite/styles
 tags: $:/tags/Stylesheet
+type: text/css
 
 .tiddly-cite-source-panel { margin-bottom: 0.5em; }
 .tiddly-cite-source-panel h3.tiddly-cite-source-notes { margin-top: 1.5em; padding-top: 0.75em; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
@@ -16,3 +17,5 @@ tags: $:/tags/Stylesheet
 .tiddly-bibliography-entry:has(> .csl-left-margin) { display: flex; gap: 0.5em; }
 .tiddly-bibliography-entry .csl-left-margin { min-width: 1.75em; overflow-wrap: normal; }
 .tiddly-bibliography-entry .csl-right-inline { flex: 1; min-width: 0; }
+.tiddly-cite-saved { text-decoration: underline dotted; text-underline-offset: 3px; }
+.tiddly-cite-error { text-decoration: underline wavy var(--destructive); text-underline-offset: 3px; }

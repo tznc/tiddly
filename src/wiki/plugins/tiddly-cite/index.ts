@@ -90,19 +90,22 @@ class CiteWidget extends BaseWidget {
         if (this.latest !== run) return;
         span.className = "tiddly-cite";
         span.removeAttribute("title");
-        if (warning) {
-          span.classList.add("tiddly-cite-saved");
-          span.title = warning;
-        }
+        const reasons: string[] = [];
         if (missing.length > 0) {
           span.classList.add("tiddly-cite-missing");
-          span.title = `Not in your library: ${missing.join(", ")}`;
+          reasons.push(`Not in your library: ${missing.join(", ")}`);
           // A bare @word that is not a citation key stays plain text.
           if (items.length === 1 && items[0].authorInText) {
+            span.title = reasons[0];
             span.textContent = source;
             return;
           }
         }
+        if (warning) {
+          span.classList.add("tiddly-cite-saved");
+          reasons.push(warning);
+        }
+        if (reasons.length > 0) span.title = reasons.join("\n");
         span.replaceChildren(...safeCiteHtml(html));
       })
       .catch((error: unknown) => {
