@@ -271,6 +271,9 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
     pop.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - pop.offsetWidth - 8))}px`;
     pop.style.top = above ? "" : `${rect.bottom + 6}px`;
     pop.style.bottom = above ? `${window.innerHeight - rect.top + 6}px` : "";
+    // Many tags scroll inside the field, so its input and some of the list stay in the window.
+    const room = (above ? rect.top : window.innerHeight - rect.bottom) - 14;
+    pop.style.setProperty("--multi-select-max-h", `${Math.max(72, room - 130)}px`);
   };
   place(anchor);
   pop.onkeydown = (event) => {
