@@ -138,7 +138,7 @@ test("reading beside notes quotes a highlight into the literature note", async (
   const note = join(dir, "tiddlers", "Paper notes.tid");
   await expect
     .poll(() => (existsSync(note) ? readFileSync(note, "utf8") : ""), { message: "the note holds the quote", ...POLL })
-    .toMatch(/\{\{Paper\.pdf\/annotation\/\d+\|\|\$:\/plugins\/tiddly-pdf\/ui\/QuoteTemplate\}\}/);
+    .toMatch(/\{\{Paper\.pdf\/annotation\/\d+\|\|\$:\/plugins\/tiddly-app-pdf\/ui\/QuoteTemplate\}\}/);
   expect(readFileSync(note, "utf8")).toContain("note-stage: literature");
   await expect
     .poll(() => ui.text({ css: '.tc-tiddler-frame[data-tiddler-title="Paper notes"]' }))

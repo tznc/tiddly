@@ -14,10 +14,10 @@ const OPEN_WINDOW_BUTTON = "$:/core/ui/Buttons/open-window";
 const NOT_IN_NOTE_WINDOW = [
   "$:/core/ui/Buttons/close-others",
   "$:/core/ui/Buttons/fold-others",
-  "$:/plugins/tiddly-ai/ui/ButtonAiActions",
-  "$:/plugins/tiddly-canvas/ui/ButtonLocate",
-  "$:/plugins/tiddly-pdf/ui/ButtonOpenBeside",
-  "$:/plugins/tiddly-shell/ui/ButtonDetails",
+  "$:/plugins/tiddly-app-ai/ui/ButtonAiActions",
+  "$:/plugins/tiddly-app-canvas/ui/ButtonLocate",
+  "$:/plugins/tiddly-app-pdf/ui/ButtonOpenBeside",
+  "$:/plugins/tiddly-app-shell/ui/ButtonDetails",
   OPEN_WINDOW_BUTTON,
 ];
 

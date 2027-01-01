@@ -45,7 +45,7 @@ describe("export with citations", () => {
         $tw: { wiki: { addTiddler(fields: object): void } };
       }
     ).$tw.wiki.addTiddler({
-      title: "$:/config/ViewToolbarButtons/Visibility/$:/plugins/tiddly-docs/ui/ButtonExport",
+      title: "$:/config/ViewToolbarButtons/Visibility/$:/plugins/tiddly-app-docs/ui/ButtonExport",
       text: "show",
     });
     await waitForTiddlerSynced(iframeWin, title);

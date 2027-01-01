@@ -57,7 +57,7 @@ describe("trees as notes", () => {
     expect(await (await frame("Beta")).findByText("card of Beta")).toBeTruthy();
     expect(await (await frame("Alpha")).findByText("card of Alpha")).toBeTruthy();
     expect((await frame("Alpha")).queryByText("card of Beta")).toBeNull();
-    expect($tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/ui/TreeView")).toBe(false);
+    expect($tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-tree/ui/TreeView")).toBe(false);
   });
 
   it("shows a tree's own text above its board, and its title once", async () => {

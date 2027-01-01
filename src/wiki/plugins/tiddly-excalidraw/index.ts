@@ -44,8 +44,8 @@ interface TwWiki {
   getModificationFields(): Record<string, unknown>;
 }
 
-const LIB_TITLE = "$:/plugins/tiddly-excalidraw/editor.js";
-const EDITOR_ERROR_NOTIFICATION = "$:/plugins/tiddly-excalidraw/notifications/editor-error";
+const LIB_TITLE = "$:/plugins/tiddly-app-excalidraw/editor.js";
+const EDITOR_ERROR_NOTIFICATION = "$:/plugins/tiddly-app-excalidraw/notifications/editor-error";
 const SAVE_DELAY_MS = 800;
 
 const loadLib = () => require(LIB_TITLE) as typeof EditorLib;

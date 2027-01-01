@@ -8,8 +8,8 @@
  */
 import type * as PdfJs from "pdfjs-dist/legacy/build/pdf.mjs";
 
-export const PDFJS_MODULE_TITLE = "$:/plugins/tiddly-pdf/pdfjs.js";
-export const PDFJS_WORKER_TITLE = "$:/plugins/tiddly-pdf/pdf.worker.js";
+export const PDFJS_MODULE_TITLE = "$:/plugins/tiddly-app-pdf/pdfjs.js";
+export const PDFJS_WORKER_TITLE = "$:/plugins/tiddly-app-pdf/pdf.worker.js";
 
 export type PdfBridge = { tw_get_tiddler(title: string): Promise<Record<string, unknown>> };
 export type TextWiki = { getTiddlerText(title: string, fallback?: string): string | null | undefined };

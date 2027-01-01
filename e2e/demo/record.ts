@@ -323,7 +323,7 @@ async function record(app: App, dir: string): Promise<void> {
 
   // The workshop: a new plugin, and a line of JSX its preview shows at once.
   await ui.click({ css: "button[aria-expanded=true]", text: "AI Agents" });
-  await show(ui, "$:/plugins/tiddly-workshop/ui/WorkshopView");
+  await show(ui, "$:/plugins/tiddly-app-workshop/ui/WorkshopView");
   await r.start("workshop");
   await sleep(800);
   await r.click(on(ui, { css: "#workshop-new" }));

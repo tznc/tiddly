@@ -94,7 +94,7 @@ describe("calendar reminders", () => {
     wiki = undefined;
   });
 
-  const STORE = "$:/plugins/tiddly-reminders/Store";
+  const STORE = "$:/plugins/tiddly-app-reminders/Store";
   const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
   it("does not save a weekly reminder until a day is picked", async () => {
@@ -362,7 +362,7 @@ describe("reminders inside the calendar", () => {
       createdAt: new Date(Date.now() - 96 * 3_600_000).toISOString(),
       done: false,
     };
-    const store = "$:/plugins/tiddly-reminders/Store";
+    const store = "$:/plugins/tiddly-app-reminders/Store";
     await twPutTiddler(store, {
       type: "application/json",
       text: JSON.stringify({ version: 1, items: { late: overdue } }),

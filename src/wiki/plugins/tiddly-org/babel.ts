@@ -2,7 +2,7 @@
  * Adds a Run button to babel code blocks (sh, bash, python, node, filter) in view mode.
  * Hooks `postRender` on core's codeblock widget, the extension point core's highlight
  * plugin uses, so no core widget or template is replaced. Built to
- * `$:/plugins/tiddly-org/babel.js` (module-type: startup).
+ * `$:/plugins/tiddly-app-org/babel.js` (module-type: startup).
  */
 import { babelLanguage, findCodeBlocks } from "./babel-core";
 import { runAndReport } from "./babel-deps";

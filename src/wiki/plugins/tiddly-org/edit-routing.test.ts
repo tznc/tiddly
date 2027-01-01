@@ -34,8 +34,8 @@ const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
       return [fields.title, fields];
     }),
   );
-  tiddlers["$:/plugins/tiddly-org/org-editor.js"] = {
-    title: "$:/plugins/tiddly-org/org-editor.js",
+  tiddlers["$:/plugins/tiddly-app-org/org-editor.js"] = {
+    title: "$:/plugins/tiddly-app-org/org-editor.js",
     type: "application/javascript",
     "module-type": "widget",
     text: buildSync({

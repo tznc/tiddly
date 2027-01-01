@@ -6,7 +6,7 @@
 import { createdOrModifiedKey, dateKey, isProtectedTitle } from "../shared-utils";
 import { parseTwList, uniqueTags } from "../shared-tags";
 
-export const ALL_VIEW_TITLE = "$:/plugins/tiddly-all/ui/AllView" as const;
+export const ALL_VIEW_TITLE = "$:/plugins/tiddly-app-all/ui/AllView" as const;
 
 export type AllWikiLike = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;

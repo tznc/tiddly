@@ -5,7 +5,7 @@
  * depth of 20, and after 1000 calls under one outermost macro. A tiddler that does not define the
  * name gets core's filtered transclusion.
  * `org-macro-value` renders the dynamic values of the built-in library (`macros/tiddlers`).
- * Built to `$:/plugins/tiddly-org/macro-widget.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-org/macro-widget.js` (module-type: widget).
  */
 import type { TwRequire } from "../lib/tw-widget";
 import { counterAt, inheritedField, isEvalMacro, strftimeToTw } from "./macro-library";

@@ -597,3 +597,14 @@ fn exports_a_pdf_that_is_not_utf8_and_reopens_it() {
     let note = call(&mut reopened, "tw_get_tiddler", json!({ "title": "After" }));
     assert_eq!(note["text"], "typed later");
 }
+
+#[test]
+fn a_saved_wiki_from_an_older_version_gets_the_current_built_in_titles() {
+    let file = "title: $:/plugins/tiddly-reminders/Store\n\n{}";
+    let files = json!({ "tiddlers/store.tid": file }).to_string();
+    let mut core = WebCore::from_files(&files).unwrap();
+    core.rename_former_titles();
+    let saved = core.export_files().unwrap();
+    assert!(saved.contains("$:/plugins/tiddly-app-reminders/Store"));
+    assert!(!saved.contains("$:/plugins/tiddly-reminders/Store"));
+}

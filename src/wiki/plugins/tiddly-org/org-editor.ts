@@ -3,7 +3,7 @@
  * highlighting and outline keys: TAB folds/unfolds the heading's subtree, M-Up/M-Down move the
  * subtree, M-Left/M-Right promote/demote the heading. Outside a browser it renders its children
  * (a plain `<$edit-text>`) instead.
- * Built to `$:/plugins/tiddly-org/org-editor.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-org/org-editor.js` (module-type: widget).
  */
 import { history } from "@codemirror/commands";
 import {

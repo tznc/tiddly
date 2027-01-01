@@ -413,6 +413,11 @@ impl LocalSide for WikiLocal<'_> {
             );
             store::set_cursor(self.conn, &self.wiki_root, *sync_id)?;
         }
+        let titles: Vec<String> = changes
+            .iter()
+            .map(|(.., change)| change.title.clone())
+            .collect();
+        self.store.rename_former_titles_in(self.conn, &titles);
         Ok(())
     }
 
@@ -586,7 +591,11 @@ impl WikiStore {
         applied
     }
 
-    fn write_remote_fields(&mut self, title: &str, mut fields: TwFields) -> AppResult<()> {
+    pub(super) fn write_remote_fields(
+        &mut self,
+        title: &str,
+        mut fields: TwFields,
+    ) -> AppResult<()> {
         let existing = self.tiddlers.get(title);
         let revision = existing
             .and_then(|stored| stored.fields.get("revision"))

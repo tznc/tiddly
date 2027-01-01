@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-all/ui/AllView
+title: $:/plugins/tiddly-app-all/ui/AllView
 caption: All
 type: text/vnd.tiddlywiki
 editor.readonly: yes

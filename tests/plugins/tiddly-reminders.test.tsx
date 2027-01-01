@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { TestWiki } from "../test-utils";
 
-const STORE = "$:/plugins/tiddly-reminders/Store";
+const STORE = "$:/plugins/tiddly-app-reminders/Store";
 
 describe("reminders quick add late in the day", () => {
   let wiki: TestWiki | undefined;
@@ -69,7 +69,7 @@ describe("reminders page text", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeWin } = await wiki.open();
     const frame = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } } };
-    frame.$tw.wiki.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-reminders/ui/RemindersView" });
+    frame.$tw.wiki.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-app-reminders/ui/RemindersView" });
 
     await iframeQueries.findByText("No reminders. Add one above. Tiddly does not send notifications yet.");
     expect(iframeQueries.queryByText(/Schedule a one-off/)).toBeNull();

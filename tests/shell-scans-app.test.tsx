@@ -44,7 +44,7 @@ describe("shell scans in the app", () => {
       return filterTiddlers.call(this, filter, ...rest);
     };
     tw.wiki.getTiddler = function (title) {
-      if (title === "Quiet" && new Error().stack?.includes("$:/plugins/tiddly-shell/")) reads += 1;
+      if (title === "Quiet" && new Error().stack?.includes("$:/plugins/tiddly-app-shell/")) reads += 1;
       return getTiddler.call(this, title);
     };
     const settle = () => new Promise<void>((resolve) => tw.utils.nextTick(() => setTimeout(resolve, 50)));

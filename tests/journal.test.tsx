@@ -17,7 +17,7 @@ type JournalWindow = Window & {
   };
 };
 
-const JOURNAL_VIEW = "$:/plugins/tiddly-journal/ui/JournalView";
+const JOURNAL_VIEW = "$:/plugins/tiddly-app-journal/ui/JournalView";
 
 describe("journal", () => {
   let wiki: TestWiki | undefined;

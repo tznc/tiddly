@@ -3,7 +3,7 @@ tags: $:/tags/EditTemplate
 list-after: $:/core/ui/EditTemplate/body
 
 <$list filter="[all[current]!field:editor.readonly[yes]]">
-<%if [[$:/plugins/tiddly-tag-editor/tag-editor.js]is[shadow]] %>
+<%if [[$:/plugins/tiddly-app-tag-editor/tag-editor.js]is[shadow]] %>
 <$tiddly-tag-editor tiddler=<<currentTiddler>>/>
 <%else%>
 <label class="block">

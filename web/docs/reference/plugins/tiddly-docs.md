@@ -46,7 +46,7 @@ Save the body as Report and preview it from another tiddler. For an entire wiki 
 
 On Report set `doc-title` to `Quarterly report` and `doc-authors` to `[[Alex Chen]] Morgan`. The request should have two authors and keep Report as the source title. Clearing `doc-title` restores the source title as the heading. A missing source fails assembly.
 
-Widget module in this build — `$:/plugins/tiddly-docs/docs.js`.
+Widget module in this build — `$:/plugins/tiddly-app-docs/docs.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-docs/assemble.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-docs/assemble.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

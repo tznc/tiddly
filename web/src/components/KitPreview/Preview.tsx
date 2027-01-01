@@ -4,7 +4,7 @@ import * as kit from "@tiddly/ui-kit";
 import { createMemoryWiki, type HeightMessage, isShowMessage, rendersItself } from "@site/src/lib/kit-preview";
 
 // What an example can use: every kit export, as a plugin gets from
-// require("$:/plugins/tiddly-ui/kit.js"), plus `kit` itself, React's hooks and
+// require("$:/plugins/tiddly-app-ui/kit.js"), plus `kit` itself, React's hooks and
 // `wiki`, an in-memory stand-in for the widget's `this.wiki`.
 const scope = {
   ...kit,

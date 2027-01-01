@@ -4,7 +4,7 @@ import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
 const NOTE = "Sketching";
-const LIB = "$:/plugins/tiddly-excalidraw/editor.js";
+const LIB = "$:/plugins/tiddly-app-excalidraw/editor.js";
 
 type LiveWindow = Window &
   typeof globalThis & {

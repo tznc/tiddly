@@ -134,7 +134,7 @@ const parseHtml = (section: DocSection): Parsed => {
   return { parts, write };
 };
 
-const citing = (wiki: CiteWiki): boolean => !!wiki.getTiddler("$:/plugins/tiddly-cite/cite-rule.js");
+const citing = (wiki: CiteWiki): boolean => !!wiki.getTiddler("$:/plugins/tiddly-app-cite/cite-rule.js");
 
 /** A table that TiddlyWiki drew from Markdown has its citations as text: this marks them as the widget would. */
 export const markCitations = (wiki: CiteWiki, html: string): string => {

@@ -25,8 +25,8 @@ describe("scanPack", () => {
     const found = scanPack(
       pack({
         "$:/boot/boot.js": js,
-        "$:/plugins/tiddly-editor/widgets.js": js,
-        "$:/plugins/tiddly-editor/styles.css": { type: "text/css", text: "" },
+        "$:/plugins/tiddly-app-editor/widgets.js": js,
+        "$:/plugins/tiddly-app-editor/styles.css": { type: "text/css", text: "" },
         "$:/core/ui/PageTemplate": { text: "" },
         [`${PACK}/sync.js`]: { ...js, "module-type": "syncadaptor" },
         [`${PACK}/start.js`]: { ...js, "module-type": "startup" },
@@ -36,8 +36,8 @@ describe("scanPack", () => {
     expect(found.map(({ kind, tiddler }) => [kind, tiddler])).toEqual([
       ["core", "$:/boot/boot.js"],
       ["override", "$:/core/ui/PageTemplate"],
-      ["override", "$:/plugins/tiddly-editor/styles.css"],
-      ["core", "$:/plugins/tiddly-editor/widgets.js"],
+      ["core", "$:/plugins/tiddly-app-editor/styles.css"],
+      ["core", "$:/plugins/tiddly-app-editor/widgets.js"],
       ["startup", `${PACK}/start.js`],
       ["saving", `${PACK}/sync.js`],
       ["unchecked", `${PACK}/x.wasm`],

@@ -14,7 +14,7 @@ Use the All view to browse notes or reproduce its initial selection in a custom 
 
 ## tiddly-all-manager
 
-`<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates. Select a title to open the note. Select the arrow before the title to show or hide its preview. A note that matches a [note type](../plugin-api/anchors.md#note-types) shows the icon and name of that type. A [tree](./tiddly-tree.md) card shows its tree and its first words. The title filter, the chosen tags, the sort, the open previews and the scroll position stay when you leave All and come back. A reload or a wiki switch clears them. A chosen tag that no note has any more is dropped.
+`<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-app-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates. Select a title to open the note. Select the arrow before the title to show or hide its preview. A note that matches a [note type](../plugin-api/anchors.md#note-types) shows the icon and name of that type. A [tree](./tiddly-tree.md) card shows its tree and its first words. The title filter, the chosen tags, the sort, the open previews and the scroll position stay when you leave All and come back. A reload or a wiki switch clears them. A chosen tag that no note has any more is dropped.
 
 The list draws 100 notes at first, and **Show more** adds the next 100. The filters, the sort, the count and the export cover all notes, not only the drawn ones.
 
@@ -38,7 +38,7 @@ This lists live notes alphabetically. It omits the manager's syncer lookup and i
 
 The title search ignores case and matches substrings. The note must also carry every selected tag. In the [sample notebook](../../advanced/index.md), selecting Survey and Field notes corresponds to `[tag[Survey]tag[Field notes]]`. Searching for `reed` then leaves Reed bed, even though Estuary mentions it in the body.
 
-Widget module in this build — `$:/plugins/tiddly-all/all.js`.
+Widget module in this build — `$:/plugins/tiddly-app-all/all.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-all/all-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-all/all-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

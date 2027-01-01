@@ -1,6 +1,6 @@
 /**
  * Reminders manager widget + "Remind me" toolbar action for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-reminders/reminders.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-reminders/reminders.js` (module-type: widget).
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 declare const require: (path: string) => { widget: new (a?: unknown, b?: unknown) => unknown };

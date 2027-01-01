@@ -1,6 +1,6 @@
-title: $:/plugins/tiddly-inbox/ui/JournalView
+title: $:/plugins/tiddly-app-inbox/ui/JournalView
 caption: Journal
 type: text/vnd.tiddlywiki
 editor.readonly: yes
 
-{{$:/plugins/tiddly-journal/ui/JournalView}}
+{{$:/plugins/tiddly-app-journal/ui/JournalView}}

@@ -16,7 +16,7 @@ Tiddly is a Tauri desktop app. A React shell (`src/`) embeds TiddlyWiki in an if
 The shipped wiki is built from repo sources. Built-in plugins are compiled in, and nothing in `src/wiki/plugins/` is discovered automatically. A third-party plugin pack in the user's wiki loads at boot only after the user approves it (`plugin_boot_state`).
 
 - `src/build/vite-plugin-tiddlywiki.ts` copies `src/wiki/template/`, compiles each plugin into `src/wiki/.generated/template/tiddlers/`, then runs the TiddlyWiki CLI to write `public/wiki/index.html`. Run it on its own with `npm run build:wiki`.
-- A built-in pack is titled `$:/plugins/tiddly-app-<name>` (`pluginTitle`), a namespace that `refuse_reserved` in `plugins.rs` keeps from other plugins. The tiddlers inside it are titled `$:/plugins/tiddly-<name>/...`.
+- A built-in pack is titled `$:/plugins/tiddly-app-<name>` (`pluginTitle`), a namespace that `refuse_reserved` in `plugins.rs` keeps from other plugins. The tiddlers inside it are titled `$:/plugins/tiddly-app-<name>/...`. `former_titles.rs` updates wikis that hold the titles from before (`$:/plugins/tiddly-<name>/...`): add a new built-in plugin to its `NAMES`.
 - To add a compiled plugin, register it in that file:
   1. Add a header with a `$:/plugins/<slug>/...` title and `module-type`, or a `plugin.info` for a JSON plugin pack.
   2. Add every source directory to `watchTargets`.

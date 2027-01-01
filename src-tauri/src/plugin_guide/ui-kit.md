@@ -1,10 +1,10 @@
 # UI kit overview
 
-Tiddly ships its React components as the library module `$:/plugins/tiddly-ui/kit.js`. A plugin widget requires it and renders the same components as Tiddly's own plugins, so its interface matches the app's theme in light and dark mode. There is no build step: the kit gives you React and `h` (`React.createElement`), so plain JavaScript is enough.
+Tiddly ships its React components as the library module `$:/plugins/tiddly-app-ui/kit.js`. A plugin widget requires it and renders the same components as Tiddly's own plugins, so its interface matches the app's theme in light and dark mode. There is no build step: the kit gives you React and `h` (`React.createElement`), so plain JavaScript is enough.
 
 ```js
 var Widget = require("$:/core/modules/widgets/widget.js").widget;
-var kit = require("$:/plugins/tiddly-ui/kit.js");
+var kit = require("$:/plugins/tiddly-app-ui/kit.js");
 var h = kit.h;
 
 function NameForm(parseTreeNode, options) {

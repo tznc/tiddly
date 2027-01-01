@@ -117,7 +117,7 @@ export function formatInterval(from: Date, to: Date): string {
 }
 
 export const DECK_TAG = "$:/tags/tiddly-srs/Deck" as const;
-export const DECK_PREFIX = "$:/plugins/tiddly-srs/decks/" as const;
+export const DECK_PREFIX = "$:/plugins/tiddly-app-srs/decks/" as const;
 export const SELECTED_DECK_STATE = "$:/state/tiddly-srs/deck" as const;
 
 export interface Deck {

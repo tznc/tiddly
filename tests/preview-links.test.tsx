@@ -121,7 +121,7 @@ describe("links and buttons in rendered blocks", () => {
     const { modules } = $tw as unknown as { modules: { titles: Record<string, { exports?: unknown }> } };
     const setDark = vi.fn();
     const mountEditor = vi.fn((_overlay: Element, _props: { onClose(): void }) => ({ setDark, unmount() {} }));
-    modules.titles["$:/plugins/tiddly-excalidraw/editor.js"].exports = { mountEditor };
+    modules.titles["$:/plugins/tiddly-app-excalidraw/editor.js"].exports = { mountEditor };
     const text = '{"type":"excalidraw","elements":[]}';
     $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Sketch", type: "application/vnd.excalidraw+json", text }));
     await session.user.click(

@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-shell/ViewTemplate/title/caption
+title: $:/plugins/tiddly-app-shell/ViewTemplate/title/caption
 
 \whitespace trim
 <h2 class="tc-title">

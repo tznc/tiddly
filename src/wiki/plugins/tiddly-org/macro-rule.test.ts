@@ -44,8 +44,8 @@ const bootWiki = async (withOrgMacros: boolean): Promise<Tw> => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw & { preloadTiddlers: object[] };
   tw.preloadTiddlers = withOrgMacros
     ? [
-        moduleTiddler("macro-rule.ts", "$:/plugins/tiddly-org/macro-rule.js", "wikirule"),
-        moduleTiddler("macro-widget.ts", "$:/plugins/tiddly-org/macro-widget.js", "widget"),
+        moduleTiddler("macro-rule.ts", "$:/plugins/tiddly-app-org/macro-rule.js", "wikirule"),
+        moduleTiddler("macro-widget.ts", "$:/plugins/tiddly-app-org/macro-widget.js", "widget"),
       ]
     : [];
   tw.boot.argv = ["--version"];

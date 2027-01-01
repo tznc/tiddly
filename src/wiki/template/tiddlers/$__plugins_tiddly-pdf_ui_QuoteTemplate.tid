@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-pdf/ui/QuoteTemplate
+title: $:/plugins/tiddly-app-pdf/ui/QuoteTemplate
 
 \whitespace trim
 <blockquote class="tiddly-pdf-quote" data-color={{!!pdf-color}}>

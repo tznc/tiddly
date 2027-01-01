@@ -57,7 +57,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 const SYNC_FIELDS = ["bag", "revision"];
 
 /** A wiki without this module has the Documents plugin turned off. */
-const DOCS_MODULE = "$:/plugins/tiddly-docs/docs.js";
+const DOCS_MODULE = "$:/plugins/tiddly-app-docs/docs.js";
 
 const PRIMARY = "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground";
 

@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-cite/macros
+title: $:/plugins/tiddly-app-cite/macros
 tags: $:/tags/Global
 
 \procedure bibliography(filter)

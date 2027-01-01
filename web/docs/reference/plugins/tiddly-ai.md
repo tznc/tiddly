@@ -41,7 +41,7 @@ This produces one column. Tasks lacking the `review` label stay out of the list.
 
 Give one task the `agent-labels` value `[[needs review]] review` and another just `[[needs review]]`. Only the first should appear above. A substring search would include both. Use the board anchors for layout and leave execution to the host.
 
-Widget module in this build — `$:/plugins/tiddly-shell/widgets`.
+Widget module in this build — `$:/plugins/tiddly-app-shell/widgets`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-ai/board.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-ai/board.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 

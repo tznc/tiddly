@@ -50,7 +50,7 @@ describe("tiddly-board plugin", () => {
     board("B", { type: "text/x-markdown" });
     board("C", { type: "application/json" });
     board("D", { "draft.of": "A" });
-    const template = "$:/plugins/tiddly-board/ViewTemplateBody";
+    const template = "$:/plugins/tiddly-app-board/ViewTemplateBody";
     expect(["A", "B", "C", "D"].map(body)).toEqual([template, template, "editor", "editor"]);
   });
 

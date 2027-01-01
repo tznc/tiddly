@@ -15,6 +15,7 @@ import { wikiReady } from "../flows.ts";
 import { type App, launch, type Running, stop } from "../harness.ts";
 import { openWikiFromMenu } from "../native.ts";
 import { textPdf } from "../pdf-fixture.ts";
+import { pluginTitle } from "../../src/wiki/plugins/registry.ts";
 import { BIB, WEB_PAGE, writePluginNotes } from "./plugin-notes.ts";
 import { ASK } from "./fake-agent.ts";
 import { seed } from "./seed.ts";
@@ -32,7 +33,7 @@ async function open(ui: Surface, ...titles: string[]): Promise<void> {
   await ui.eval(`win.$tw.wiki.addTiddler({ title: '$:/StoryList', list: ${JSON.stringify(titles)} }); return null;`);
   for (const title of titles) await expect.poll(() => ui.count({ css: frame(title) }), title).toBe(1);
 }
-const view = (slug: string, name: string) => (ui: Surface) => open(ui, `$:/plugins/${slug}/ui/${name}View`);
+const view = (slug: string, name: string) => (ui: Surface) => open(ui, `${pluginTitle(slug)}/ui/${name}View`);
 const note = (title: string) => (ui: Surface) => open(ui, title);
 const menu = async (ui: Surface, title: string, item: string) => {
   await open(ui, title);
@@ -107,7 +108,7 @@ const SHOTS: Record<string, (ui: Surface) => Promise<void>> = {
   "tiddly-ui": async (ui) => {
     await open(ui, "New reading group");
     await ui.eval(`
-      var kit = win.$tw.modules.execute("$:/plugins/tiddly-ui/kit.js"), h = kit.h;
+      var kit = win.$tw.modules.execute("$:/plugins/tiddly-app-ui/kit.js"), h = kit.h;
       var node = doc.createElement("div");
       doc.querySelector('${frame("New reading group")} .tc-tiddler-body').replaceChildren(node);
       kit.mount(node, h("div", { className: "flex max-w-[480px] flex-col gap-4" },

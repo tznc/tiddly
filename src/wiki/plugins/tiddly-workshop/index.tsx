@@ -1,4 +1,4 @@
-/** Built to `$:/plugins/tiddly-workshop/workshop.js` (module-type: widget). */
+/** Built to `$:/plugins/tiddly-app-workshop/workshop.js` (module-type: widget). */
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidgetClass } from "../lib/tw-widget";
 import { DRAFT_PREFIX, packTitleOf } from "./drafts";

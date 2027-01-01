@@ -2070,8 +2070,9 @@ async fn registry_install(
 fn save_downloaded_pack(
     state: &AppHost,
     window_label: Option<String>,
-    fields: TwFields,
+    mut fields: TwFields,
 ) -> AppResult<String> {
+    app_core::former_titles::rename_in(&mut fields);
     let title = fields.get("title").cloned().unwrap_or_default();
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
@@ -2837,7 +2838,8 @@ fn history_restore_version(
     let (result, saved_fields, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let fields_before_save = store.get_tiddler(&title).ok();
-        let fields = keep_tree_place(version_fields, fields_before_save.as_ref());
+        let mut fields = keep_tree_place(version_fields, fields_before_save.as_ref());
+        app_core::former_titles::rename_in(&mut fields);
         let result = store.save_tiddler(&title, fields)?;
         let saved_fields = store.get_tiddler(&title).ok();
         (result, saved_fields, fields_before_save)

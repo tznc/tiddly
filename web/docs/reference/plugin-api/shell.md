@@ -4,7 +4,7 @@ description: Identify Tiddly shell widgets, the story navigator, journal control
 
 # Shell and navigation
 
-The desktop shell registers browser widgets in `$:/plugins/tiddly-shell/widgets`. The [page template](https://github.com/tznc/tiddly/blob/f7c5b1bc166019ce82dc113c51f3eb7d3f9e18d3/src/wiki/template-src/themes/tiddly-theme/tiddlers/PageTemplate.tid) places them around the TiddlyWiki story. These components are internal. Use the extension points below for user-facing controls.
+The desktop shell registers browser widgets in `$:/plugins/tiddly-app-shell/widgets`. The [page template](https://github.com/tznc/tiddly/blob/f7c5b1bc166019ce82dc113c51f3eb7d3f9e18d3/src/wiki/template-src/themes/tiddly-theme/tiddlers/PageTemplate.tid) places them around the TiddlyWiki story. These components are internal. Use the extension points below for user-facing controls.
 
 ## Shell widgets
 

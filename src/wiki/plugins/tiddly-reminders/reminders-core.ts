@@ -1,10 +1,10 @@
 /**
- * Pure JSON + scheduling helpers for the TiddlyWiki reminders store (`$:/plugins/tiddly-reminders/Store`).
+ * Pure JSON + scheduling helpers for the TiddlyWiki reminders store (`$:/plugins/tiddly-app-reminders/Store`).
  * Kept free of `$tw` so it can be unit-tested in Node. All "now" values are passed in explicitly.
  */
 
-export const REMINDERS_STORE_TITLE = "$:/plugins/tiddly-reminders/Store" as const;
-export const REMINDERS_VIEW_TITLE = "$:/plugins/tiddly-reminders/ui/RemindersView" as const;
+export const REMINDERS_STORE_TITLE = "$:/plugins/tiddly-app-reminders/Store" as const;
+export const REMINDERS_VIEW_TITLE = "$:/plugins/tiddly-app-reminders/ui/RemindersView" as const;
 
 export type ReminderScheduleOnce = { type: "once"; at: string };
 /** Fires every `everyDays` days, starting at `anchorAt` (ISO datetime of the first occurrence). */

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const EDITOR_BODY = "$:/plugins/tiddly-editor/ViewTemplateBody";
+const EDITOR_BODY = "$:/plugins/tiddly-app-editor/ViewTemplateBody";
 const filterText = readFileSync(path.join(__dirname, "tiddlers", "ViewTemplateBodyFilter.tid"), "utf8")
   .split("\n\n")
   .slice(1)

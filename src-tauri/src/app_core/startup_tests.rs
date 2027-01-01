@@ -120,3 +120,20 @@ fn a_wiki_opens_before_its_graph_is_built() {
         .iter()
         .any(|edge| edge.source == "A" && edge.target == "B"));
 }
+
+#[test]
+fn opening_a_wiki_from_an_older_version_updates_its_built_in_titles() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("wiki/tiddlers");
+    restart(&temp, || {
+        let old = "title: $:/plugins/tiddly-reminders/Store\n\n{}";
+        fs::write(dir.join("store.tid"), old).unwrap();
+    });
+    let files = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap());
+    let texts: Vec<_> = files
+        .map(|file| fs::read_to_string(file.path()).unwrap())
+        .collect();
+    let has = |title| texts.iter().any(|text| text.contains(title));
+    assert!(has("$:/plugins/tiddly-app-reminders/Store"));
+    assert!(!has("$:/plugins/tiddly-reminders/Store"));
+}

@@ -28,6 +28,7 @@ mod excalidraw;
 mod exports;
 #[cfg(test)]
 mod file_name_tests;
+pub(crate) mod former_titles;
 mod late_trash;
 #[cfg(test)]
 mod late_trash_tests;
@@ -712,7 +713,8 @@ impl AppCore {
         if self.wiki_stores.contains_key(&record.id) {
             self.reload_wiki_and_record_external_edits(&record.id)?;
         } else {
-            let store = WikiStore::new(record.root_path.clone())?;
+            let mut store = WikiStore::new(record.root_path.clone())?;
+            store.rename_former_titles(&self.connection()?);
             self.wiki_stores.insert(record.id.clone(), store);
         }
         self.unindexed.insert(record.id.clone());
@@ -1822,7 +1824,7 @@ impl WikiStore {
             .unwrap_or("Imported Tiddler")
             .to_string();
 
-        let tiddlers: Vec<TwFields> = match extension.as_deref() {
+        let mut tiddlers: Vec<TwFields> = match extension.as_deref() {
             Some("tid") => vec![parse_tid_content(&contents)],
             Some(markdown::EXTENSION) => vec![btree_map([
                 ("title", fallback_title.as_str()),
@@ -1840,7 +1842,8 @@ impl WikiStore {
         };
 
         // Before the first save, so that a refused file leaves nothing behind.
-        for fields in &tiddlers {
+        for fields in &mut tiddlers {
+            former_titles::rename_in(fields);
             let title = fields.get("title").unwrap_or(&fallback_title);
             plugins::refuse_reserved(title, fields)?;
         }

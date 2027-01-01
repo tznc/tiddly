@@ -45,7 +45,7 @@ Put `greet: Hello $1` on its own line in the current note’s `macros` field. `{
 
 An `.org` note can also define macros with its own `#+MACRO: name body` lines, and `#+AUTHOR:` sets `{{{author}}}`. These win over the other definitions, and their text is read as Org markup. The note editor shows macro calls as typed.
 
-Widget module in this build — `$:/plugins/tiddly-org/macro-widget.js`.
+Widget module in this build — `$:/plugins/tiddly-app-org/macro-widget.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/macros-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/macros-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

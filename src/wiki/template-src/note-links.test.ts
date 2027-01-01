@@ -92,7 +92,7 @@ describe("links to notes", () => {
   });
 
   it("leaves the graph page, which allows no other note beside it", () => {
-    const { openLink, stories } = setUp(["$:/plugins/tiddly-graph/ui/GraphView"]);
+    const { openLink, stories } = setUp(["$:/plugins/tiddly-app-graph/ui/GraphView"]);
     openLink("#Ana");
     expect(stories).toEqual([["Ana"]]);
   });

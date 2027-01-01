@@ -51,7 +51,7 @@ Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tid
 
 Lists only top-level Thesis cards. Remove the parent constraint to select all descendants. See also [Bullets](./tiddly-bullets.md).
 
-Widget module in this build — `$:/plugins/tiddly-tree/tree.js`.
+Widget module in this build — `$:/plugins/tiddly-app-tree/tree.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-tree/tree-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-tree/tree-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

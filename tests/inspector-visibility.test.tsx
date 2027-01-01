@@ -74,7 +74,7 @@ describe("tiddler inspector visibility", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeWin, user } = await wiki.open({ phone: true });
     const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
-    tw.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-reminders/ui/RemindersView" });
+    tw.addTiddler({ title: "$:/StoryList", list: "$:/plugins/tiddly-app-reminders/ui/RemindersView" });
     await iframeQueries.findByText(/No reminders/);
 
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));

@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-home/ui/HomeView
+title: $:/plugins/tiddly-app-home/ui/HomeView
 caption: Home
 type: text/vnd.tiddlywiki
 editor.readonly: yes

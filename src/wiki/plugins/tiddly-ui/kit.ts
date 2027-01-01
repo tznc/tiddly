@@ -1,8 +1,8 @@
 // The UI kit for plugin authors, shipped as the library module
-// `$:/plugins/tiddly-ui/kit.js`. A plugin widget requires it and renders the
+// `$:/plugins/tiddly-app-ui/kit.js`. A plugin widget requires it and renders the
 // same shadcn components that first-party plugins use, with one React copy:
 //
-//   var kit = require("$:/plugins/tiddly-ui/kit.js");
+//   var kit = require("$:/plugins/tiddly-app-ui/kit.js");
 //   this.unmount = kit.mount(node, kit.h(kit.Button, { onClick: save }, "Save"));
 import * as React from "react";
 import type { ReactNode } from "react";

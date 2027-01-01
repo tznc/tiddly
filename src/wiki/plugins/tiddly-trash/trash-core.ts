@@ -7,8 +7,8 @@
 
 export const TRASH_STORE_TITLE = "$:/TiddlyTrash" as const;
 
-export const TRASH_VIEW_TITLE = "$:/plugins/tiddly-trash/ui/TrashView" as const;
-export const INBOX_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/InboxView" as const;
+export const TRASH_VIEW_TITLE = "$:/plugins/tiddly-app-trash/ui/TrashView" as const;
+export const INBOX_VIEW_TITLE = "$:/plugins/tiddly-app-inbox/ui/InboxView" as const;
 export const INBOX_LABEL = "inbox" as const;
 export const ARCHIVE_LABEL = "archive" as const;
 export const SNOOZE_UNTIL_FIELD = "inbox-snooze-until" as const;

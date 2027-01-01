@@ -307,6 +307,11 @@ impl WebCore {
         Ok(())
     }
 
+    /// Call it after `import_db`, which holds the outbox that the edits go into.
+    pub fn rename_former_titles(&mut self) {
+        self.store.rename_former_titles(&self.db);
+    }
+
     /// This browser's device keys as JSON (`{ name: base64 }`), for IndexedDB.
     pub fn export_secrets(&self) -> Result<String, String> {
         self.secrets.export()
@@ -724,6 +729,12 @@ mod bindings {
             self.0
                 .import_db(bytes)
                 .map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.renameFormerTitles()`: updates a wiki from an older version.
+        #[wasm_bindgen(js_name = renameFormerTitles)]
+        pub fn rename_former_titles(&mut self) {
+            self.0.rename_former_titles();
         }
 
         /// `core.exportSecrets()`: this browser's device keys, for IndexedDB.

@@ -77,7 +77,7 @@ it("offers no tag picker on plugin views, system notes, missing notes or a read-
   $tw.wiki.addTiddler({ title: "$:/temp/system", text: "system" });
   $tw.wiki.addTiddler({ title: "Locked", text: "locked", "editor.readonly": "yes" });
   $tw.wiki.addTiddler({ title: "Plain", text: "plain" });
-  const hidden = ["$:/plugins/tiddly-all/ui/AllView", "$:/temp/system", "Locked", "Nowhere"];
+  const hidden = ["$:/plugins/tiddly-app-all/ui/AllView", "$:/temp/system", "Locked", "Nowhere"];
   const frames = () => [...iframeDoc.querySelectorAll(".tc-tiddler-frame")];
   $tw.wiki.addTiddler({ title: "$:/StoryList", list: [...hidden, "Plain"] });
 

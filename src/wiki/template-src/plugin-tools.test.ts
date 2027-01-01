@@ -33,12 +33,12 @@ const inbox = {
 };
 const inboxInfo = {
   tiddlers: {
-    "$:/plugins/tiddly-inbox/inbox.js": {
+    "$:/plugins/tiddly-app-inbox/inbox.js": {
       type: "application/javascript",
       "module-type": "widget",
       text: "x".repeat(30000),
     },
-    "$:/plugins/tiddly-inbox/styles.css": { type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
+    "$:/plugins/tiddly-app-inbox/styles.css": { type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
   },
 };
 const pending = {
@@ -93,7 +93,7 @@ describe("plugin tools", () => {
   it("reads inner tiddlers by type and cuts long text unless asked for by title", () => {
     const css = readPlugin(wiki, { plugin: "$:/plugins/tiddly-app-inbox", type: "text/css" });
     expect(css.tiddlers).toEqual([
-      { title: "$:/plugins/tiddly-inbox/styles.css", type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
+      { title: "$:/plugins/tiddly-app-inbox/styles.css", type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
     ]);
 
     const all = readPlugin(wiki, { plugin: "$:/plugins/tiddly-app-inbox" });
@@ -103,7 +103,7 @@ describe("plugin tools", () => {
 
     const asked = readPlugin(wiki, {
       plugin: "$:/plugins/tiddly-app-inbox",
-      titles: ["$:/plugins/tiddly-inbox/inbox.js"],
+      titles: ["$:/plugins/tiddly-app-inbox/inbox.js"],
     });
     expect(asked.tiddlers[0].text).toHaveLength(30000);
   });

@@ -18,7 +18,7 @@ Use the full title, such as `$:/plugins/user/reading-queue`, for `plugin`. Use o
 | `plugin_write` | `slug` plus optional `name`, `description`, `tiddlers`, `remove` and `replace`. Saves a pending version and returns validation. |
 | `plugin_validate` | `plugin`. Reports errors, warnings and [what the pack can do](../../guides/review-plugins.md#what-the-check-tells-you) without executing it. |
 
-The write operation patches existing content by default. `tiddlers` maps inner names to string fields. Relative names expand under the pack. Full system titles can override existing shadows. `remove` lists titles to drop. **`replace: true` starts from an empty pack.** Inspect existing contents and keep an export before replacing anything.
+The write operation patches existing content by default. `tiddlers` maps inner names to string fields. Relative names expand under the pack. Full system titles can override existing shadows, except those of the built-in plugins (`$:/plugins/tiddly-app-…`). `remove` lists titles to drop. **`replace: true` starts from an empty pack.** Inspect existing contents and keep an export before replacing anything.
 
 ## Preview and approval
 

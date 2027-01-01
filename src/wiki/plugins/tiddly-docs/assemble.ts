@@ -163,7 +163,7 @@ const withPictures = (wiki: DocWiki, markdown: string, redraw: Redraw): string =
     return shown !== src ? `${open}${shown}` : match;
   });
 
-const CITE_MACROS = "$:/plugins/tiddly-cite/macros";
+const CITE_MACROS = "$:/plugins/tiddly-app-cite/macros";
 
 /** A table cell holds the lines of its code as `<br>`, which a reader of HTML drops in code. */
 const codeLines = (html: string): string =>

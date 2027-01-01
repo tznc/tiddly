@@ -53,12 +53,14 @@ describe("loadWebCore", () => {
     await expect(open(async (key) => ({ files: "{}", db })[key as "db"])).rejects.toThrow("not a database");
   });
 
-  it("restores the saved device keys, approval key and sync database", async () => {
+  it("restores the saved device keys, approval key and sync database, then renames the former titles", async () => {
     const importSecrets = vi.fn();
     const importApprovalKey = vi.fn();
     const importDb = vi.fn();
+    const renameFormerTitles = vi.fn(() => expect(importDb).toHaveBeenCalled());
     class WebCore {
-      static fromFiles = () => Object.assign(new WebCore(), { importSecrets, importApprovalKey, importDb });
+      static fromFiles = () =>
+        Object.assign(new WebCore(), { importSecrets, importApprovalKey, importDb, renameFormerTitles });
       invoke() {
         return "null";
       }
@@ -70,5 +72,6 @@ describe("loadWebCore", () => {
     expect(importSecrets).toHaveBeenCalledWith('{"k":"AA"}');
     expect(importApprovalKey).toHaveBeenCalledWith('{"a":"BB"}');
     expect(importDb).toHaveBeenCalledWith(db);
+    expect(renameFormerTitles).toHaveBeenCalled();
   });
 });

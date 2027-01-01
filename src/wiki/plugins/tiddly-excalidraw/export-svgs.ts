@@ -15,7 +15,7 @@ export interface DrawingExportBridge {
 export const loadSceneRenderer = (require: (title: string) => unknown): RenderScene | null => {
   let lib: typeof EditorLib;
   try {
-    lib = require("$:/plugins/tiddly-excalidraw/editor.js") as typeof EditorLib;
+    lib = require("$:/plugins/tiddly-app-excalidraw/editor.js") as typeof EditorLib;
   } catch {
     return null;
   }

@@ -4,7 +4,7 @@ import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
 import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 
-const STORE = "$:/plugins/tiddly-reminders/Store";
+const STORE = "$:/plugins/tiddly-app-reminders/Store";
 
 describe("a reminder's linked note", () => {
   let wiki: TestWiki | undefined;

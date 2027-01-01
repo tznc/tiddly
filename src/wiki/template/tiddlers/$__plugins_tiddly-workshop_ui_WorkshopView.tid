@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-workshop/ui/WorkshopView
+title: $:/plugins/tiddly-app-workshop/ui/WorkshopView
 caption: Plugin workshop
 type: text/vnd.tiddlywiki
 editor.readonly: yes

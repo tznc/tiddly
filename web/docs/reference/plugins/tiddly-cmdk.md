@@ -41,7 +41,7 @@ For a visible action that also works without the palette, add a [header button](
 
 Run the inspection twice across a plugin reload. Expect one entry for your ID. If your command displaced another, change the ID before registering again. Prepare option data before opening the menu because the picker expects an array immediately. Recheck that the target exists in `run`.
 
-Widget module in this build — `$:/plugins/tiddly-cmdk/cmdk.js`.
+Widget module in this build — `$:/plugins/tiddly-app-cmdk/cmdk.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cmdk/commands.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cmdk/commands.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-reminders/ui/RemindersView
+title: $:/plugins/tiddly-app-reminders/ui/RemindersView
 caption: Reminders
 type: text/vnd.tiddlywiki
 tiddly-editor-skip: yes

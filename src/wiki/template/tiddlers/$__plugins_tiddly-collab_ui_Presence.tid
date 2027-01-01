@@ -1,6 +1,6 @@
-title: $:/plugins/tiddly-collab/ui/Presence
+title: $:/plugins/tiddly-app-collab/ui/Presence
 tags: $:/tags/tiddly/anchor/header-actions
-list-before: $:/plugins/tiddly-collab/ui/ButtonShare
+list-before: $:/plugins/tiddly-app-collab/ui/ButtonShare
 caption: Who else is here
 description: Shows the other people who have this wiki open
 

@@ -279,7 +279,7 @@ describe("inbox integration", () => {
     await user.click(await note.findByTitle("Mark done"));
 
     await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));
-    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]);
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["$:/plugins/tiddly-app-inbox/ui/InboxView"]);
     expect($tw.wiki.getTiddler("Call the bank").fields.tag).toBe("inbox");
   });
 
@@ -322,7 +322,7 @@ describe("inbox integration", () => {
     await user.click(await note.findByTitle("More actions"));
     await user.click(await note.findByTitle(new RegExp(`^${button}`)));
 
-    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["$:/plugins/tiddly-app-inbox/ui/InboxView"]));
     const notice = (await iframeQueries.findByText(message)).closest("[role=status]");
     await user.click(within(notice as HTMLElement).getByRole("button", { name: "Undo" }));
 
@@ -443,7 +443,7 @@ describe("inbox integration", () => {
     await show();
     $tw.wiki.addTiddler({
       title: "$:/StoryList",
-      list: ["Seed 04", "Soup", "Seed 02", "$:/plugins/tiddly-inbox/ui/InboxView"],
+      list: ["Seed 04", "Soup", "Seed 02", "$:/plugins/tiddly-app-inbox/ui/InboxView"],
     });
     await iframeQueries.findByText(/^5\d items in inbox$/);
     await waitFor(() => expect(openTitles(iframeDoc)).toContain("Seed 02"));
@@ -464,7 +464,7 @@ describe("inbox integration", () => {
     expect(fields("Seed 02").tag).toBe("[[raised beds]] archive");
     expect(fields("Seed 03")["inbox-snooze-until"]).toBeUndefined();
     expect([fields("Later"), fields("Soup")]).toEqual(before.slice(-2));
-    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Soup", "$:/plugins/tiddly-inbox/ui/InboxView"]);
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Soup", "$:/plugins/tiddly-app-inbox/ui/InboxView"]);
 
     const notice = (await iframeQueries.findByText(`Marked ${listed.length} notes done`)).closest(
       "[role=status]",

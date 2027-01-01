@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-srs/ui/ReviewView
+title: $:/plugins/tiddly-app-srs/ui/ReviewView
 caption: Review
 type: text/vnd.tiddlywiki
 tiddly-editor-skip: yes

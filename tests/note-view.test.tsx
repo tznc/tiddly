@@ -261,7 +261,7 @@ describe("note viewing style", () => {
       [INSIDE]: "bottom",
       [OUTSIDE]: "bottom",
     });
-    const ALL = "$:/plugins/tiddly-all/ui/AllView";
+    const ALL = "$:/plugins/tiddly-app-all/ui/AllView";
     const open = (title: string) => new $tw.Story().navigateTiddler(title);
     let above = 0;
     Object.defineProperty((iframeWin as unknown as typeof globalThis).HTMLElement.prototype, "offsetTop", {
@@ -290,7 +290,7 @@ describe("note viewing style", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
-  const TRASH = "$:/plugins/tiddly-trash/ui/TrashView";
+  const TRASH = "$:/plugins/tiddly-app-trash/ui/TrashView";
   const trashed = {
     title: "$:/TiddlyTrash",
     text: JSON.stringify({ version: 1, items: { Gone: { fields: { title: "Gone", text: "x" }, trashedAt: "" } } }),
@@ -362,7 +362,7 @@ describe("note viewing style", () => {
 
   it("goes back to the line kept on the Inbox page in the bottom style", async () => {
     const { $tw, card, shown, scrolled, user } = await openStory({ [INSIDE]: "bottom", [OUTSIDE]: "bottom" });
-    const INBOX = "$:/plugins/tiddly-inbox/ui/InboxView";
+    const INBOX = "$:/plugins/tiddly-app-inbox/ui/InboxView";
     const open = () => {
       new $tw.Story().navigateTiddler(INBOX);
       $tw.wiki.addToHistory(INBOX);

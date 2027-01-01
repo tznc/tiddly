@@ -73,7 +73,7 @@ An imported or synced plugin can contain tiddlers that the editor does not show.
 
 If a plugin stops the wiki from starting, the next start is in safe mode, with installed plugins off.
 
-Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.
+Widget module in this build — `$:/plugins/tiddly-app-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-app-workshop/frame.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/78a9e99362922785cf426c010d585de85430a953/src/wiki/plugins/tiddly-workshop/frame.ts) · [Related tests](https://github.com/tznc/tiddly/blob/78a9e99362922785cf426c010d585de85430a953/src/wiki/plugins/tiddly-workshop/frame.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 

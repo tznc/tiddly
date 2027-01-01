@@ -5,10 +5,10 @@
  */
 export interface FirstPartyPlugin {
   slug: string;
+  /** Earlier slug. Tiddlers titled `$:/plugins/tiddly-app-<its name>/…` go into this plugin's pack. */
+  formerSlug?: string;
   name: string;
   description: string;
-  /** Earlier slug. Tiddlers still titled `$:/plugins/<formerSlug>/…` go into this plugin's pack. */
-  formerSlug?: string;
 }
 
 export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
@@ -63,9 +63,5 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-zettelkasten", name: "Zettelkasten", description: "Zettelkasten notes and views." },
 ];
 
-/**
- * The pack `tiddly-graph` is titled `$:/plugins/tiddly-app-graph`, in the namespace that no other
- * plugin can use. The tiddlers inside it keep `$:/plugins/tiddly-graph/…`, because saved wikis and
- * users' plugins refer to them.
- */
+/** `tiddly-graph` is `$:/plugins/tiddly-app-graph`, in the namespace that no other plugin can use. */
 export const pluginTitle = (slug: string): string => `$:/plugins/${slug.replace(/^tiddly-/, "tiddly-app-")}`;

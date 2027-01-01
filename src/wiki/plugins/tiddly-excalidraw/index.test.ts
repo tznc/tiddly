@@ -135,7 +135,7 @@ describe("drawing widget with a broken file", () => {
     props.onError(new Error("boom"));
     vi.runAllTimers();
     expect(document.querySelector(".tiddly-excalidraw-overlay")).toBeNull();
-    expect(notifier.display).toHaveBeenCalledWith("$:/plugins/tiddly-excalidraw/notifications/editor-error");
+    expect(notifier.display).toHaveBeenCalledWith("$:/plugins/tiddly-app-excalidraw/notifications/editor-error");
   });
 
   it("says why an export failed", async () => {

@@ -14,7 +14,7 @@ Display links between tiddlers using the app’s graph service.
 
 ## Graph view
 
-The view title is `$:/plugins/tiddly-graph/ui/GraphView`. The widget module supplies `tiddly-graph-manager` and `tiddly-graph-page`. A card of a [tree](./tiddly-tree.md) is joined to its parent card or tree. Use the view link below to reuse the built-in page. The React page and inspector exports are internal components.
+The view title is `$:/plugins/tiddly-app-graph/ui/GraphView`. The widget module supplies `tiddly-graph-manager` and `tiddly-graph-page`. A card of a [tree](./tiddly-tree.md) is joined to its parent card or tree. Use the view link below to reuse the built-in page. The React page and inspector exports are internal components.
 
 ## Runtime dependency
 
@@ -23,7 +23,7 @@ Network and node detail queries need the Tiddly host. The widgets cannot reconst
 ## Example
 
 ```text
-<$link to="$:/plugins/tiddly-graph/ui/GraphView">Open graph</$link>
+<$link to="$:/plugins/tiddly-app-graph/ui/GraphView">Open graph</$link>
 
 <$list filter="[<currentTiddler>backlinks[]]"><$link/><br/></$list>
 ```
@@ -34,7 +34,7 @@ The list shows incoming links to the current title. It works independently of gr
 
 `tiddly-graph-manager` creates an empty container. Use `tiddly-graph-page` for the interactive page. Selecting a destination through the page dispatches `tm-navigate` with the title in `navigateTo`. Check that a navigator handles the event when embedding the page in your own layout.
 
-Widget module in this build — `$:/plugins/tiddly-graph/graph.js`.
+Widget module in this build — `$:/plugins/tiddly-app-graph/graph.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-graph/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-graph/graph.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

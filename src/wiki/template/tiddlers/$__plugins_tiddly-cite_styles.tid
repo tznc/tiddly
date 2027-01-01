@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-cite/styles
+title: $:/plugins/tiddly-app-cite/styles
 tags: $:/tags/Stylesheet
 
 .tiddly-cite-source-panel { margin-bottom: 0.5em; }

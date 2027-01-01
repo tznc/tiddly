@@ -49,8 +49,8 @@ describe("workshop frame", () => {
     vi.unstubAllGlobals();
     const { execute } = tw.modules;
     tw.modules.execute = (title) =>
-      title === "$:/plugins/tiddly-ui/kit.js" ? { ...kit } : execute.call(tw.modules, title);
-    tw.modules.titles["$:/plugins/tiddly-ui/kit.js"] = {};
+      title === "$:/plugins/tiddly-app-ui/kit.js" ? { ...kit } : execute.call(tw.modules, title);
+    tw.modules.titles["$:/plugins/tiddly-app-ui/kit.js"] = {};
     vi.stubGlobal("$tw", tw);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     document.body.innerHTML = "<div id='wiki'>The whole wiki</div>";

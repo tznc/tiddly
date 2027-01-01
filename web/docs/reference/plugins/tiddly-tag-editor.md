@@ -32,7 +32,7 @@ Choose Reading list. Verify membership with `[tag[Reading list]]` in a list widg
 
 With no `tiddler` value the update handler returns without writing. Pass an existing title and choose `Research/Birds`. Test membership using `[tag[Research/Birds]]`. Query the full stored value even when the picker shows only the leaf under Research.
 
-Widget module in this build — `$:/plugins/tiddly-tag-editor/tag-editor.js`.
+Widget module in this build — `$:/plugins/tiddly-app-tag-editor/tag-editor.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-tag-editor/index.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/tests/bundler.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

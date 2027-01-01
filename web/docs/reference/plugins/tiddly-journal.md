@@ -16,7 +16,7 @@ An entry is an ordinary tiddler. If you turn Journal off, its page and sidebar e
 
 `<$tiddly-journal-page/>` displays today's entry and the earlier days, newest first. The widget also answers to its earlier name, `tiddly-journal-manager`.
 
-Link to `$:/plugins/tiddly-journal/ui/JournalView` to open the page. The earlier title `$:/plugins/tiddly-inbox/ui/JournalView` opens it too.
+Link to `$:/plugins/tiddly-app-journal/ui/JournalView` to open the page. The earlier title `$:/plugins/tiddly-app-inbox/ui/JournalView` opens it too.
 
 ## Month calendar
 
@@ -52,7 +52,7 @@ Tomorrow's entry gets a title such as `2026-12-24`.
 
 Opening the page does not save a tiddler. Tiddly saves today's entry when you type in it.
 
-Widget module in this build — `$:/plugins/tiddly-journal/journal.js`.
+Widget module in this build — `$:/plugins/tiddly-app-journal/journal.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/25e1bd019cec9d0ff2a6b2a6dfa38e39470747e1/src/wiki/plugins/tiddly-journal/journal-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/25e1bd019cec9d0ff2a6b2a6dfa38e39470747e1/src/wiki/plugins/tiddly-journal/journal-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

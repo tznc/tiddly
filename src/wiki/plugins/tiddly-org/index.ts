@@ -1,6 +1,6 @@
 /**
  * Task-state action widgets for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-org/org.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-org/org.js` (module-type: widget).
  *
  *   <$action-settodo $tiddler=<<currentTiddler>> [$state="DONE"]/>  cycles, or sets $state
  *   <$action-cyclepriority $tiddler=<<currentTiddler>>/>            A → B → C → none

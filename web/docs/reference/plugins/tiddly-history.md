@@ -32,7 +32,7 @@ Use in a view template. A title without recorded versions shows **No saved versi
 
 Save two different bodies under the same title, then open the second save in Changes. Compare it with the nearest earlier snapshot. Restore the first version in a practice wiki and reopen the dialog. The restored text should appear as a new save with the second version still available.
 
-Widget module in this build — `$:/plugins/tiddly-history/history.js`.
+Widget module in this build — `$:/plugins/tiddly-app-history/history.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-history/history.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-history/history.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

@@ -48,7 +48,7 @@ This produces two prompts. Reusing c1 for both blanks would hide them together.
 
 After reviewing an inline card once, edit its answer while keeping the marker. Confirm the card retains its schedule. To make an independent copy, copy only the question and answer. For a whole-note copy omit `srs-id` and let the first review assign a new identity.
 
-Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
+Widget module in this build — `$:/plugins/tiddly-app-srs/review.js`.
 
 Additional bundled modules for inspection — `$:/plugins/tauri-shim/cloze-rule.js` (wikirule) and `$:/plugins/tauri-shim/cloze-markdown.js` (startup, for Markdown notes). They stay on while Flashcards is off and go into published interactive wikis, so notes keep their cloze words. Links and formatting inside a cloze work as in the rest of the note.
 

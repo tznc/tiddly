@@ -40,7 +40,7 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 const SOURCE_NOTE = {
   type: "transclude",
   isBlock: true,
-  attributes: { $tiddler: { type: "string", value: "$:/plugins/tiddly-editor/SourceNote" } },
+  attributes: { $tiddler: { type: "string", value: "$:/plugins/tiddly-app-editor/SourceNote" } },
 };
 
 // A rename draws the note again under its new title. If the cursor belongs in the body (`toBody`), the new body

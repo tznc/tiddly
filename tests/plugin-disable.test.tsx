@@ -34,9 +34,9 @@ describe("disabled first-party plugins", () => {
 
     await iframeQueries.findByText("All", { selector: "button *" });
     const tw = twOf(iframeWin);
-    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(false);
-    expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
-    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/tree.js")).toBe(true);
+    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-graph/ui/GraphView")).toBe(false);
+    expect(tw.modules.titles["$:/plugins/tiddly-app-graph/graph.js"]).toBeUndefined();
+    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-tree/tree.js")).toBe(true);
     expect(iframeQueries.queryByLabelText("Calendar view")).toBeNull();
   });
 
@@ -51,7 +51,7 @@ describe("disabled first-party plugins", () => {
     await iframeQueries.findByText("All", { selector: "button *" });
     expect(iframeQueries.queryByText("Home", { selector: "button *" })).toBeNull();
     const tw = twOf(iframeWin);
-    expect(tw.modules.titles["$:/plugins/tiddly-editor/widgets"]).toBeUndefined();
+    expect(tw.modules.titles["$:/plugins/tiddly-app-editor/widgets"]).toBeUndefined();
   });
 
   it.each([
@@ -83,8 +83,8 @@ describe("disabled first-party plugins", () => {
     await waitFor(() => expect(iframeQueries.getByLabelText("Calendar view")).toBeTruthy());
     expect(iframeQueries.getByRole("button", { name: "Open command menu" })).toBeTruthy();
     const tw = twOf(iframeWin);
-    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(true);
-    expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeDefined();
+    expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-graph/ui/GraphView")).toBe(true);
+    expect(tw.modules.titles["$:/plugins/tiddly-app-graph/graph.js"]).toBeDefined();
   });
 
   it("leaves no missing widget or dead search button while Command palette and Tag editor are off", async () => {
@@ -109,7 +109,7 @@ describe("disabled first-party plugins", () => {
     expect(iframeQueries.queryByRole("button", { name: "Open command menu" })).toBeNull();
   });
 
-  const AGENT_BOARD = "$:/plugins/tiddly-ai/ui/BoardView";
+  const AGENT_BOARD = "$:/plugins/tiddly-app-ai/ui/BoardView";
   const openAgentBoard = async (disabled: string[]) => {
     render(<App />);
     wiki = new TestWiki();

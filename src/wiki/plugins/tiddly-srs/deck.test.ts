@@ -104,16 +104,18 @@ describe("deck: interval labels", () => {
 
 describe("deck: saved filter decks", () => {
   it("reads a deck tiddler's name and filter", () => {
-    expect(parseDeck("$:/plugins/tiddly-srs/decks/spanish", { caption: "Spanish", filter: "[tag[Spanish]]" })).toEqual({
-      title: "$:/plugins/tiddly-srs/decks/spanish",
+    expect(
+      parseDeck("$:/plugins/tiddly-app-srs/decks/spanish", { caption: "Spanish", filter: "[tag[Spanish]]" }),
+    ).toEqual({
+      title: "$:/plugins/tiddly-app-srs/decks/spanish",
       name: "Spanish",
       filter: "[tag[Spanish]]",
     });
   });
 
   it("rejects a deck without a name or filter", () => {
-    expect(parseDeck("$:/plugins/tiddly-srs/decks/x", { caption: "X" })).toBeNull();
-    expect(parseDeck("$:/plugins/tiddly-srs/decks/x", { filter: "[tag[X]]" })).toBeNull();
+    expect(parseDeck("$:/plugins/tiddly-app-srs/decks/x", { caption: "X" })).toBeNull();
+    expect(parseDeck("$:/plugins/tiddly-app-srs/decks/x", { filter: "[tag[X]]" })).toBeNull();
   });
 
   it("titles a new deck from its name and avoids collisions", () => {

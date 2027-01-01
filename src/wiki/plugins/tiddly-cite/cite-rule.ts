@@ -2,7 +2,7 @@
  * Wikitext inline rule: turns Pandoc citations (`[@key]`, `[see @a, p. 12; -@b]`, bare `@key`)
  * into `<$tiddly-cite>` widgets. Markdown tiddlers get it too, because
  * `$:/config/markdown/renderWikiText` hands their inline text to the wikitext parser.
- * Built to `$:/plugins/tiddly-cite/cite-rule.js` (module-type: wikirule).
+ * Built to `$:/plugins/tiddly-app-cite/cite-rule.js` (module-type: wikirule).
  */
 import { CITATION_PATTERN, citationItems } from "./citations";
 

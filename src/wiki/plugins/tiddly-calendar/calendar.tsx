@@ -40,7 +40,7 @@ import {
 } from "../tiddly-reminders/reminders-core";
 import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
-const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-reminders/ui/CalendarReminders";
+const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-app-reminders/ui/CalendarReminders";
 
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {

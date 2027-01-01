@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-calendar/note-types/event
+title: $:/plugins/tiddly-app-calendar/note-types/event
 tags: $:/tags/tiddly/note-type
 caption: Event
 description: A date and time in the calendar
@@ -7,4 +7,4 @@ order: 12
 new-tags: CalendarEvent
 
 <$action-setfield $tiddler="$:/temp/tiddly-calendar/new" text="yes"/>
-<$action-navigate $to="$:/plugins/tiddly-calendar/ui/CalendarView"/>
+<$action-navigate $to="$:/plugins/tiddly-app-calendar/ui/CalendarView"/>

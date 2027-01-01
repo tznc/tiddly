@@ -45,7 +45,7 @@ export const foldIntoPluginPacks = (files: Map<string, string>, plugins: Packabl
 
   for (const plugin of plugins) {
     const packTitle = pluginTitle(plugin.slug);
-    const prefixes = [plugin.slug, plugin.formerSlug].flatMap((slug) => (slug ? [`$:/plugins/${slug}/`] : []));
+    const prefixes = [plugin.slug, plugin.formerSlug].flatMap((slug) => (slug ? [`${pluginTitle(slug)}/`] : []));
     let header: Fields = {
       title: packTitle,
       name: plugin.name,

@@ -18,7 +18,7 @@ export const ZETTEL_TYPES = ["fleeting", "literature", "permanent"] as const;
 export type ZettelType = (typeof ZETTEL_TYPES)[number];
 export const DEFAULT_ZETTEL_TYPE: ZettelType = "fleeting";
 
-export const ZETTELKASTEN_VIEW_TITLE = "$:/plugins/tiddly-zettelkasten/ui/ZettelkastenView" as const;
+export const ZETTELKASTEN_VIEW_TITLE = "$:/plugins/tiddly-app-zettelkasten/ui/ZettelkastenView" as const;
 
 const ZETTEL_TYPE_SET: ReadonlySet<string> = new Set(ZETTEL_TYPES);
 

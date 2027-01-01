@@ -1,6 +1,6 @@
 /**
  * Trash action widgets + trash manager UI for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-trash/trash.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-trash/trash.js` (module-type: widget).
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 

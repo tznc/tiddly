@@ -1,7 +1,7 @@
 /**
  * Opens the citation settings dialog from the Cmd+K palette ("Citation settings") or from the
  * editor's citation picker (the `tiddly-cite:open-settings` window event).
- * Built to `$:/plugins/tiddly-cite/settings.js` (module-type: startup).
+ * Built to `$:/plugins/tiddly-app-cite/settings.js` (module-type: startup).
  */
 import { createRoot, type Root } from "react-dom/client";
 

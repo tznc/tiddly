@@ -25,7 +25,7 @@ let tw: Tw;
 
 beforeAll(async () => {
   tw = require("tiddlywiki").TiddlyWiki() as Tw;
-  const open = ["$:/plugins/tiddly-trash/ui/TrashView", "$:/SiteTitle", "My note"];
+  const open = ["$:/plugins/tiddly-app-trash/ui/TrashView", "$:/SiteTitle", "My note"];
   tw.preloadTiddlers = [
     templateTiddler("$__core_ui_SideBar_Open.tid"),
     templateTiddler("$__plugins_tiddly-trash_ui_TrashView.tid"),

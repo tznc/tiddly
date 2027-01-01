@@ -2,7 +2,7 @@
  * TiddlyWiki parser for `text/x-org` tiddlers: parses with orga and turns its AST into TW
  * parse-tree nodes, so links, `<$tiddly-cite>` and `<$org-macro>` are real widgets.
  * Also maps the `.org` file extension to `text/x-org`.
- * Built to `$:/plugins/tiddly-org/org-parser.js` (module-type: parser).
+ * Built to `$:/plugins/tiddly-app-org/org-parser.js` (module-type: parser).
  */
 import { getSettings, parse } from "orga";
 import type { CiteItem } from "../../bridge";

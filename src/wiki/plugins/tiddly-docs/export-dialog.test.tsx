@@ -283,7 +283,7 @@ describe("ExportButton with a drawing", () => {
     });
     const fields: Record<string, Record<string, string>> = {
       Note: { type: "application/vnd.excalidraw+json", text: '{"elements":[{"id":"a","type":"rectangle"}]}' },
-      "$:/plugins/tiddly-excalidraw/editor.js": {},
+      "$:/plugins/tiddly-app-excalidraw/editor.js": {},
     };
     const renderPng = vi.fn(async () => new Blob(["png"], { type: "image/png" }));
     const classes: Record<string, unknown> = {};

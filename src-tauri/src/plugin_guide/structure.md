@@ -23,14 +23,14 @@ Kinds of inner tiddler:
   and `require`. They load only at boot, so a change needs approval and a reload.
 - Config/data tiddlers.
 
-Overriding a built-in tiddler: include an inner tiddler with the built-in's exact title (for
-example a built-in plugin's template or stylesheet). `plugin-priority: 100` makes your shadow
-win over the built-in pack. Prefer anchors and CSS hooks (topic `anchors`) over replacing whole
-templates: a replaced template stops getting fixes from app upgrades.
+Overriding a TiddlyWiki core tiddler: include an inner tiddler with its exact title (for example
+a `$:/core/ui/...` template). `plugin-priority: 100` makes your shadow win over other packs.
+Prefer anchors and CSS hooks (topic `anchors`) over replacing whole templates: a replaced template
+stops getting fixes from app upgrades.
 
-A slug cannot start with `tiddly-app-`: those names are reserved for the built-in plugins. A
-built-in pack is `$:/plugins/tiddly-app-<name>`; the tiddlers inside it, which you can override,
-are `$:/plugins/tiddly-<name>/...`.
+A slug cannot start with `tiddly-app-`, and a pack cannot contain a `$:/plugins/tiddly-app-...`
+tiddler: those names are reserved for the built-in plugins. Change a built-in plugin with anchors
+and CSS hooks.
 
 You cannot override `$:/core/modules/*`, `$:/boot/*`, `$:/plugins/tauri-shim/*`, approval
 or plugin-disable config, or another user plugin's tiddlers.

@@ -80,7 +80,7 @@ describe("New… menu", () => {
         wiki: { getTiddlerText(title: string, fallback?: string): string; getTiddlerList(title: string): string[] };
       };
     };
-    const saved = () => $tw.wiki.getTiddlerText("$:/plugins/tiddly-reminders/Store", "");
+    const saved = () => $tw.wiki.getTiddlerText("$:/plugins/tiddly-app-reminders/Store", "");
     const story = () => $tw.wiki.getTiddlerList("$:/StoryList");
     const pick = async () => {
       await user.click(button);
@@ -154,7 +154,7 @@ describe("New… menu", () => {
     const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } };
     const story = () => $tw.wiki.getTiddlerList("$:/StoryList");
     await user.click(await iframeQueries.findByRole("button", { name: "Graph view" }));
-    const graphStory = ["$:/plugins/tiddly-graph/ui/GraphView"];
+    const graphStory = ["$:/plugins/tiddly-app-graph/ui/GraphView"];
     await waitFor(() => expect(story()).toEqual(graphStory));
 
     await user.click(button);

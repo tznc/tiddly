@@ -125,7 +125,7 @@ pub struct PluginWrite {
     pub description: Option<String>,
     /// Inner tiddlers to add or replace, keyed by title. A title without "$:/" is relative to
     /// the plugin ("page" becomes "$:/plugins/user/<slug>/page"). A title outside the plugin
-    /// overrides that tiddler (for example a built-in plugin's stylesheet).
+    /// overrides that tiddler, unless it belongs to a built-in plugin.
     pub tiddlers:
         Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
     /// Inner tiddler titles to remove.
@@ -349,7 +349,7 @@ impl ChatTools {
     }
 
     #[tool(
-        description = "Read a plugin's inner tiddlers (all fields, including text). Use it to see a built-in plugin's styles, templates and tags before you override them."
+        description = "Read a plugin's inner tiddlers (all fields, including text). Use it to see a built-in plugin's styles, templates and tags before you build on them."
     )]
     async fn plugin_read(&self, Parameters(request): Parameters<PluginRead>) -> CallToolResult {
         self.forward(PLUGIN_READ, request).await

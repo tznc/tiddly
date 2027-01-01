@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NOTICE_EVENT, type Notice } from "../lib/notice";
 import { AllListPage } from "./all-view";
 
-const DOCS_MODULE = "$:/plugins/tiddly-docs/docs.js";
+const DOCS_MODULE = "$:/plugins/tiddly-app-docs/docs.js";
 
 type Notes = Record<string, Record<string, unknown>>;
 

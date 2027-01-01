@@ -28,7 +28,7 @@ import {
 } from "./coordinator";
 import { AGENT_TASK_TAG, type TiddlerConstructor } from "./orchestrator";
 
-export const BOARD_VIEW_TITLE = "$:/plugins/tiddly-ai/ui/BoardView";
+export const BOARD_VIEW_TITLE = "$:/plugins/tiddly-app-ai/ui/BoardView";
 
 /** `dropStatus` is what a card moved into the column gets; Running has none, as only the coordinator starts a card. */
 const COLUMNS: { name: string; statuses: TaskStatus[]; dropStatus?: TaskStatus }[] = [

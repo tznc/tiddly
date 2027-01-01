@@ -1,6 +1,6 @@
 /**
  * Inbox widgets and startup hooks for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-inbox/inbox.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-inbox/inbox.js` (module-type: widget).
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 
@@ -379,7 +379,7 @@ function triage(
 function finishTask(wiki: Wiki, title: string): boolean {
   const todo = () => String(wiki.getTiddler(title)?.fields.todo ?? "");
   const { done } = readTodoSequence(wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
-  if (!todo() || done.includes(todo()) || !$tw.wiki.isShadowTiddler("$:/plugins/tiddly-org/org.js")) return false;
+  if (!todo() || done.includes(todo()) || !$tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-org/org.js")) return false;
   const action = "<$action-settodo $tiddler=<<card>> $state=<<state>>/>";
   $tw.rootWidget.invokeActionString(action, null, null, { card: title, state: done[0] });
   return !done.includes(todo());

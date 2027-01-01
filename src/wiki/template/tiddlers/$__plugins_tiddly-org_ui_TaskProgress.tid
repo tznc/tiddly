@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-org/ui/TaskProgress
+title: $:/plugins/tiddly-app-org/ui/TaskProgress
 tags: $:/tags/ViewToolbar
 toolbar-when: [!is[system]]
 caption: Task progress

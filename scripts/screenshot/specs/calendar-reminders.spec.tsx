@@ -5,7 +5,7 @@ import { twPutTiddler } from "../../../src/lib/api";
 import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-const STORE = "$:/plugins/tiddly-reminders/Store";
+const STORE = "$:/plugins/tiddly-app-reminders/Store";
 const at = (days: number, hours: number) => {
   const date = new Date();
   date.setDate(date.getDate() + days);

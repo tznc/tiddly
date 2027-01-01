@@ -52,8 +52,8 @@ describe("validatePack", () => {
         ...pack({
           "$:/core/modules/startup/load-modules.js": widget(""),
           "$:/plugins/tauri-shim/user-plugins-preload": { text: "" },
+          "$:/plugins/tiddly-app-inbox/styles.css": { type: "text/css", text: "" },
           "$:/plugins/user/other/page": { text: "" },
-          "$:/plugins/tiddly-inbox/styles.css": { type: "text/css", text: "" },
         }),
         title: "$:/plugins/acme/habits",
       },
@@ -61,6 +61,7 @@ describe("validatePack", () => {
     );
     expect(result.errors.map((error) => error.message)).toEqual([
       "Agent-written plugins must be titled $:/plugins/user/<slug>.",
+      "Overrides a protected tiddler.",
       "Overrides a protected tiddler.",
       "Overrides a protected tiddler.",
       "Overrides another user plugin's tiddler.",

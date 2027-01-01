@@ -114,9 +114,9 @@ Use keys from your own library in place of `smith2024` and `lee2020`.
 
 Cite the same key in two chapters and select both with the chapter filter. The cached bibliography removes duplicate keys and orders entries by `cite-authors` and `cite-year`. If an entry disappears offline, inspect `cite-entry` on the `@key` tiddler.
 
-Widget modules in this build — `$:/plugins/tiddly-cite/cite.js`, `$:/plugins/tiddly-cite/bibliography.js`.
+Widget modules in this build — `$:/plugins/tiddly-app-cite/cite.js`, `$:/plugins/tiddly-app-cite/bibliography.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-cite/startup.js` (startup), `$:/plugins/tiddly-cite/settings.js` (startup).
+Additional bundled modules for inspection — `$:/plugins/tiddly-app-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-app-cite/startup.js` (startup), `$:/plugins/tiddly-app-cite/settings.js` (startup).
 
 [Implementation](https://github.com/tznc/tiddly/blob/a56a1947af3ebe27ba2144ad920689dff97e0c78/src/wiki/plugins/tiddly-cite/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/a56a1947af3ebe27ba2144ad920689dff97e0c78/tests/cite.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

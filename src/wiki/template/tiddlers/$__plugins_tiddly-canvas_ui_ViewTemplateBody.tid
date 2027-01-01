@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-canvas/ui/ViewTemplateBody
+title: $:/plugins/tiddly-app-canvas/ui/ViewTemplateBody
 
 <p>
 <$list filter="[{$:/state/tiddly-canvas/open}match<currentTiddler>]" variable="ignore" emptyMessage="""<$button set="$:/state/tiddly-canvas/open" setTo=<<currentTiddler>>>Show canvas</$button>""">

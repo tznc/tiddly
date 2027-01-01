@@ -19,7 +19,7 @@ tags: $:/tags/ViewTemplate
 \function .starred() [lookup[$:/config/ViewToolbarButtons/Visibility/]!match[hide]then[yes]]
 \function .toolbar-candidate() [.starred[]] [has[toolbar-when]]
 
-<$list filter="[all[current]!field:editor.readonly[yes]!match[$:/plugins/tiddly-ai/ui/BoardView]]">
+<$list filter="[all[current]!field:editor.readonly[yes]!match[$:/plugins/tiddly-app-ai/ui/BoardView]]">
 <div class="tc-tiddler-title tc-clearfix">
 	<div class="tc-titlebar">
 		<span class="tc-tiddler-controls">
