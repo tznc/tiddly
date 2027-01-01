@@ -35,9 +35,12 @@ fn has_reserved_tiddler(fields: &TwFields) -> bool {
 
 /// An error when `fields` is a plugin that uses a reserved name for itself or a tiddler inside it.
 pub(crate) fn refuse_reserved(title: &str, fields: &TwFields) -> AppResult<()> {
-    if has_reserved_title(title, fields)
-        || fields.contains_key("plugin-type") && has_reserved_tiddler(fields)
-    {
+    if fields.contains_key("plugin-type") && has_reserved_tiddler(fields) {
+        return Err(format!(
+            "Cannot add the plugin {title}: it has a tiddler titled \"$:/plugins/{RESERVED}…\", and those titles are reserved for Tiddly's built-in plugins."
+        ));
+    }
+    if has_reserved_title(title, fields) {
         return Err(format!(
             "Cannot add the plugin {title}: names that start with \"{RESERVED}\" are reserved for Tiddly's built-in plugins."
         ));
