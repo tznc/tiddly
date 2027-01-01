@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
 import { anchorTag } from "../../src/wiki/plugins/anchors";
+import { formatDayKeyLocal } from "../../src/wiki/plugins/tiddly-calendar/calendar-core";
 import { TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("calendar views anchor", () => {
@@ -60,8 +61,8 @@ describe("calendar event dates", () => {
     const { iframeQueries, iframeWin, user } = await wiki.open();
     await twPutTiddler("Conference", {
       tags: "CalendarEvent",
-      "calendar-start": "2026-09-10",
-      "calendar-end": "2026-09-13",
+      "calendar-start": "2030-09-10",
+      "calendar-end": "2030-09-13",
       "calendar-all-day": "yes",
     });
     await waitForTiddlerSynced(iframeWin, "Conference");
@@ -69,11 +70,11 @@ describe("calendar event dates", () => {
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
     await user.click(await iframeQueries.findByText("Conference", { selector: "button" }));
     const ends = await iframeQueries.findByRole("button", { name: /^Ends/ });
-    expect(ends.textContent).toBe("Sat, Sep 12, 2026");
+    expect(ends.textContent).toBe("Thu, Sep 12, 2030");
 
     await user.click(iframeQueries.getByRole("button", { name: /^Starts/ }));
-    await user.click(await iframeQueries.findByRole("button", { name: /September 17, 2026/ }));
-    expect(ends.textContent).toBe("Sat, Sep 19, 2026");
+    await user.click(await iframeQueries.findByRole("button", { name: /September 17, 2030/ }));
+    expect(ends.textContent).toBe("Thu, Sep 19, 2030");
 
     await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
     const fields = () =>
@@ -81,7 +82,7 @@ describe("calendar event dates", () => {
         iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Record<string, unknown> } } } }
       ).$tw.wiki.getTiddler("Conference").fields;
     await waitFor(() =>
-      expect(fields()).toMatchObject({ "calendar-start": "2026-09-17", "calendar-end": "2026-09-20" }),
+      expect(fields()).toMatchObject({ "calendar-start": "2030-09-17", "calendar-end": "2030-09-20" }),
     );
   }, 30000);
 });
@@ -559,5 +560,92 @@ describe("calendar event names", () => {
     await iframeQueries.findByText("Plain note (2)", { selector: "button" });
     expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
     expect(fields("Standup")).toBeUndefined();
+  }, 30000);
+});
+
+describe("calendar past events", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const day = (offset: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return formatDayKeyLocal(date);
+  };
+
+  it("lists events from today onwards until past events are asked for", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Old trip", { tags: "CalendarEvent", "calendar-start": `${day(-30)}T09:00:00` });
+    await twPutTiddler("Conference", {
+      tags: "CalendarEvent",
+      "calendar-start": day(-1),
+      "calendar-end": day(2),
+      "calendar-all-day": "yes",
+    });
+    await waitForTiddlerSynced(iframeWin, "Conference");
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const names = () =>
+      [...iframeDoc.querySelectorAll('[data-tiddly-part="calendar:event"] button.font-semibold')].map(
+        (b) => b.textContent,
+      );
+    await waitFor(() => expect(names()).toEqual(["Conference"]));
+
+    await user.click(await iframeQueries.findByText("Show past events", { selector: "button" }));
+    expect(names()).toEqual(["Old trip", "Conference"]);
+    await user.click(await iframeQueries.findByText("Hide past events", { selector: "button" }));
+    expect(names()).toEqual(["Conference"]);
+
+    await user.click(await iframeQueries.findByText("Conference", { selector: "button" }));
+    await user.click(await iframeQueries.findByText("Delete", { selector: "[role=dialog] button" }));
+    await iframeQueries.findByText(/No upcoming events/);
+    expect(iframeQueries.queryByText(/No events yet/)).toBeNull();
+
+    await user.click(await iframeQueries.findByText("New event", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Team sync"), "Backdated");
+    const start = new Date(`${day(-2)}T00:00`);
+    await user.click(await iframeQueries.findByRole("button", { name: /^Starts/ }));
+    if (start.getMonth() !== new Date().getMonth()) {
+      await user.click(await iframeQueries.findByRole("button", { name: /previous month/i }));
+    }
+    const words = start.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+    await user.click(await iframeQueries.findByRole("button", { name: new RegExp(words) }));
+    await user.click(await iframeQueries.findByText("Create", { selector: "button" }));
+    await waitFor(() => expect(names()).toEqual(["Old trip", "Backdated"]));
+  }, 30000);
+
+  it("lists a recurring event that started earlier until its rule has ended", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    const until = (offset: number) => `FREQ=DAILY;UNTIL=${day(offset).replaceAll("-", "")}T235959`;
+    const put = (title: string, offset: number, rrule: string) =>
+      twPutTiddler(title, {
+        tags: "CalendarEvent",
+        "calendar-start": `${day(offset)}T09:00:00`,
+        "calendar-rrule": rrule,
+      });
+    await put("Ended", -30, until(-2));
+    await put("Ending", -20, until(0));
+    await put("Standup", -10, "FREQ=WEEKLY");
+    await waitForTiddlerSynced(iframeWin, "Standup");
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const names = () =>
+      [...iframeDoc.querySelectorAll('[data-tiddly-part="calendar:event"] button.font-semibold')].map(
+        (b) => b.textContent,
+      );
+    await waitFor(() => expect(names()).toEqual(["Ending", "Standup"]));
+
+    await user.click(await iframeQueries.findByText("Standup", { selector: "button" }));
+    await user.click(await iframeQueries.findByText("Save", { selector: "[role=dialog] button" }));
+    await waitFor(() => expect(iframeDoc.querySelector("[role=dialog]")).toBeNull());
+    expect(names()).toEqual(["Ending", "Standup"]);
   }, 30000);
 });
