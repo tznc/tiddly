@@ -21,6 +21,7 @@ The shipped wiki is built from repo sources. Built-in plugins are compiled in, a
   2. Add every source directory to `watchTargets`.
   3. Call the generator from the `Promise.all` in `buildWiki`.
   4. In esbuild, mark `$:/core/modules/widgets/widget.js` as external when the plugin subclasses the TiddlyWiki widget.
+- `react` and `react-dom` come from one library module (`src/build/shared-react.ts`), never from a plugin's bundle. A widget that renders wikitext from a React effect has its inner roots drawn after that commit, not inside it.
 - On a widget module, the key in `exports["name"]` must match the `<$name>` tag in wikitext.
 - Add each new widget bundle to `widgetBundleCases` in `tests/bundler.test.ts`. For a JSON plugin pack, assert its inner tiddlers there.
 

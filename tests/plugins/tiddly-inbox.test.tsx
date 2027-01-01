@@ -466,9 +466,9 @@ describe("inbox integration", () => {
     expect([fields("Later"), fields("Soup")]).toEqual(before.slice(-2));
     expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Soup", "$:/plugins/tiddly-inbox/ui/InboxView"]);
 
-    const notice = iframeQueries
-      .getByText(`Marked ${listed.length} notes done`)
-      .closest("[role=status]") as HTMLElement;
+    const notice = (await iframeQueries.findByText(`Marked ${listed.length} notes done`)).closest(
+      "[role=status]",
+    ) as HTMLElement;
     await user.click(within(notice).getByRole("button", { name: "Undo" }));
     await iframeQueries.findByText(`${listed.length} items in inbox`);
     expect(all.map(fields)).toEqual(before);
