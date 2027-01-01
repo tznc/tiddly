@@ -36,6 +36,8 @@ pub fn init_schema(connection: &Connection) -> AppResult<()> {
 pub struct CiteSourceStatus {
     pub path: String,
     pub entries: usize,
+    /// Entries that could not be read or have no citation key.
+    pub skipped: usize,
     pub error: Option<String>,
 }
 
@@ -100,28 +102,33 @@ pub struct Found {
 /// Parsed library files, keyed by path.
 #[derive(Default)]
 pub struct LibraryCache {
-    files: HashMap<PathBuf, (SystemTime, Vec<Value>)>,
+    files: HashMap<PathBuf, (SystemTime, Vec<Value>, usize)>,
 }
 
 impl LibraryCache {
-    /// The items of one file, re-parsed only when its modification time changed.
-    fn items(&mut self, path: &Path) -> AppResult<&[Value]> {
+    /// The items of one file and the number of entries skipped, re-parsed only when its
+    /// modification time changed.
+    fn items(&mut self, path: &Path) -> AppResult<(&[Value], usize)> {
         let format = cite::format_for_path(path).ok_or("Not a bibliography file")?;
+        let cannot_read = |error| format!("Cannot read {}: {error}", path.display());
         let modified = std::fs::metadata(path)
             .and_then(|metadata| metadata.modified())
-            .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
-        let fresh = matches!(self.files.get(path), Some((seen, _)) if *seen == modified);
+            .map_err(cannot_read)?;
+        let fresh = matches!(self.files.get(path), Some((seen, ..)) if *seen == modified);
         if !fresh {
-            let text = std::fs::read_to_string(path)
-                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
-            let items = cite::parse_library(&text, format)?;
-            self.files.insert(path.to_path_buf(), (modified, items));
+            let bytes = std::fs::read(path).map_err(cannot_read)?;
+            let text = String::from_utf8(bytes)
+                .map_err(|_| "This file is not UTF-8 text. Save it as UTF-8.")?;
+            let (items, skipped) = cite::read_library(&text, format)?;
+            self.files
+                .insert(path.to_path_buf(), (modified, items, skipped));
         }
-        Ok(self
-            .files
-            .get(path)
-            .map(|(_, items)| items.as_slice())
-            .unwrap_or_default())
+        match self.files.get(path) {
+            Some((_, items, skipped)) if !items.is_empty() => Ok((items, *skipped)),
+            _ => Err("No sources with citation keys in this file. \
+                      In Zotero, export as Better BibTeX or Better CSL JSON."
+                .into()),
+        }
     }
 
     /// The CSL items for `keys`, in that order: from library files first, then from Zotero (when it
@@ -179,10 +186,11 @@ impl LibraryCache {
         let mut status = Vec::new();
         for path in paths.iter().filter(|path| *path != ZOTERO_SOURCE) {
             match self.items(Path::new(path)) {
-                Ok(found) => {
+                Ok((found, skipped)) => {
                     status.push(CiteSourceStatus {
                         path: path.clone(),
                         entries: found.len(),
+                        skipped,
                         error: None,
                     });
                     for item in found {
@@ -197,6 +205,7 @@ impl LibraryCache {
                 Err(error) => status.push(CiteSourceStatus {
                     path: path.clone(),
                     entries: 0,
+                    skipped: 0,
                     error: Some(error),
                 }),
             }
@@ -299,6 +308,7 @@ mod tests {
             CiteSourceStatus {
                 path: paths[0].clone(),
                 entries: 1,
+                skipped: 0,
                 error: None
             }
         );
@@ -424,5 +434,75 @@ mod tests {
             ])
         });
         assert_eq!(found.items[0]["title"], "New");
+    }
+
+    /// The status and item ids of one library file with this content.
+    fn read(name: &str, content: impl AsRef<[u8]>) -> (CiteSourceStatus, Vec<String>) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join(name);
+        fs::write(&path, content).unwrap();
+        let paths = vec![path.to_str().unwrap().to_string()];
+        let (items, mut status) = LibraryCache::default().library(&paths);
+        let ids = ids(&items).into_iter().map(String::from).collect();
+        (status.remove(0), ids)
+    }
+
+    #[test]
+    fn a_bad_entry_is_skipped_and_counted() {
+        let bib = "@string{n = {Nature}}\n@book{g1, title={One}}\n\
+                   @book{bad, title={Unclosed {brace}, year={2001}}\n\
+                   @article{g2, title={Two}, journal = n}\n";
+        let ris = "TY  - BOOK\nID  - g1\nTI  - One\nER  - \n\n\
+                   TY  - BOOK\nID  - bad\nbroken line\nER  - \n\n\
+                   TY  - BOOK\nID  - g2\nTI  - Two\nER  - \n";
+        let json = r#"[{"id": "g1", "type": "book"},
+                       {"id": "bad", "type": "book", "author": [{"family": 5}]},
+                       {"id": "g2", "type": "book"}]"#;
+        for (name, content) in [("a.bib", bib), ("a.ris", ris), ("a.json", json)] {
+            let (status, ids) = read(name, content);
+            assert_eq!(ids, ["g1", "g2"], "{name}: {status:?}");
+            assert_eq!((status.entries, status.skipped), (2, 1), "{name}");
+            assert_eq!(status.error, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_ignored() {
+        let (status, ids) = read("a.json", "\u{feff}[{\"id\": \"a\", \"type\": \"book\"}]");
+        assert_eq!(ids, ["a"], "{status:?}");
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_says_how_to_save_it() {
+        let (status, _) = read("a.bib", b"@book{l, author={M\xfcller, J}}");
+        let error = status.error.unwrap();
+        assert!(error.contains("Save it as UTF-8"), "{error}");
+    }
+
+    #[test]
+    fn csl_json_is_keyed_by_the_citation_key_when_it_has_one() {
+        for field in ["citation-key", "citekey", "citationKey"] {
+            let json = format!(
+                r#"[{{"id": "http://zotero.org/users/local/x/items/AB", "{field}": "smith2024", "type": "book"}}]"#
+            );
+            assert_eq!(read("a.json", json).1, ["smith2024"], "{field}");
+        }
+    }
+
+    #[test]
+    fn a_file_without_citation_keys_is_an_error() {
+        let zotero = r#"{"config": {}, "items": [
+            {"itemType": "journalArticle", "citationKey": "a2020", "title": "Sleep"}]}"#;
+        for (name, content) in [
+            ("bbt.json", zotero),
+            ("none.json", r#"{"items": []}"#),
+            ("keyless.json", r#"[{"type": "book", "title": "No key"}]"#),
+            ("empty.bib", ""),
+        ] {
+            let (status, ids) = read(name, content);
+            assert!(ids.is_empty(), "{name}: {ids:?}");
+            let error = status.error.unwrap_or_else(|| panic!("{name}: no error"));
+            assert!(error.contains("citation keys"), "{name}: {error}");
+        }
     }
 }

@@ -46,7 +46,7 @@ describe("cite commands with Zotero", () => {
       error: null,
     });
 
-    expect(await citeAddSource("zotero")).toEqual([{ path: "zotero", entries: 0, error: null }]);
+    expect(await citeAddSource("zotero")).toEqual([{ path: "zotero", entries: 0, skipped: 0, error: null }]);
     const rendered = await citeRender([[{ key: "smith2024" }], [{ key: "nope" }]]);
     expect(rendered.citations[0]).toContain("Smith");
     expect(rendered.bibliography.map((entry) => entry.key)).toEqual(["smith2024"]);
