@@ -380,6 +380,7 @@ impl WebCore {
     fn sync_round(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
         self.store.readable_for_sync()?;
         self.sync.begin_round(wiki_id)?;
+        self.sync.drop_departed(&self.secrets, wiki_id);
         match self.round_with_cached_key(wiki_id) {
             // The key was rotated (a device or member removed): fetch it again, once.
             Err(SyncError::StaleKey) => {

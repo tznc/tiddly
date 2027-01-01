@@ -264,6 +264,8 @@ fn the_owner_adds_only_what_they_saw_after_one_retry_on_a_stale_key() {
             .to_string(),
         ),
         identity(friend, &[1; 32]),
+        (ROWS.into(), json!([{ "user_id": me }]).to_string()),
+        (LIST.into(), list_of_one(wiki, me, &keys)),
     ]));
     let (url, added) = invite_server(replies.clone());
     let mut session = SyncSession::default();
@@ -287,7 +289,10 @@ fn the_owner_adds_only_what_they_saw_after_one_retry_on_a_stale_key() {
     let (now, differs) = add("editor", &shown).unwrap().unwrap();
     assert!(differs && now != shown);
     assert!(added.lock().unwrap().is_empty());
-    let stale = ("rpc/add_wiki_member".into(), r#"{"code":"40001"}"#.into());
+    let stale = (
+        "rpc/add_signed_wiki_member".into(),
+        r#"{"code":"40001"}"#.into(),
+    );
     replies.lock().unwrap().push(stale);
 
     assert_eq!(add("editor", &now), Ok(None));
@@ -333,6 +338,17 @@ fn verifying_pins_only_the_identity_whose_number_was_shown() {
 }
 
 type Account = (uuid::Uuid, LocalKeys);
+
+fn list_of_one(wiki: uuid::Uuid, me: uuid::Uuid, keys: &LocalKeys) -> String {
+    let alone = [Member {
+        user_id: me,
+        role: members::OWNER,
+        identity: keys.identity.public(),
+    }];
+    let s = members::sign_list(&keys.identity, wiki, 1, me, &alone);
+    json!([{ "version": 1, "signed_by": me, "members": bytea(&s.members), "signature": bytea(&s.signature) }])
+    .to_string()
+}
 
 /// A lying server for one wiki of `me`, shared with `friend`. `ghost` is an
 /// account the server can add to the rows.
@@ -693,4 +709,31 @@ fn a_remove_publishes_the_list_without_them_and_retries_once() {
     assert_eq!(sent["p_list_version"], 2);
     assert_eq!(sent["p_members"], bytea(&members::encode(&alone)));
     assert!(sent["p_key_signature"].is_string());
+}
+
+#[test]
+fn a_departed_account_stays_listed_until_a_rotation_succeeds() {
+    let mut shared = Shared::new(false);
+    shared.set(LIST, shared.honest(1));
+    shared.set(ROWS, rows(&[&shared.me]));
+    let refused = r#"{"code":"PT402"}"#;
+    shared.set("rpc/rotate_signed_wiki_key", refused.into());
+    let (secrets, wiki) = (&shared.secrets, shared.wiki);
+
+    shared.session.drop_departed(secrets, wiki);
+    shared.session.drop_departed(secrets, wiki);
+
+    let written = shared.written.lock().unwrap().clone();
+    assert_eq!(written.len(), 2);
+    assert!(written.iter().all(|body| body.contains("p_key_signature")));
+
+    shared.set("rpc/rotate_signed_wiki_key", "null".into());
+    shared.session.drop_departed(secrets, wiki);
+
+    let written = shared.written.lock().unwrap();
+    assert_eq!(written.len(), 4);
+    let sent: serde_json::Value = serde_json::from_str(&written[3]).unwrap();
+    let alone = [member(&shared.me, members::OWNER)];
+    assert_eq!(sent["p_list_version"], 2);
+    assert_eq!(sent["p_members"], bytea(&members::encode(&alone)));
 }

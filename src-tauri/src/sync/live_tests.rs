@@ -108,6 +108,15 @@ impl Stack {
             .unwrap();
     }
 
+    /// Deletes rows past RLS.
+    fn erase(&self, table: &str, filter: &str) {
+        ureq::delete(&format!("{}/rest/v1/{table}?{filter}", self.url))
+            .header("apikey", &self.service)
+            .header("authorization", &format!("Bearer {}", self.service))
+            .call()
+            .unwrap();
+    }
+
     /// Every stored row of a table for one column filter, read past RLS.
     fn rows(&self, table: &str, filter: &str) -> Vec<Value> {
         let mut response = ureq::get(&format!("{}/rest/v1/{table}?{filter}", self.url))
@@ -232,6 +241,7 @@ impl Device {
     /// linked device, as `sync_now` does.
     fn sync(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
         self.session.begin_round(wiki)?;
+        self.session.drop_departed(&self.secrets, wiki);
         match self.sync_once(wiki) {
             Err(SyncError::StaleKey) => {
                 self.session.forget_wiki_key(wiki);
@@ -384,7 +394,8 @@ fn every_change_to_members_and_keys_is_signed() {
     assert_eq!(phone.text("Existing"), Some("written before sync"));
     phone.save("Reply", &[("text", "from the friend")]);
     phone.sync(wiki).unwrap();
-    laptop.sync(wiki).unwrap();
+    // Not a round, which would take the departed account off the list.
+    laptop.sync_once(wiki).unwrap();
     assert_eq!(laptop.text("Reply"), Some("from the friend"));
 
     laptop
@@ -430,6 +441,153 @@ fn a_solo_wiki_from_an_older_app_gets_its_list() {
 
     let list = remote.fetch_member_list(wiki).unwrap().expect("a list");
     assert_eq!((list.version, list.signed_by), (1, user.id));
+}
+
+fn key_version(device: &mut Device, wiki: Uuid) -> i32 {
+    device.session.forget_wiki_key(wiki);
+    device.crypto(wiki).unwrap().key_version
+}
+
+#[test]
+fn an_editor_who_rotated_and_left_is_unlisted_and_all_keep_syncing() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    let (gone, mut phone) = editor(&stack, &mut laptop, wiki);
+    let (friend, mut tablet) = editor(&stack, &mut laptop, wiki);
+    tablet.join(wiki);
+    tablet.sync(wiki).unwrap();
+    phone.session.rotate_wiki_key(&phone.secrets, wiki).unwrap();
+    let leave = "/rest/v1/rpc/leave_wiki";
+    let body = json!({ "p_wiki_id": wiki });
+    stack.post(leave, &stack.anon, &gone.token, body);
+
+    tablet.sync(wiki).unwrap();
+    laptop.sync(wiki).unwrap();
+    laptop.save("After", &[("text", "without them")]);
+    laptop.sync(wiki).unwrap();
+    for device in [&mut tablet, &mut desktop] {
+        device.sync(wiki).unwrap();
+        assert_eq!(device.text("After"), Some("without them"));
+    }
+    let left = BTreeSet::from([owner.id, friend.id]);
+    assert_eq!(signed(&stack, &mut laptop, wiki), (4, left));
+    assert_eq!(key_version(&mut laptop, wiki), 3);
+}
+
+#[test]
+fn a_new_identity_is_signed_into_every_owned_wiki() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    let (friend, mut phone) = editor(&stack, &mut laptop, wiki);
+    invite(&mut laptop, second, &friend, &mut phone, "viewer");
+    // The friend starts over with a new identity.
+    for table in ["devices", "user_key_backups", "account_identities"] {
+        stack.erase(table, &format!("user_id=eq.{}", friend.id));
+    }
+    let mut fresh = Device::new(&stack, &friend);
+    let _ = fresh.session.setup_keys(&fresh.secrets);
+    let shown = laptop
+        .session
+        .safety_number(&laptop.secrets, friend.id)
+        .unwrap();
+
+    assert_eq!(
+        laptop
+            .session
+            .confirm_identity(&laptop.secrets, friend.id, &shown),
+        Ok(None)
+    );
+
+    for wiki in [wiki, second] {
+        let both = BTreeSet::from([owner.id, friend.id]);
+        assert_eq!(signed(&stack, &mut laptop, wiki), (3, both));
+        assert_eq!(key_version(&mut fresh, wiki), 2);
+    }
+}
+
+#[test]
+fn the_owner_can_remove_or_add_an_account_the_list_lacks() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let (friend, mut phone) = editor(&stack, &mut laptop, wiki);
+    // As after an add by an older app just before the first list.
+    let drop_from_list = |laptop: &mut Device, version| {
+        let identity = &laptop.session.local_keys(&laptop.secrets).unwrap().identity;
+        let alone = [Member {
+            user_id: owner.id,
+            role: members::OWNER,
+            identity: identity.public(),
+        }];
+        let list = members::sign_list(identity, wiki, version, owner.id, &alone);
+        let remote = laptop.session.remote().unwrap();
+        remote.sign_wiki_members(wiki, &list).unwrap();
+        laptop.session.forget_wiki_key(wiki);
+        assert!(matches!(laptop.crypto(wiki), Err(SyncError::Corrupt(_))));
+    };
+
+    drop_from_list(&mut laptop, 3);
+    let remote = laptop.session.remote().unwrap();
+    let id = remote.invite_member(wiki, &friend.email, "editor").unwrap();
+    phone.session.remote().unwrap().accept_invite(id).unwrap();
+    confirm(&mut laptop, wiki, friend.id, "editor");
+
+    let both = BTreeSet::from([owner.id, friend.id]);
+    assert_eq!(signed(&stack, &mut laptop, wiki), (4, both));
+    assert!(remote.fetch_accepted_invites(wiki).unwrap().is_empty());
+    phone.join(wiki);
+
+    drop_from_list(&mut laptop, 5);
+    laptop
+        .session
+        .remove_member(&laptop.secrets, wiki, friend.id)
+        .unwrap();
+
+    let alone = BTreeSet::from([owner.id]);
+    assert_eq!(signed(&stack, &mut laptop, wiki), (6, alone));
+    assert_eq!(remote.fetch_member_ids(wiki).unwrap(), [owner.id]);
+}
+
+#[test]
+fn a_shared_wiki_gets_its_first_list_with_an_add_or_a_remove() {
+    let Some(stack) = stack() else { return };
+    for adds in [true, false] {
+        let owner = stack.paid_user();
+        let mut laptop = Device::new(&stack, &owner);
+        laptop.session.setup_keys(&laptop.secrets).unwrap();
+        let friend = stack.free_user();
+        let mut phone = Device::new(&stack, &friend);
+        phone.session.setup_keys(&phone.secrets).unwrap();
+        // An older app creates and shares the wiki, without signatures.
+        let remote = laptop.session.remote().unwrap();
+        let (wiki, key) = (Uuid::new_v4(), super::crypto::WikiKey::generate());
+        let devices = remote.fetch_devices(owner.id).unwrap();
+        let (ids, wraps): (Vec<_>, Vec<_>) = devices
+            .iter()
+            .map(|c| {
+                let wrap = wrap_for_device(&c.public, wiki.as_bytes(), 1, &key).unwrap();
+                (c.device_id, wrap)
+            })
+            .unzip();
+        remote.create_device_wiki(wiki, &ids, &wraps).unwrap();
+        let row = json!({ "wiki_id": wiki, "user_id": friend.id, "role": "editor" });
+        stack.post("/rest/v1/wiki_members", &stack.service, &stack.service, row);
+
+        let mut all = BTreeSet::from([owner.id, friend.id]);
+        if adds {
+            let (third, _tablet) = editor(&stack, &mut laptop, wiki);
+            all.insert(third.id);
+        } else {
+            laptop
+                .session
+                .remove_member(&laptop.secrets, wiki, friend.id)
+                .unwrap();
+            all.remove(&friend.id);
+        }
+
+        assert_eq!(signed(&stack, &mut laptop, wiki), (1, all));
+        assert_eq!(key_version(&mut laptop, wiki), 2);
+    }
 }
 
 /// Forwards requests to `url`. `deliver` sees each request line before it is
@@ -1189,19 +1347,17 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
         before
     );
 
-    // Confirming the new number trusts it; the list still holds the old one.
+    // Confirming trusts the number, but no device is certified by it to sign in.
     // The number that was on the screen before the swap verifies nothing.
     let (shown, _) = laptop
         .session
         .confirm_identity(&laptop.secrets, friend.id, &before)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        laptop
-            .session
-            .confirm_identity(&laptop.secrets, friend.id, &shown),
-        Ok(None)
-    );
+    let confirmed = laptop
+        .session
+        .confirm_identity(&laptop.secrets, friend.id, &shown);
+    assert!(matches!(confirmed, Err(SyncError::Corrupt(_))));
     assert_eq!(
         laptop.session.rotate_wiki_key(&laptop.secrets, wiki).err(),
         Some(SyncError::IdentityChanged(friend.id))

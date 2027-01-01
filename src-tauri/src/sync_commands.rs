@@ -445,6 +445,7 @@ fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
         .wiki_store_for_invocation_mut(label)?
         .readable_for_sync()?;
     lock(&state.sync)?.begin_round(wiki_id)?;
+    lock(&state.sync)?.drop_departed(&state.secrets, wiki_id);
     match round_with_cached_key(state, label, wiki_id) {
         // The key was rotated (a device or member removed): fetch it again, once.
         Err(SyncError::StaleKey) => {

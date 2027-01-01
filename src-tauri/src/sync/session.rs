@@ -121,6 +121,8 @@ struct Rotation {
     version: i32,
     last_sync_id: i64,
     device_ids: Vec<Uuid>,
+    /// The accounts the key is for.
+    accounts: Vec<Uuid>,
     wraps: Vec<Vec<u8>>,
     sealed: Vec<u8>,
     signature: [u8; SIGNATURE_LEN],
@@ -234,6 +236,10 @@ pub struct SyncSession {
     rounds: RoundQueue,
     /// Each wiki's member list as last checked: version and members.
     lists: HashMap<Uuid, (u32, Vec<Member>)>,
+    /// The account the owner is acting on: the list may lack it. With an
+    /// identity (one whose number the owner compared), its devices are checked
+    /// against that and not against the listed one.
+    subject: Option<(Uuid, Option<[u8; KEY_LEN]>)>,
 }
 
 impl SyncSession {
@@ -288,6 +294,87 @@ impl SyncSession {
             )),
             Err(e) => Err(e),
         }
+    }
+
+    /// Owner, once per round: takes accounts that left off the member list,
+    /// after a rotation. A failure is left to the next round.
+    pub fn drop_departed(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) {
+        if !matches!(self.has_departed(secrets, wiki_id), Ok(true)) {
+            return;
+        }
+        // The list may have changed since the key was fetched.
+        self.forget_wiki_key(wiki_id);
+        if matches!(self.has_departed(secrets, wiki_id), Ok(true)) {
+            // The round reports what is wrong.
+            let _ = self.resign(secrets, wiki_id, None);
+        }
+    }
+
+    /// Whether my wiki's list names an account the server has no row for.
+    fn has_departed(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+    ) -> Result<bool, SyncError> {
+        self.wiki_crypto(secrets, wiki_id)?;
+        let me = self.user_id()?;
+        let mine = |m: &Member| m.user_id == me && m.role == members::OWNER;
+        let Some((_, listed)) = self.lists.get(&wiki_id) else {
+            return Ok(false);
+        };
+        if listed.len() < 2 || !listed.iter().any(mine) {
+            return Ok(false);
+        }
+        let rows = self.remote()?.fetch_member_ids(wiki_id)?;
+        Ok(listed.iter().any(|m| !rows.contains(&m.user_id)))
+    }
+
+    /// Owner: rotates to a key signed here, then signs a list of the accounts
+    /// that got it, with the new identity of `changed`.
+    fn resign(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        changed: Option<(Uuid, [u8; KEY_LEN])>,
+    ) -> Result<(), SyncError> {
+        self.subject = changed.map(|(user, identity)| (user, Some(identity)));
+        let done = self.try_resign(secrets, wiki_id, changed);
+        self.done_with_subject(wiki_id, done)
+    }
+
+    fn try_resign(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        changed: Option<(Uuid, [u8; KEY_LEN])>,
+    ) -> Result<(), SyncError> {
+        let accounts = self.rotate(secrets, wiki_id, true)?;
+        let Some((version, mut kept)) = self.lists.get(&wiki_id).cloned() else {
+            return Ok(());
+        };
+        kept.retain(|m| accounts.contains(&m.user_id));
+        if let Some((user, identity)) = changed {
+            let theirs = kept.iter_mut().filter(|m| m.user_id == user);
+            theirs.for_each(|m| m.identity = identity);
+        }
+        let list = self.next_list(secrets, wiki_id, version, &kept)?;
+        self.remote()?.sign_wiki_members(wiki_id, &list)?;
+        members::remember(secrets, self.user_id()?, wiki_id, &list)?;
+        self.lists.insert(wiki_id, (list.version, kept));
+        Ok(())
+    }
+
+    /// A key opened for a subject that then failed is not kept.
+    fn done_with_subject<T>(
+        &mut self,
+        wiki_id: Uuid,
+        done: Result<T, SyncError>,
+    ) -> Result<T, SyncError> {
+        self.subject = None;
+        if done.is_err() {
+            self.forget_wiki_key(wiki_id);
+        }
+        done
     }
 
     /// Drops what this device knows about free rounds (after an upgrade).
@@ -725,17 +812,6 @@ impl SyncSession {
         }
     }
 
-    /// Every live device of every member, each certified by its member's
-    /// identity key (this account's own from this device).
-    fn member_devices(
-        &mut self,
-        secrets: &dyn SecretStore,
-        wiki_id: Uuid,
-    ) -> Result<Vec<DeviceCert>, SyncError> {
-        let members = self.member_identities(secrets, wiki_id)?;
-        self.certified_member_devices(&members, false)
-    }
-
     /// This device as signer, and the signing key of every certified device
     /// of every member, unlinked ones included.
     fn add_signers(
@@ -770,6 +846,8 @@ impl SyncSession {
         let own = self.local_keys(secrets)?.identity.public();
         let trust = members::trust(secrets, me, wiki_id)?;
         let mut second_try = false;
+        let (subject, identity) = self.subject.unzip();
+        let identity = identity.flatten();
         self.lists.remove(&wiki_id);
         loop {
             // The list first: an add in between shows as a row it lacks.
@@ -802,7 +880,9 @@ impl SyncSession {
                 }
                 return Ok(out);
             };
-            let unlisted = |id: &&Uuid| **id != me && listed.iter().all(|m| m.user_id != **id);
+            let unlisted = |id: &&Uuid| {
+                **id != me && Some(**id) != subject && listed.iter().all(|m| m.user_id != **id)
+            };
             if let Some(stray) = rows.iter().find(unlisted) {
                 if !second_try {
                     second_try = true;
@@ -817,16 +897,45 @@ impl SyncSession {
                     "account {email}({stray}) is not on the owner's member list, so nothing is shared with it"
                 )));
             }
-            self.check_listed(secrets, (me, own), &listed)?;
+            let compared = |m: &Member| identity.filter(|_| Some(m.user_id) == subject);
+            let mut pinned = listed.clone();
+            pinned.retain(|m| compared(m).is_none());
+            self.check_listed(secrets, (me, own), &pinned)?;
             members::remember(secrets, me, wiki_id, &list)?;
             let accounts = listed
                 .iter()
                 .filter(|m| rows.contains(&m.user_id))
-                .map(|m| (m.user_id, m.identity))
+                .map(|m| (m.user_id, compared(m).unwrap_or(m.identity)))
                 .collect();
             self.lists.insert(wiki_id, (list.version, listed));
             return Ok(accounts);
         }
+    }
+
+    /// The members of a shared wiki that has no list yet, but for `without`.
+    fn first_list(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        without: Uuid,
+    ) -> Result<Vec<Member>, SyncError> {
+        let me = self.user_id()?;
+        let own = self.local_keys(secrets)?.identity.public();
+        let mut listed = Vec::new();
+        for member in self.remote()?.fetch_member_directory(wiki_id)? {
+            if member.user_id == without {
+                continue;
+            }
+            listed.push(Member {
+                user_id: member.user_id,
+                role: role_byte(&member.role),
+                identity: match member.user_id == me {
+                    true => own,
+                    false => self.trusted_identity(secrets, member.user_id)?,
+                },
+            });
+        }
+        Ok(listed)
     }
 
     /// The list after `version`, signed by this account as the owner.
@@ -901,7 +1010,19 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
     ) -> Result<(), SyncError> {
-        let rotation = self.prepare_rotation(secrets, wiki_id, None)?;
+        self.rotate(secrets, wiki_id, false).map(drop)
+    }
+
+    /// [`Self::rotate_wiki_key`], `sign`ed also without a list. Returns the
+    /// accounts the new key is for.
+    fn rotate(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        sign: bool,
+    ) -> Result<Vec<Uuid>, SyncError> {
+        let mut rotation = self.prepare_rotation(secrets, wiki_id, None)?;
+        let accounts = std::mem::take(&mut rotation.accounts);
         let (r, remote) = (&rotation, self.remote()?);
         let send = |signature| {
             remote.rotate_wiki_key(
@@ -915,12 +1036,12 @@ impl SyncSession {
             )
         };
         let signature = Some(r.signature.as_slice());
-        match send(signature.filter(|_| self.lists.contains_key(&wiki_id))) {
+        match send(signature.filter(|_| sign || self.lists.contains_key(&wiki_id))) {
             Err(SyncError::Network(m)) if m.contains(NEEDS_SIGNATURE) => send(signature)?,
             done => done?,
         }
         self.finish_rotation(rotation);
-        Ok(())
+        Ok(accounts)
     }
 
     /// Owner: removes a member and, in the same transaction, rotates the key
@@ -931,10 +1052,12 @@ impl SyncSession {
         wiki_id: Uuid,
         user_id: Uuid,
     ) -> Result<(), SyncError> {
-        match self.try_remove_member(secrets, wiki_id, user_id) {
+        self.subject = Some((user_id, None));
+        let done = match self.try_remove_member(secrets, wiki_id, user_id) {
             Err(SyncError::StaleKey) => self.try_remove_member(secrets, wiki_id, user_id),
             done => done,
-        }
+        };
+        self.done_with_subject(wiki_id, done)
     }
 
     fn try_remove_member(
@@ -945,13 +1068,12 @@ impl SyncSession {
     ) -> Result<(), SyncError> {
         let rotation = self.prepare_rotation(secrets, wiki_id, Some(user_id))?;
         let r = &rotation;
-        let list = match self.lists.get(&wiki_id).cloned() {
-            Some((version, mut kept)) => {
-                kept.retain(|m| m.user_id != user_id);
-                Some(self.next_list(secrets, wiki_id, version, &kept)?)
-            }
-            None => None,
+        let (version, mut kept) = match self.lists.get(&wiki_id).cloned() {
+            Some(list) => list,
+            None => (0, self.first_list(secrets, wiki_id, user_id)?),
         };
+        kept.retain(|m| m.user_id != user_id);
+        let list = self.next_list(secrets, wiki_id, version, &kept)?;
         self.remote()?.remove_member(
             wiki_id,
             user_id,
@@ -960,11 +1082,9 @@ impl SyncSession {
             &r.device_ids,
             &r.wraps,
             &r.sealed,
-            list.as_ref().map(|list| (r.signature.as_slice(), list)),
+            Some((r.signature.as_slice(), &list)),
         )?;
-        if let Some(list) = &list {
-            members::remember(secrets, self.user_id()?, wiki_id, list)?;
-        }
+        members::remember(secrets, self.user_id()?, wiki_id, &list)?;
         self.finish_rotation(rotation);
         Ok(())
     }
@@ -977,8 +1097,9 @@ impl SyncSession {
     ) -> Result<Rotation, SyncError> {
         self.forget_wiki_key(wiki_id);
         let current = self.wiki_crypto(secrets, wiki_id)?;
+        let members = self.member_identities(secrets, wiki_id)?;
         let devices: Vec<DeviceCert> = self
-            .member_devices(secrets, wiki_id)?
+            .certified_member_devices(&members, false)?
             .into_iter()
             .filter(|cert| Some(cert.user_id) != without)
             .collect();
@@ -998,6 +1119,7 @@ impl SyncSession {
             version,
             last_sync_id,
             device_ids: devices.iter().map(|c| c.device_id).collect(),
+            accounts: members.into_iter().map(|(user, _)| user).collect(),
             wraps,
             sealed,
             signature,
@@ -1106,7 +1228,8 @@ impl SyncSession {
 
     /// Trusts the identity the server now shows for `user_id`, but only if it
     /// gives `shown`, the safety number the user compared. Otherwise nothing
-    /// is remembered and the number it gives now is returned.
+    /// is remembered and the number it gives now is returned. Every wiki of
+    /// mine that lists another identity for them is then signed again.
     pub fn confirm_identity(
         &mut self,
         secrets: &dyn SecretStore,
@@ -1118,7 +1241,21 @@ impl SyncSession {
             return Ok(Some(number));
         }
         self.pin(secrets, user_id, theirs)?;
-        Ok(None)
+        let (remote, me) = (self.remote()?, self.user_id()?);
+        let mut done = Ok(None);
+        for wiki_id in remote.fetch_my_wiki_ids()? {
+            let list = remote.fetch_member_list(wiki_id)?;
+            let Some(list) = list.filter(|list| list.signed_by == me) else {
+                continue;
+            };
+            let listed = members::decode(&list.members, me).map_err(SyncError::Corrupt)?;
+            let other = |m: &Member| m.user_id == user_id && m.identity != theirs;
+            if listed.iter().any(other) {
+                let signed = self.resign(secrets, wiki_id, Some((user_id, theirs)));
+                done = done.and(signed.map(|()| None));
+            }
+        }
+        done
     }
 
     /// The safety number between this account and `user_id`, from the
@@ -1243,13 +1380,14 @@ impl SyncSession {
         role: &str,
         shown: &str,
     ) -> Result<Option<(String, bool)>, SyncError> {
-        match self.try_add_accepted(secrets, wiki_id, user_id, role, shown) {
+        let done = match self.try_add_accepted(secrets, wiki_id, user_id, role, shown) {
             Err(SyncError::StaleKey) => {
                 self.forget_wiki_key(wiki_id);
                 self.try_add_accepted(secrets, wiki_id, user_id, role, shown)
             }
             done => done,
-        }
+        };
+        self.done_with_subject(wiki_id, done)
     }
 
     fn try_add_accepted(
@@ -1274,13 +1412,21 @@ impl SyncSession {
             }
             // A cached key would skip the member check.
             self.forget_wiki_key(wiki_id);
-            let crypto = self.wiki_crypto(secrets, wiki_id)?;
-            let list = self.lists.get(&wiki_id).cloned();
-            // Replacing a listed identity needs a re-sign: it may have signed the key.
-            let other = |m: &Member| m.user_id == user_id && m.identity != identity;
-            if list.iter().any(|(_, listed)| listed.iter().any(other)) {
-                return Err(SyncError::IdentityChanged(user_id));
+            self.subject = Some((user_id, Some(identity)));
+            let mut crypto = self.wiki_crypto(secrets, wiki_id)?;
+            let listed = self.lists.get(&wiki_id);
+            let before = listed.map(|(_, l)| l.iter().find(|m| m.user_id == user_id).cloned());
+            // A first list, or another identity for a listed account, could
+            // leave out who signed the key: rotate to one signed here first.
+            let other = |m: &Member| m.identity != identity;
+            if before
+                .as_ref()
+                .is_none_or(|m| m.as_ref().is_some_and(other))
+            {
+                self.rotate(secrets, wiki_id, true)?;
+                crypto = self.wiki_crypto(secrets, wiki_id)?;
             }
+            let was_listed = before.flatten().is_some();
             let devices = remote.fetch_devices(user_id)?;
             let mut wraps = Vec::with_capacity(devices.len());
             for cert in &devices {
@@ -1301,29 +1447,31 @@ impl SyncSession {
                 );
             }
             let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-            let list = match list {
-                Some((version, mut listed)) => {
-                    // Everyone stays listed, also accounts that have left.
-                    listed.retain(|m| m.user_id != user_id);
-                    let viewer = role == "viewer";
-                    listed.push(Member {
-                        user_id,
-                        role: if viewer {
-                            members::VIEWER
-                        } else {
-                            members::EDITOR
-                        },
-                        identity,
-                    });
-                    Some(self.next_list(secrets, wiki_id, version, &listed)?)
-                }
-                None => None,
+            let (version, mut listed) = match self.lists.get(&wiki_id).cloned() {
+                Some(list) => list,
+                None => (0, self.first_list(secrets, wiki_id, user_id)?),
             };
-            let version = crypto.key_version;
-            remote.add_member(wiki_id, user_id, role, version, &ids, &wraps, list.as_ref())?;
-            if let Some(list) = &list {
-                members::remember(secrets, self.user_id()?, wiki_id, list)?;
+            // Everyone stays listed, also accounts that have left.
+            listed.retain(|m| m.user_id != user_id);
+            listed.push(Member {
+                user_id,
+                role: role_byte(role),
+                identity,
+            });
+            let list = self.next_list(secrets, wiki_id, version, &listed)?;
+            if !was_listed && remote.fetch_member_ids(wiki_id)?.contains(&user_id) {
+                // A member already, so the list alone changes; the invite goes.
+                remote.sign_wiki_members(wiki_id, &list)?;
+                for invite in remote.fetch_wiki_invites(wiki_id)? {
+                    if invite.accepted_by == Some(user_id) {
+                        remote.cancel_invite(invite.id)?;
+                    }
+                }
+            } else {
+                let version = crypto.key_version;
+                remote.add_member(wiki_id, user_id, role, version, &ids, &wraps, Some(&list))?;
             }
+            members::remember(secrets, self.user_id()?, wiki_id, &list)?;
             // Only now: a pin that differs from the signed list stops the wiki.
             self.pin(secrets, user_id, identity)?;
             // The new member's devices sign changes too.
@@ -1333,6 +1481,14 @@ impl SyncSession {
         Err(SyncError::Local(
             "This person has no accepted invite to this wiki.".into(),
         ))
+    }
+}
+
+fn role_byte(role: &str) -> u8 {
+    match role {
+        "owner" => members::OWNER,
+        "viewer" => members::VIEWER,
+        _ => members::EDITOR,
     }
 }
 
