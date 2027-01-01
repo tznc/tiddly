@@ -8,6 +8,7 @@ import { Card } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import {
   applyEdits,
@@ -79,6 +80,7 @@ type CalendarBridge = {
   ) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
   calendar_open_url?: (url: string) => Promise<void>;
   calendar_export_ics_file?: (fileName: string, contents: string) => Promise<string>;
+  has_history?: boolean;
 };
 
 declare const window: Window &
@@ -739,10 +741,22 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     setRefreshToken((token) => token + 1);
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!editingTitle) return;
-    wiki.deleteTiddler(editingTitle);
+    const repeats = parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {})?.rrule;
+    // Version history keeps a deleted note; the web app has none.
+    const lost = getBridge()?.has_history
+      ? "To restore it, open a link to its title and use Version history."
+      : "You cannot get this event back.";
+    // The two dialogs would fight over the focus, so this one closes first. Its form state stays.
     setDialogOpen(false);
+    const confirmed = await confirmInWiki({
+      title: `Delete “${editingTitle}”?`,
+      text: repeats ? `All its repeats are deleted too. ${lost}` : lost,
+      action: "Delete event",
+    });
+    if (!confirmed) return setDialogOpen(true);
+    wiki.deleteTiddler(editingTitle);
     setRefreshToken((token) => token + 1);
   };
 
@@ -913,7 +927,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         onChange={setForm}
         onCancel={closeDialog}
         onSubmit={handleSubmit}
-        onDelete={editingTitle ? handleDelete : undefined}
+        onDelete={editingTitle ? () => void handleDelete() : undefined}
       />
       {editingReminder ? (
         <ScheduleEditorDialog

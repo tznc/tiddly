@@ -732,7 +732,15 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
-  const handleDelete = (reminder: ReminderV1) => {
+  const handleDelete = async (reminder: ReminderV1) => {
+    const confirmed = await confirmInWiki({
+      title: `Delete “${reminder.text}”?`,
+      text: isRecurring(reminder.schedule)
+        ? "All future repeats are deleted too."
+        : "You cannot get this reminder back.",
+      action: "Delete reminder",
+    });
+    if (!confirmed) return;
     writeStore(removeReminder(readStore(), reminder.id));
     refresh();
   };
@@ -828,7 +836,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   onEdit={(r) => setEditingReminder(r)}
                   onSnooze={handleSnooze}
                   onToggleDone={handleToggleDone}
-                  onDelete={handleDelete}
+                  onDelete={(r) => void handleDelete(r)}
                 />
               ))}
             </Card>
@@ -863,7 +871,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   onEdit={(r) => setEditingReminder(r)}
                   onSnooze={handleSnooze}
                   onToggleDone={handleToggleDone}
-                  onDelete={handleDelete}
+                  onDelete={(r) => void handleDelete(r)}
                 />
               ))}
             </Card>
