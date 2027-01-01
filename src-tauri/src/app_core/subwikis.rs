@@ -132,16 +132,26 @@ fn main_data_problem(main: &Path, rel: &str) -> Option<String> {
         "themes",
         "languages",
         "files",
+        ".tiddly/tiddlers",
     ];
     match format {
         WikiFormat::Native => {}
         WikiFormat::ObsidianVault => reserved.push("exports"),
-        WikiFormat::LogseqGraph => reserved.extend(["logseq", "pages", "journals", "assets"]),
+        WikiFormat::LogseqGraph => reserved.extend([
+            "logseq",
+            "pages",
+            "journals",
+            "assets",
+            "whiteboards",
+            "draws",
+        ]),
     }
     let hidden = |name: &std::ffi::OsStr| name.to_string_lossy().starts_with('.');
     if parts.iter().any(|part| hidden(part.as_os_str()))
         || reserved.iter().any(|name| {
             let reserved = main.join(name);
+            // A link can put the notes deeper than their name says.
+            let reserved = fs::canonicalize(&reserved).unwrap_or(reserved);
             within(&dir, &reserved) || within(&reserved, &dir)
         })
     {
@@ -335,10 +345,10 @@ impl AppCore {
 
         let previous_rel = subwikis[index].path.clone();
         let path_changed = previous_rel != target_rel;
-        if let Some(problem) = folder_problem(&canonical_main, &target_rel, id, &subwikis) {
-            return Err(problem);
-        }
         if path_changed {
+            if let Some(problem) = folder_problem(&canonical_main, &target_rel, id, &subwikis) {
+                return Err(problem);
+            }
             if let Some(problem) = folder_problem(&canonical_main, &previous_rel, id, &subwikis) {
                 return Err(format!(
                     "Cannot move this subwiki: delete it to take it off the list, and its files stay. {problem}"
@@ -680,7 +690,17 @@ mod tests {
         let cases = [
             (&[][..], native),
             (VAULT, &["Projects", "Art", "exports"][..]),
-            (GRAPH, &["pages", "journals/a", "assets", "logseq"][..]),
+            (
+                GRAPH,
+                &[
+                    "pages",
+                    "journals/a",
+                    "assets",
+                    "logseq",
+                    "whiteboards",
+                    "draws",
+                ][..],
+            ),
         ];
         for (files, refused) in cases {
             let (_temp, mut core, root) = open(files);
@@ -709,6 +729,21 @@ mod tests {
         fs::rename(root.join("tiddlers"), root.join("store")).unwrap();
         std::os::unix::fs::symlink(root.join("store"), root.join("tiddlers")).unwrap();
         assert!(add(&mut core, &root, "store").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_holds_the_linked_notes_is_kept() {
+        for (files, notes) in [(&[][..], "tiddlers"), (GRAPH, ".tiddly/tiddlers")] {
+            let (_temp, mut core, root) = open(files);
+            fs::create_dir(root.join("store")).unwrap();
+            fs::rename(root.join(notes), root.join("store/tiddlers")).unwrap();
+            std::os::unix::fs::symlink(root.join("store/tiddlers"), root.join(notes)).unwrap();
+            assert!(add(&mut core, &root, "store").is_err(), "{notes}");
+            write_subwikis_for_main_root(&root, &[entry("bad", "store")]).unwrap();
+            core.subwiki_delete_for_window(LABEL, "bad").unwrap();
+            assert!(root.join(notes).exists(), "deleted {notes}");
+        }
     }
 
     #[test]
@@ -760,6 +795,16 @@ mod tests {
         assert!(root.join("a/b/Keep.txt").exists());
         core.subwiki_delete_for_window(LABEL, "c").unwrap();
         assert!(!root.join("c").exists());
+    }
+
+    #[test]
+    fn configure_renames_a_vault_subwiki_that_holds_files() {
+        let (_temp, mut core, root) = open(VAULT);
+        let sub = add(&mut core, &root, "Fresh").unwrap();
+        fs::write(root.join("Fresh/a.png"), "text").unwrap();
+        let path = root.join("Fresh");
+        core.subwiki_configure_for_window(LABEL, &sub.id, "New", path)
+            .unwrap();
     }
 
     #[test]
