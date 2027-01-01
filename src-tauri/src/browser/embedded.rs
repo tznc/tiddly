@@ -144,7 +144,12 @@ fn build(window: &WebviewWindow, url: &str, bounds: Bounds, script: String) -> A
         #[cfg(target_os = "linux")]
         return linux::build(window, builder);
         #[cfg(not(target_os = "linux"))]
-        builder.build_as_child(window).map_err(text)
+        {
+            let view = builder.build_as_child(window).map_err(text)?;
+            #[cfg(target_vendor = "apple")]
+            apple::refuse_capture(&view)?;
+            Ok(view)
+        }
     })
 }
 
@@ -320,8 +325,13 @@ mod ios {
 mod apple {
     use std::cell::Cell;
 
-    use block2::RcBlock;
-    use objc2::{msg_send, runtime::AnyObject};
+    use block2::{Block, RcBlock};
+    use objc2::{
+        msg_send,
+        rc::Retained,
+        runtime::{AnyClass, AnyObject, ClassBuilder, Sel},
+        sel,
+    };
     use objc2_foundation::NSError;
     use wry::WebView;
     #[cfg(target_os = "macos")]
@@ -330,6 +340,52 @@ mod apple {
     use {objc2_ui_kit::UIImage as Image, wry::WebViewExtIOS};
 
     use crate::app_core::AppResult;
+
+    /// WKPermissionDecisionDeny
+    const DENY: isize = 2;
+
+    extern "C-unwind" fn deny(
+        _this: &AnyObject,
+        _cmd: Sel,
+        _view: *mut AnyObject,
+        _origin: *mut AnyObject,
+        _frame: *mut AnyObject,
+        _kind: isize,
+        decide: &Block<dyn Fn(isize)>,
+    ) {
+        decide.call((DENY,));
+    }
+
+    /// wry grants each page the camera and the microphone without asking, and has no setting for it.
+    pub fn refuse_capture(view: &WebView) -> AppResult<()> {
+        let webview = view.webview();
+        // SAFETY: WKWebView's own getter, on the main thread as all of this module.
+        let delegate: Option<Retained<AnyObject>> = unsafe { msg_send![&*webview, UIDelegate] };
+        make_deny(&*delegate.ok_or("The page has no delegate")?)
+    }
+
+    /// Gives this one delegate a class that differs in this answer, so the app's own view keeps its own.
+    fn make_deny(delegate: &AnyObject) -> AppResult<()> {
+        const NAME: &std::ffi::CStr = c"TiddlyBrowserUIDelegate";
+        let class = match AnyClass::get(NAME) {
+            Some(class) => class,
+            None => {
+                let mut class = ClassBuilder::new(NAME, delegate.class())
+                    .ok_or("The page's delegate has no class")?;
+                // SAFETY: the signature is the one WKUIDelegate declares for this method.
+                unsafe {
+                    class.add_method(
+                        sel!(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:),
+                        deny as extern "C-unwind" fn(_, _, _, _, _, _, _),
+                    );
+                }
+                class.register()
+            }
+        };
+        // SAFETY: the new class is the old one with one method replaced and no data of its own.
+        unsafe { AnyObject::set_class(delegate, class) };
+        Ok(())
+    }
 
     #[cfg(target_os = "ios")]
     fn png(image: &Image) -> Option<Vec<u8>> {
@@ -375,6 +431,67 @@ mod apple {
                 takeSnapshotWithConfiguration: config,
                 completionHandler: &*finished,
             ];
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use objc2::{rc::Retained, runtime::NSObject, ClassType};
+
+        use super::*;
+
+        const GRANT: isize = 1;
+
+        extern "C-unwind" fn grant(
+            _this: &AnyObject,
+            _cmd: Sel,
+            _view: *mut AnyObject,
+            _origin: *mut AnyObject,
+            _frame: *mut AnyObject,
+            _kind: isize,
+            decide: &Block<dyn Fn(isize)>,
+        ) {
+            decide.call((GRANT,));
+        }
+
+        fn answer(delegate: &AnyObject) -> isize {
+            let decision = std::rc::Rc::new(Cell::new(-1));
+            let told = decision.clone();
+            let decide = RcBlock::new(move |answer: isize| told.set(answer));
+            let none = std::ptr::null_mut::<AnyObject>();
+            // SAFETY: the signature of `grant` and `deny`, which read no object.
+            unsafe {
+                let _: () = msg_send![
+                    delegate,
+                    webView: none,
+                    requestMediaCapturePermissionForOrigin: none,
+                    initiatedByFrame: none,
+                    type: 0isize,
+                    decisionHandler: &*decide,
+                ];
+            }
+            decision.get()
+        }
+
+        #[test]
+        fn refuses_the_camera_for_one_delegate_only() {
+            let mut granting =
+                ClassBuilder::new(c"TestGrantingDelegate", NSObject::class()).unwrap();
+            unsafe {
+                granting.add_method(
+                    sel!(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:),
+                    grant as extern "C-unwind" fn(_, _, _, _, _, _, _),
+                );
+            }
+            let granting = granting.register();
+            let make = || -> Retained<AnyObject> { unsafe { msg_send![granting, new] } };
+            let (page, next_page, app) = (make(), make(), make());
+            assert_eq!(answer(&page), GRANT);
+
+            make_deny(&page).unwrap();
+            make_deny(&next_page).unwrap();
+
+            assert_eq!([answer(&page), answer(&next_page)], [DENY, DENY]);
+            assert_eq!(answer(&app), GRANT);
         }
     }
 }
