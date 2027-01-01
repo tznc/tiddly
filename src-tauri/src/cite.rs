@@ -4,11 +4,17 @@
 //! so the items match what tiddly-docs feeds to the same CSL processor at export.
 //! Each item is a CSL-JSON object whose `id` is the citation key.
 
-use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    sync::OnceLock,
+};
 
+use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::AppResult;
 
@@ -44,15 +50,92 @@ pub(crate) fn read_library(text: &str, format: BibFormat) -> AppResult<(Vec<Valu
     let text = text.trim_start_matches('\u{feff}');
     let (mut items, skipped) = match format {
         BibFormat::CslJson => read_csl_json(text)?,
-        _ => match parse(text, format) {
-            Ok(items) => (items, 0),
-            Err(error) => read_by_entry(text, format).ok_or(error)?,
-        },
+        _ => {
+            let text = match format {
+                BibFormat::Ris => Cow::Owned(add_ris_ids(text)),
+                _ => Cow::Borrowed(text),
+            };
+            match parse(&text, format) {
+                Ok(items) => (items, 0),
+                Err(error) => read_by_entry(&text, format).ok_or(error)?,
+            }
+        }
     };
     let read = items.len();
     items.retain(|item| item["id"].as_str().is_some_and(|id| !id.is_empty()));
     let keyless = read - items.len();
     Ok((items, skipped + keyless))
+}
+
+/// Gives each RIS record without an `ID` a key made from its content. Weavon would number records
+/// with the same author and year in file order, so a new record could take an older one's key.
+fn add_ris_ids(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = String::new();
+    for record in lines.split_inclusive(|line| line.starts_with("ER ")) {
+        let values = |tags: &'static [&str]| {
+            record.iter().filter_map(move |line| {
+                let (tag, rest) = line.split_at_checked(2)?;
+                let value = rest.trim_start().strip_prefix('-')?.trim();
+                (tags.contains(&tag) && !value.is_empty()).then_some(value)
+            })
+        };
+        let ended = record.last().is_some_and(|line| line.starts_with("ER "));
+        let start = record.iter().position(|line| !line.trim().is_empty());
+        for (index, line) in record.iter().enumerate() {
+            if ended && Some(index) == start && values(&["ID"]).next().is_none() {
+                // Only the fields that tell one work from another, so that the key outlives an
+                // added abstract or note.
+                let mut hash = Sha256::new();
+                for tags in [
+                    &["TY"][..],
+                    &["AU", "A1"],
+                    &["PY", "Y1"],
+                    &["TI", "T1"],
+                    &["T2", "JO", "JF", "BT"],
+                    &["PB"],
+                    &["ET"],
+                    &["VL"],
+                    &["IS"],
+                    &["SP"],
+                    &["EP"],
+                    &["DO"],
+                    &["UR"],
+                ] {
+                    for value in values(tags) {
+                        hash.update(value);
+                        hash.update([0]);
+                    }
+                    hash.update([1]);
+                }
+                // The citation parser reads ASCII keys only.
+                let ascii = |part: &str| -> String {
+                    part.chars().filter(char::is_ascii_alphanumeric).collect()
+                };
+                let author = values(&["AU", "A1"])
+                    .next()
+                    .and_then(|name| name.split([',', ' ']).next())
+                    .map(ascii);
+                let year = values(&["PY", "Y1"])
+                    .next()
+                    .and_then(|date| date.split('/').next())
+                    .map(ascii);
+                let mut id: Vec<String> = [author, year]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect();
+                if id.is_empty() {
+                    id.push("ref".into());
+                }
+                let hash = hash.finalize();
+                id.push(format!("{:02x}{:02x}{:02x}", hash[0], hash[1], hash[2]));
+                out.push_str(&format!("ID  - {}\n", id.join("_")));
+            }
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 /// CSL-JSON, keyed by the citation key where an item names one (Zotero's own `id` is a URI).
@@ -259,6 +342,19 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
         }
     };
 
+    let mut dates = Vec::new();
+    if let Some(MetaValue::MetaList(references)) = doc.meta.0.get("references") {
+        for reference in references {
+            dates.push(match reference {
+                MetaValue::MetaMap(map) => match map.get("issued") {
+                    Some(MetaValue::MetaString(date)) => Some(date.to_string()),
+                    _ => None,
+                },
+                _ => None,
+            });
+        }
+    }
+
     let Some(Writer::Text(writer)) = csljson::writer("csljson") else {
         return Err("Weavon has no CSL-JSON writer".into());
     };
@@ -268,7 +364,52 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     if json.trim().is_empty() {
         return Ok(Vec::new());
     }
-    serde_json::from_str(&json).map_err(|error| format!("Weavon wrote invalid CSL-JSON: {error}"))
+    let mut items: Vec<Value> = serde_json::from_str(&json)
+        .map_err(|error| format!("Weavon wrote invalid CSL-JSON: {error}"))?;
+    // By place and not by key: two entries can have the same key.
+    if items.len() == dates.len() {
+        for (item, date) in items.iter_mut().zip(&dates) {
+            if let Some(date) = date {
+                keep_date_text(item, date, format);
+            }
+        }
+    }
+    Ok(items)
+}
+
+/// Weavon writes a date that is not a number, such as `in press` or `Spring 2018`, with no parts.
+/// Puts the text back as a literal date, which every style prints. Reads the numbers of a RIS date.
+fn keep_date_text(item: &mut Value, date: &str, format: BibFormat) {
+    if let (BibFormat::Ris, Some(parts)) = (format, ris_date_parts(date)) {
+        item["issued"] = json!({ "date-parts": [parts] });
+    } else if item["issued"]["date-parts"][0].is_null() {
+        // `{\noopsort{a}}1973` sorts as `a` and prints 1973. Other TeX is not printed.
+        static HIDDEN: OnceLock<Regex> = OnceLock::new();
+        let hidden = HIDDEN.get_or_init(|| {
+            Regex::new(r"(?i)\\(?:noopsort|sortnoop)\s*\{[^{}]*\}|[{}]").expect("a valid pattern")
+        });
+        let date = hidden.replace_all(date, "");
+        let date = date.trim();
+        if let Ok(year) = date.parse::<u32>() {
+            item["issued"] = json!({ "date-parts": [[year]] });
+        } else if !date.is_empty() && !date.contains('\\') {
+            item["issued"] = json!({ "literal": date });
+        }
+    }
+}
+
+/// RIS writes a date as `YYYY/MM/DD/other`, where each part after the year can be empty.
+fn ris_date_parts(date: &str) -> Option<Vec<u32>> {
+    let mut fields = date.split('/').map(str::trim);
+    let year = fields.next().filter(|year| year.len() == 4)?.parse().ok()?;
+    let mut parts = vec![year];
+    for max in [12, 31] {
+        match fields.next().and_then(|field| field.parse().ok()) {
+            Some(number) if (1..=max).contains(&number) => parts.push(number),
+            _ => break,
+        }
+    }
+    Some(parts)
 }
 
 /// One cited source inside a citation group, as the iframe parser sends it.
@@ -354,6 +495,21 @@ pub(crate) fn render(
         meta: library.meta,
         blocks: Vec::new(),
     };
+    if let Some(MetaValue::MetaList(list)) = doc.meta.0.get_mut("references") {
+        for (reference, item) in list.iter_mut().zip(references) {
+            // Reading CSL-JSON keeps a literal date as plain text, which the processor drops.
+            if let MetaValue::MetaMap(map) = reference {
+                if let (true, Some(literal)) = (
+                    item["issued"]["date-parts"][0].is_null(),
+                    item["issued"]["literal"].as_str(),
+                ) {
+                    let mut date = std::collections::BTreeMap::new();
+                    date.insert("literal".into(), MetaValue::MetaString(literal.into()));
+                    map.insert("issued".into(), MetaValue::MetaMap(date));
+                }
+            }
+        }
+    }
     doc.meta.0.remove("nocite");
     if style.is_some() {
         doc.meta
@@ -789,6 +945,124 @@ mod tests {
             out.citations
         );
         assert_eq!(resolve_style(Some("")).unwrap(), apa);
+    }
+
+    #[test]
+    fn a_ris_record_without_an_id_keeps_its_key_when_records_move() {
+        let record = |title: &str| {
+            format!("TY  - JOUR\nAU  - Smith, A\nPY  - 2024///\nTI  - {title}\nER  - \n\n")
+        };
+        let keys = |text: String| -> Vec<(String, String)> {
+            let items = parse_library(&text, BibFormat::Ris).unwrap();
+            let text = |v: &Value| v.as_str().unwrap().to_owned();
+            items
+                .iter()
+                .map(|item| (text(&item["title"]), text(&item["id"])))
+                .collect()
+        };
+        let old = keys(record("Sleep and memory"));
+        let new = keys(record("Caffeine does nothing") + &record("Sleep and memory"));
+        assert_eq!(new[1], old[0]);
+        assert_ne!(new[0].1, old[0].1);
+        // Readable, and only characters that the citation parser accepts in a key.
+        let key = &old[0].1;
+        assert!(key.starts_with("Smith_2024_"), "{key}");
+        assert!(
+            key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "{key}"
+        );
+        let empty_id = keys("TY  - BOOK\nID  - \nTI  - No author\nER  - \n".into());
+        assert!(empty_id[0].1.starts_with("ref_"), "{empty_id:?}");
+        let own = keys("TY  - BOOK\nID  - mine\nTI  - T\nER  - \n".into());
+        assert_eq!(own[0].1, "mine");
+    }
+
+    /// Each source formatted alone in APA: its citation and its reference list entry.
+    fn formatted(items: &[Value], key: &str) -> String {
+        let style = resolve_style(None).unwrap();
+        let out = render(&[vec![cite(key)]], items, Some(&style)).unwrap();
+        format!("{} {}", out.citations[0], out.bibliography[0].html)
+    }
+
+    #[test]
+    fn a_date_that_is_not_a_number_is_still_printed() {
+        let bib = "@book{a, author={Fir, L.}, title={A}, year={in press}}\n\
+                   @book{b, author={Moe, L.}, title={B}, year={Spring 2018}}\n\
+                   @book{c, author={Oak, L.}, title={C}, year={Forthcoming}}\n";
+        let json = r#"[{"id":"d","type":"book","title":"D","issued":{"literal":"Spring 2018"}},
+                       {"id":"e","type":"book","title":"E","issued":{"raw":"in press"}}]"#;
+        let mut items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
+        items.extend(parse_library(json, BibFormat::CslJson).unwrap());
+        for (key, date) in [
+            ("a", "in press"),
+            ("b", "Spring 2018"),
+            ("c", "Forthcoming"),
+            ("d", "Spring 2018"),
+            ("e", "in press"),
+        ] {
+            for style in BUNDLED_STYLES {
+                let out = render(&[vec![cite(key)]], &items, Some(style.text)).unwrap();
+                let entry = &out.bibliography[0].html;
+                // Chicago capitalizes "In press".
+                let found = entry.to_lowercase().contains(&date.to_lowercase());
+                assert!(found, "{key} {}: {entry}", style.id);
+            }
+            // In the citation too.
+            let text = formatted(&items, key);
+            assert_eq!(text.matches(date).count(), 2, "{key}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_ris_date_is_read_as_year_month_and_day() {
+        for (date, parts) in [
+            ("2024/03/12", json!([[2024, 3, 12]])),
+            ("2024/03/12/", json!([[2024, 3, 12]])),
+            ("2024///", json!([[2024]])),
+            ("2024/03//Spring", json!([[2024, 3]])),
+        ] {
+            let ris = format!("TY  - BOOK\nID  - k\nAU  - Smith, A\nY1  - {date}\nER  - \n");
+            let items = parse_library(&ris, BibFormat::Ris).unwrap();
+            assert_eq!(items[0]["issued"]["date-parts"], parts, "{date}");
+            let text = formatted(&items, "k");
+            assert!(text.contains(">(Smith, 2024)<"), "{date}: {text}");
+        }
+    }
+
+    #[test]
+    fn ris_records_that_differ_in_one_field_have_keys_of_their_own() {
+        for tag in ["UR", "PB", "ET", "EP"] {
+            let record = |value| format!("TY  - ELEC\nTI  - Home\n{tag}  - {value}\nER  - \n");
+            let id = |text: String| parse_library(&text, BibFormat::Ris).unwrap()[0]["id"].clone();
+            let (one, two) = (record("1"), record("2"));
+            assert_ne!(id(one.clone()), id(two.clone()), "{tag}");
+            assert_eq!(id(two.clone() + &one), id(two), "{tag}");
+        }
+    }
+
+    #[test]
+    fn a_year_with_a_sorting_hint_or_braces_is_read() {
+        let year = |year: &str| {
+            let bib = format!("@book{{k, title={{T}}, year={{{year}}}}}");
+            parse_library(&bib, BibFormat::BibLaTeX).unwrap()[0]["issued"].clone()
+        };
+        for text in [r"{\noopsort{a}}1973", r"{\noopsort{b}{1973}}", "{1973}"] {
+            assert_eq!(year(text), json!({ "date-parts": [[1973]] }), "{text}");
+        }
+        assert_eq!(year("{in press}"), json!({ "literal": "in press" }));
+        assert!(year(r"\emph{in press}")["literal"].is_null());
+    }
+
+    #[test]
+    fn a_repeated_key_does_not_change_the_date_of_the_first_entry() {
+        let bib = r"@book{k, title={A}} @book{k, title={B}, year={\noopsort{a} 1973}}
+            @book{k, title={C}, year={{\SortNoop{a}}1999}}";
+        let items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
+        let years = items
+            .iter()
+            .map(|item| item["issued"]["date-parts"][0][0].clone());
+        let expected = [Value::Null, json!(1973), json!(1999)];
+        assert_eq!(years.collect::<Vec<_>>(), expected);
     }
 
     #[test]
