@@ -1,0 +1,14 @@
+.icon {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  vertical-align: -3px;
+}
+
+.onColor {
+  margin-block: -3px;
+  padding: 3px;
+  border-radius: 50%;
+  background: #ffffff;
+}

@@ -2,6 +2,7 @@ import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import DefaultNavbarItem from "@theme/NavbarItem/DefaultNavbarItem";
 import DropdownNavbarItem, { type Props as DropdownProps } from "@theme/NavbarItem/DropdownNavbarItem";
 import { type ReactNode, useSyncExternalStore } from "react";
+import { GoogleIcon } from "@site/src/components/GoogleIcon";
 import { SESSION_EVENT, hasStoredSession } from "@site/src/lib/session";
 
 const DASHBOARD = "/dashboard/";
@@ -58,6 +59,7 @@ export const SignInOption = ({
   return (
     <li className={mobile ? "menu__list-item" : undefined}>
       <button type="button" className={mobile ? "menu__link" : "dropdown__link"} onClick={() => void signIn()}>
+        <GoogleIcon />
         {label}
       </button>
     </li>

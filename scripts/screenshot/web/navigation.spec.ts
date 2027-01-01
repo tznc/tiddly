@@ -140,7 +140,9 @@ test("navigation: Sign in offers Google and returns to the dashboard", async ({ 
   await expect(google).toBeVisible();
   await capture(page, {
     name: `navigation-04-sign-in-${info.project.name}`,
-    expectations: ["Sign in is open in the navigation and lists Continue with Google, legible and unclipped."],
+    expectations: [
+      "Sign in is open in the navigation and lists Continue with Google beside the Google icon, legible and unclipped.",
+    ],
   });
   await google.click();
   await expect.poll(() => authorize?.searchParams.get("provider")).toBe("google");

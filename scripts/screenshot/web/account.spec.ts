@@ -33,7 +33,9 @@ test("account: signed out", async ({ page }, info) => {
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await capture(page, {
     name: `account-01-signed-out-${info.project.name}`,
-    expectations: ["An Account heading over one card titled Sign in, with a primary Continue with Google button."],
+    expectations: [
+      "An Account heading over one card titled Sign in, with a primary Continue with Google button and the Google icon on white.",
+    ],
   });
 });
 
