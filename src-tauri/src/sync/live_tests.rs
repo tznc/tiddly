@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::change::Change;
 use super::engine::{sync_wiki, SyncError, SyncReport, WikiCrypto};
 use super::local::{self, Merge};
+use super::members::{self, Member, WikiTrust};
 use super::session::{Auth, FileSecretStore, SecretStore, SyncSession};
 use super::store;
 use super::supabase::from_bytea;
@@ -297,6 +298,29 @@ fn first_sync_reaches_a_second_device() {
     let (_user, _laptop, desktop, _wiki) = two_devices(&stack);
     assert_eq!(desktop.text("Existing"), Some("written before sync"));
     assert_eq!(desktop.disk["Existing"]["tags"], "secret-tag");
+}
+
+#[test]
+fn a_published_member_list_is_read_back() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    let wiki = laptop.enable();
+    let identity = &laptop.session.local_keys(&laptop.secrets).unwrap().identity;
+    let owner = [Member {
+        user_id: user.id,
+        role: members::OWNER,
+        identity: identity.public(),
+    }];
+    let list = members::sign_list(identity, wiki, 1, user.id, &owner);
+
+    let remote = laptop.session.remote().unwrap();
+    remote.sign_wiki_members(wiki, &list).unwrap();
+    let stored = remote.fetch_member_list(wiki).unwrap();
+    let opened = members::open_list(wiki, stored.as_ref(), WikiTrust::default());
+    assert_eq!(opened, Ok(Some(owner.to_vec())));
+    let again = remote.sign_wiki_members(wiki, &list);
+    assert!(matches!(again, Err(SyncError::StaleKey)), "{again:?}");
 }
 
 #[test]

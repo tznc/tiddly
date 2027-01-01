@@ -32,14 +32,6 @@ const MAX_ROW_BODY_BYTES: u64 = 2 * MAX_PAYLOAD_BYTES as u64 + 64 * 1024;
 /// A linked device's answer to a link request: two raw byte payloads.
 pub type LinkAnswer = (Vec<u8>, Vec<u8>);
 
-/// `args` with the signed member list added.
-fn with_list(mut args: Value, list: &SignedList) -> Value {
-    args["p_list_version"] = json!(list.version);
-    args["p_members"] = json!(bytea(&list.members));
-    args["p_list_signature"] = json!(bytea(&list.signature));
-    args
-}
-
 pub struct SupabaseRemote {
     rest_url: String,
     storage_url: String,
@@ -485,7 +477,12 @@ impl SupabaseRemote {
 
     /// Publishes the owner's next member list.
     pub fn sign_wiki_members(&self, wiki_id: Uuid, list: &SignedList) -> Result<(), SyncError> {
-        let body = with_list(json!({ "p_wiki_id": wiki_id }), list);
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_list_version": list.version,
+            "p_members": bytea(&list.members),
+            "p_signature": bytea(&list.signature),
+        });
         self.post_json("rpc/sign_wiki_members", body, "return=minimal")
             .map(|_| ())
     }

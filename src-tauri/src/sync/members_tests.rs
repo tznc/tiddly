@@ -1,7 +1,9 @@
+use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use uuid::Uuid;
 
-use super::identity::IdentityKey;
+use super::crypto::WikiKey;
+use super::identity::{verify, IdentityKey};
 use super::members::*;
 use super::session::FileSecretStore;
 
@@ -58,6 +60,29 @@ fn a_list_opens_only_for_its_wiki_and_its_owners_signature() {
     ] {
         assert!(open(wiki, &forged).is_err(), "{forged:?}");
     }
+}
+
+#[test]
+fn a_key_signature_covers_the_wiki_version_signer_and_key() {
+    let [wiki, me] = [1, 2].map(Uuid::from_u128);
+    let (identity, key) = (IdentityKey::generate(), WikiKey::from_bytes([7; 32]));
+    let signature = sign_key(&identity, wiki, 3, me, &key);
+    let commitment = Sha256::new()
+        .chain_update(b"tiddly/sync/wiki-key-commitment/v1\0")
+        .chain_update([7; 32])
+        .finalize();
+    let signed = [
+        wiki.as_bytes().as_slice(),
+        &3i32.to_be_bytes(),
+        me.as_bytes(),
+        &commitment,
+    ]
+    .concat();
+    let domain = b"tiddly/sync/wiki-key/v1";
+    assert_eq!(
+        verify(&identity.public(), domain, &signed, &signature),
+        Ok(())
+    );
 }
 
 #[test]

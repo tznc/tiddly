@@ -328,7 +328,7 @@ fn a_member_list_is_read_and_published_as_bytes() {
             "p_wiki_id": wiki,
             "p_list_version": 3,
             "p_members": "\\x0102",
-            "p_list_signature": signature,
+            "p_signature": signature,
         })
     );
 }

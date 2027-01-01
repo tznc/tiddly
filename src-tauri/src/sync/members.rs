@@ -1,16 +1,19 @@
-//! The owner's signed member list and what this device remembers about it.
-//! The server stores the list and cannot forge it.
+//! The owner's signed member list, the signature over a wiki key, and what
+//! this device remembers about a wiki.
 
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::crypto::{CryptoResult, KEY_LEN};
+use super::crypto::{CryptoResult, WikiKey, KEY_LEN};
 use super::identity::{verify, IdentityKey, SIGNATURE_LEN};
 use super::session::SecretStore;
 
 const LIST_DOMAIN: &[u8] = b"tiddly/sync/member-list/v1";
+const KEY_DOMAIN: &[u8] = b"tiddly/sync/wiki-key/v1";
+const COMMITMENT_DOMAIN: &[u8] = b"tiddly/sync/wiki-key-commitment/v1\0";
 const TRUST_PREFIX: &str = "wiki-trust-";
 const RECORD_LEN: usize = 16 + 1 + KEY_LEN;
 
@@ -86,6 +89,24 @@ pub fn sign_list(
     }
 }
 
+/// The signature of the member `signer` who made `key_version` of the wiki
+/// key. One signature covers every wrap of that version.
+pub fn sign_key(
+    identity: &IdentityKey,
+    wiki_id: Uuid,
+    key_version: i32,
+    signer: Uuid,
+    key: &WikiKey,
+) -> [u8; SIGNATURE_LEN] {
+    let commitment = Sha256::new()
+        .chain_update(COMMITMENT_DOMAIN)
+        .chain_update(key.raw())
+        .finalize();
+    let (wiki, version) = (wiki_id.as_bytes(), key_version.to_be_bytes());
+    let message = [wiki.as_slice(), &version, signer.as_bytes(), &commitment].concat();
+    identity.sign(KEY_DOMAIN, &message)
+}
+
 /// What this device last verified about a wiki. It only moves forward.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct WikiTrust {
@@ -95,7 +116,9 @@ pub struct WikiTrust {
 
 /// The list's members, after checking it against what is remembered and
 /// against its owner's signature. `None` is a wiki that never had a list.
-/// Whether the identities are the expected ones is the caller's check.
+/// The signature is checked with the identity inside the list, so the server
+/// can sign a whole list with its own key. Do not trust the result before the
+/// owner's identity matches the local key or the pin.
 pub fn open_list(
     wiki_id: Uuid,
     list: Option<&SignedList>,
