@@ -6,17 +6,24 @@
 //! The base64 body of an image or PDF is in `history_texts`, once for all the
 //! versions that have it. Rows from before that keep it in `fields_json`.
 
+use chrono::{NaiveDateTime, TimeDelta};
 use rusqlite::{params, Connection};
 
 use sha2::{Digest, Sha256};
 
-use crate::app_core::is_binary_type;
+use crate::app_core::{is_binary_type, EXCALIDRAW_TYPE};
 use crate::sync::store::atomic;
 use crate::TwFields;
 
 /// Oldest snapshots beyond this count (per wiki/title) are pruned on insert,
 /// so a frequently-edited tiddler can't grow the registry db unbounded.
-const MAX_VERSIONS_PER_TITLE: i64 = 10;
+/// [`MAX_KEPT_BEFORE_BREAK`] adds to it for drawings.
+const MAX_VERSIONS_PER_TITLE: usize = 10;
+
+/// A drawing saves at each pause, so ten pauses would drop what it was before. A drawing also
+/// keeps this many older versions, each the last one before a break.
+const MAX_KEPT_BEFORE_BREAK: usize = 3;
+const BREAK_MINUTES: i64 = 10;
 
 pub const CHANGE_TYPE_SAVE: &str = "save";
 pub const CHANGE_TYPE_DELETE: &str = "delete";
@@ -221,20 +228,48 @@ pub fn rename(
 }
 
 fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> Result<(), String> {
-    let pruned = connection
-        .execute(
+    // Neither column needs the fields, which can be large, to be read.
+    let versions: Vec<(i64, String)> = connection
+        .prepare(
             "
-            DELETE FROM tiddler_history
-            WHERE wiki_root = ?1 AND title = ?2 AND id NOT IN (
-                SELECT id FROM tiddler_history
-                WHERE wiki_root = ?1 AND title = ?2
-                ORDER BY id DESC
-                LIMIT ?3
-            )
+            SELECT id, snapshot_at FROM tiddler_history
+            WHERE wiki_root = ?1 AND title = ?2
+            ORDER BY id DESC
             ",
-            params![wiki_root, title, MAX_VERSIONS_PER_TITLE],
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map(params![wiki_root, title], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?
+                .collect()
+        })
+        .map_err(|error| error.to_string())?;
+    if versions.len() <= MAX_VERSIONS_PER_TITLE {
+        return Ok(());
+    }
+    // The text of a note is escaped in the JSON, so only the `type` field can match.
+    let drawing: bool = connection
+        .query_row(
+            "SELECT instr(fields_json, ?2) > 0 FROM tiddler_history WHERE id = ?1",
+            params![versions[0].0, format!("\"type\":\"{EXCALIDRAW_TYPE}\"")],
+            |row| row.get(0),
         )
         .map_err(|error| error.to_string())?;
+    let mut spare = if drawing { MAX_KEPT_BEFORE_BREAK } else { 0 };
+    let mut pruned = 0;
+    for pair in versions.windows(2).skip(MAX_VERSIONS_PER_TITLE - 1) {
+        let [(_, next), (id, at)] = pair else {
+            continue;
+        };
+        if spare > 0 && is_break(at, next) {
+            spare -= 1;
+            continue;
+        }
+        pruned += connection
+            .execute("DELETE FROM tiddler_history WHERE id = ?1", [id])
+            .map_err(|error| error.to_string())?;
+    }
     if pruned > 0 {
         connection
             .execute(
@@ -245,6 +280,13 @@ fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> 
             .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+/// Whether nothing was saved for [`BREAK_MINUTES`] between two timestamps.
+fn is_break(from: &str, to: &str) -> bool {
+    let read = |at| NaiveDateTime::parse_from_str(at, "%Y%m%d%H%M%S%3f").ok();
+    matches!((read(from), read(to)), (Some(from), Some(to))
+        if to - from >= TimeDelta::minutes(BREAK_MINUTES))
 }
 
 pub fn list_versions(
@@ -686,6 +728,79 @@ mod tests {
         assert_eq!(bodies(), 1);
     }
 
+    /// Saves `title` at `seconds` after midnight, with `seconds` as its text.
+    fn save_at(connection: &Connection, title: &str, type_: &str, seconds: u32) {
+        let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+        let at = format!("20260101{h:02}{m:02}{s:02}000");
+        let text = seconds.to_string();
+        let fields = btree_map([("title", title), ("type", type_), ("text", &text)]);
+        record_snapshot(connection, "/wiki", title, &fields, CHANGE_TYPE_SAVE, &at).unwrap();
+    }
+
+    const DRAWING: &str = "application/vnd.excalidraw+json";
+
+    /// One save at each pause of 2 seconds.
+    fn draw(connection: &Connection, title: &str, type_: &str, start: u32, pauses: u32) {
+        for n in 0..pauses {
+            save_at(connection, title, type_, start + 2 * n);
+        }
+    }
+
+    fn newest_ten(start: u32, pauses: u32) -> Vec<String> {
+        (0..pauses)
+            .rev()
+            .take(10)
+            .map(|n| (start + 2 * n).to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_drawing_keeps_what_it_was_before_many_pauses() {
+        let connection = memory_connection();
+        save_at(&connection, "D", DRAWING, 0);
+        draw(&connection, "D", DRAWING, 3600, 40);
+        let mut expected = newest_ten(3600, 40);
+        expected.push("0".to_string());
+        assert_eq!(texts(&connection, "D"), expected);
+    }
+
+    #[test]
+    fn a_drawing_keeps_the_last_three_versions_before_a_break() {
+        let connection = memory_connection();
+        for hour in 1..=6 {
+            draw(&connection, "D", DRAWING, hour * 3600, 15);
+        }
+        let mut expected = newest_ten(6 * 3600, 15);
+        expected.extend([5, 4, 3].map(|hour| (hour * 3600 + 28).to_string()));
+        assert_eq!(texts(&connection, "D"), expected);
+    }
+
+    #[test]
+    fn a_short_stop_is_not_a_break() {
+        let connection = memory_connection();
+        save_at(&connection, "D", DRAWING, 0);
+        draw(&connection, "D", DRAWING, 599, 11);
+        assert_eq!(texts(&connection, "D"), newest_ten(599, 11));
+    }
+
+    #[test]
+    fn a_renamed_drawing_keeps_what_it_was_before() {
+        let connection = memory_connection();
+        save_at(&connection, "Old", DRAWING, 0);
+        draw(&connection, "Old", DRAWING, 3600, 40);
+        rename(&connection, "/wiki", "Old", "New").unwrap();
+        assert_eq!(texts(&connection, "New").len(), 11);
+        assert_eq!(texts(&connection, "New")[10], "0");
+    }
+
+    #[test]
+    fn a_text_note_still_keeps_ten_versions() {
+        let connection = memory_connection();
+        save_at(&connection, "N", "text/vnd.tiddlywiki", 0);
+        draw(&connection, "N", "text/vnd.tiddlywiki", 3600, 40);
+        assert_eq!(texts(&connection, "N"), newest_ten(3600, 40));
+    }
+
     #[test]
     fn prunes_oldest_versions_beyond_cap() {
         let connection = memory_connection();
@@ -702,7 +817,7 @@ mod tests {
             .unwrap();
         }
         let versions = list_versions(&connection, "/wiki", "Note").unwrap();
-        assert_eq!(versions.len() as i64, MAX_VERSIONS_PER_TITLE);
+        assert_eq!(versions.len(), MAX_VERSIONS_PER_TITLE);
         let expected_revision = (MAX_VERSIONS_PER_TITLE + 4).to_string();
         assert_eq!(
             versions[0].revision.as_deref(),
