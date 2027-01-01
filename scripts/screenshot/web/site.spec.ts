@@ -16,7 +16,7 @@ test("home: the hero", async ({ page }, info) => {
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
   await expect(h1).not.toContainText("TiddlyWiki");
-  await expect(page.getByText(/Tiddly is a PKM app built on TiddlyWiki, so it is fully programmable and fully customizable/)).toBeVisible();
+  await expect(page.getByText(/Tiddly is a PKM app built on TiddlyWiki, fully programmable and fully customizable/)).toBeVisible();
   await expect(page.getByText(/It is Markdown and Org-mode compatible\./)).toBeVisible();
   await expect(page.locator("main")).not.toContainText(".tid");
   await expect(page.locator('meta[name="description"]')).not.toHaveAttribute("content", /\.tid/);

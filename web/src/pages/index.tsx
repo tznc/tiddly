@@ -56,8 +56,8 @@ export default function Home(): ReactNode {
           />
           <h1 className={styles.title}>Your personal knowledge operating system, on every device</h1>
           <p className={styles.lead}>
-            Tiddly is a PKM app built on TiddlyWiki, so it is fully programmable and fully customizable. It is Markdown
-            and Org-mode compatible.
+            Tiddly is a PKM app built on TiddlyWiki, fully programmable and fully customizable. It is Markdown and
+            Org-mode compatible.
           </p>
           <div className={styles.actions} data-testid="hero-actions">
             {/* A plain link: the app page needs a full load to get its CSP. */}
