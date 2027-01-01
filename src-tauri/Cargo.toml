@@ -1,6 +1,6 @@
 [package]
 name = "tiddly"
-version = "0.1.1"
+version = "0.1.5"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -34,9 +34,12 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 log = "0.4"
 regex-lite = "0.1"
+# Its tokenizer reads the HTML of Anki fields as a browser does.
+html5ever = "0.29"
 chrono = { version = "0.4", features = ["clock"] }
 rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
-tauri = { version = "2", features = [] }
+# 2.11.1 is the first release without GHSA-7gmj-67g7-phm9.
+tauri = { version = "2.11.1", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
@@ -44,7 +47,6 @@ tauri-plugin-deep-link = "~2.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
-portable-pty = "0.9"
 uuid = { version = "1", features = ["v4"] }
 serde_yaml = "0.9"
 base64 = "0.22"
@@ -81,12 +83,14 @@ rmcp = { version = "3.15", default-features = false, features = ["client"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# confirm.rs: the same rfd that tauri-plugin-dialog runs on.
+rfd = { version = "0.16", default-features = false }
 # wiki_watch.rs: reload a wiki as soon as its files change on disk.
 notify = "8"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # browser: the same wry that Tauri runs on.
-wry = { version = "0.54", default-features = false, features = ["os-webview"] }
+wry = { version = "0.55", default-features = false, features = ["os-webview"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cairo-rs = { version = "0.18", default-features = false, features = ["png"] }
@@ -112,3 +116,12 @@ tauri-plugin-single-instance = { version = "~2.3", features = ["deep-link"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSButton", "NSControl", "NSImage", "NSImageRep", "NSResponder", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSNotification", "NSString", "NSUserDefaults"] }
+
+# vfs.rs: a replaced note keeps its extended attributes and creation date.
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+# weavon-pdf 0.3.1 with one fix: a picture in a table cell gets a readable size, and its row breaks by height.
+# Remove this once a Weavon release has the fix.
+[patch.crates-io]
+weavon-pdf = { git = "https://github.com/Ziinc/weavon", rev = "d1f3e2c95095d20dfefd710f42409c7b370ed56d" }

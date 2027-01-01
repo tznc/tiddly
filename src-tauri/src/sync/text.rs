@@ -3,20 +3,23 @@
 //! (see `sync::store`).
 //!
 //! Each tiddler has a Loro document on each device, kept in
-//! `sync_text_docs`. A local edit diffs the new text into the document and
-//! ships only the new operations; a remote update is imported.
+//! `sync_text_histories`. A local edit diffs the new text into the document
+//! and ships only the new operations; a remote update is imported.
 //!
-//! Two devices can create the same tiddler on their own, for example when
-//! both had it before they linked the wiki. Their histories are unrelated,
-//! and merging them would repeat the text. So when an update starts a history
-//! that shares nothing with the local one, the history whose first change has
-//! the later HLC wins and the other is dropped. Every device makes the same
-//! choice, whatever order the updates arrive in. A device that adopts another
-//! history takes a new Loro peer id, so its later operations cannot clash
-//! with ids it used in the dropped history.
+//! A tiddler can have several unrelated histories: two devices created it on
+//! their own, or it was deleted or became a whole value (JSON) and then got
+//! text again. Merging unrelated histories would repeat the text, so the one
+//! with the newest edit shows. The others are kept, because a device that has
+//! not heard of the newer one can still send an edit that builds on them.
+//! Each device then shows the same text, whatever order the updates arrive in.
+//!
+//! The first history of a tiddler starts with the same operation on every
+//! device that starts it with the same text, so those edits do merge. This is
+//! the case for a wiki that was on both devices before they linked it.
 
-use loro::{ExportMode, LoroDoc, PeerID, UpdateOptions};
-use rusqlite::{params, Connection, OptionalExtension};
+use loro::{ExportMode, ImportBlobMetadata, LoroDoc, LoroError, PeerID, UpdateOptions};
+use rusqlite::{params, Connection};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::change::Hlc;
@@ -27,34 +30,74 @@ const CONTAINER: &str = "text";
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(
         "
-        CREATE TABLE IF NOT EXISTS sync_text_docs (
+        CREATE TABLE IF NOT EXISTS sync_text_histories (
+            id INTEGER PRIMARY KEY,
             wiki_root TEXT NOT NULL,
             title TEXT NOT NULL,
             snapshot BLOB NOT NULL,
             peer INTEGER NOT NULL,
-            origin_hlc TEXT NOT NULL,
-            PRIMARY KEY (wiki_root, title)
+            latest_hlc TEXT NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_sync_text_histories_title
+            ON sync_text_histories (wiki_root, title);
         ",
     )
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    // Earlier versions kept one history per tiddler.
+    if conn
+        .table_exists(None, "sync_text_docs")
+        .map_err(|e| e.to_string())?
+    {
+        conn.execute_batch(
+            "
+            BEGIN;
+            INSERT INTO sync_text_histories (wiki_root, title, snapshot, peer, latest_hlc)
+                SELECT d.wiki_root, d.title, d.snapshot, d.peer, COALESCE(c.hlc, d.origin_hlc)
+                FROM sync_text_docs d LEFT JOIN sync_field_clocks c
+                    ON c.wiki_root = d.wiki_root AND c.title = d.title AND c.field = 'text';
+            DROP TABLE sync_text_docs;
+            COMMIT;
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
-struct TextDoc {
+struct History {
+    /// Its row, or `None` before the first save.
+    id: Option<i64>,
     doc: LoroDoc,
-    /// HLC of the change that started this history.
-    origin: Hlc,
+    /// HLC of the newest change in this history.
+    latest: Hlc,
 }
 
-impl TextDoc {
-    fn new(origin: Hlc) -> StoreResult<Self> {
+impl History {
+    fn new(latest: Hlc) -> StoreResult<Self> {
         let doc = LoroDoc::new();
         doc.set_peer_id(new_peer()).map_err(|e| e.to_string())?;
-        Ok(Self { doc, origin })
+        Ok(Self {
+            id: None,
+            doc,
+            latest,
+        })
     }
 
     fn text(&self) -> String {
         self.doc.get_text(CONTAINER).to_string()
+    }
+
+    /// Whether the update builds on this history, or is already in it.
+    fn holds(&self, update: &ImportBlobMetadata) -> bool {
+        let known = self.doc.oplog_vv();
+        update
+            .start_frontiers
+            .iter()
+            .any(|id| known.contains_key(&id.peer))
+            || update
+                .partial_end_vv
+                .keys()
+                .any(|peer| known.contains_key(peer))
     }
 }
 
@@ -63,128 +106,177 @@ fn new_peer() -> PeerID {
     (Uuid::new_v4().as_u128() as u64) >> 1
 }
 
-fn load(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<TextDoc>> {
-    let row: Option<(Vec<u8>, i64, String)> = conn
-        .query_row(
-            "SELECT snapshot, peer, origin_hlc FROM sync_text_docs
-             WHERE wiki_root = ?1 AND title = ?2",
-            params![wiki_root, title],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    let Some((snapshot, peer, origin)) = row else {
-        return Ok(None);
-    };
-    let doc = LoroDoc::from_snapshot(&snapshot).map_err(|e| format!("invalid text doc: {e}"))?;
-    doc.set_peer_id(peer as u64).map_err(|e| e.to_string())?;
-    let origin = serde_json::from_str(&origin).map_err(|e| format!("invalid origin HLC: {e}"))?;
-    Ok(Some(TextDoc { doc, origin }))
+/// The peer that writes the first operation of a tiddler's first history. The
+/// same text gives the same peer, so also the same operation, on each device.
+fn first_peer(text: &str) -> PeerID {
+    let hash = Sha256::digest(text.as_bytes());
+    u64::from_be_bytes(hash[..8].try_into().expect("SHA-256 has 32 bytes")) >> 1
 }
 
-fn save(conn: &Connection, wiki_root: &str, title: &str, text: &TextDoc) -> StoreResult<()> {
-    let snapshot = text
+fn load(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Vec<History>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, snapshot, peer, latest_hlc FROM sync_text_histories
+             WHERE wiki_root = ?1 AND title = ?2",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root, title], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Vec<u8>>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.map(|row| {
+        let (id, snapshot, peer, latest) = row.map_err(|e| e.to_string())?;
+        let doc =
+            LoroDoc::from_snapshot(&snapshot).map_err(|e| format!("invalid text doc: {e}"))?;
+        doc.set_peer_id(peer as u64).map_err(|e| e.to_string())?;
+        let latest =
+            serde_json::from_str(&latest).map_err(|e| format!("invalid latest HLC: {e}"))?;
+        Ok(History {
+            id: Some(id),
+            doc,
+            latest,
+        })
+    })
+    .collect()
+}
+
+fn save(conn: &Connection, wiki_root: &str, title: &str, history: &History) -> StoreResult<()> {
+    let snapshot = history
         .doc
         .export(ExportMode::Snapshot)
         .map_err(|e| e.to_string())?;
     conn.execute(
-        "INSERT INTO sync_text_docs (wiki_root, title, snapshot, peer, origin_hlc)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (wiki_root, title) DO UPDATE SET
-             snapshot = excluded.snapshot, peer = excluded.peer,
-             origin_hlc = excluded.origin_hlc",
+        "INSERT INTO sync_text_histories (id, wiki_root, title, snapshot, peer, latest_hlc)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot,
+             peer = excluded.peer, latest_hlc = excluded.latest_hlc",
         params![
+            history.id,
             wiki_root,
             title,
             snapshot,
-            text.doc.peer_id() as i64,
-            serde_json::to_string(&text.origin).expect("Hlc always serializes"),
+            history.doc.peer_id() as i64,
+            serde_json::to_string(&history.latest).expect("Hlc always serializes"),
         ],
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
 }
 
-/// Diffs `new_text` into the tiddler's document. Returns the update to send,
-/// or `None` if the text did not change.
+/// The history that shows: the one with the newest edit, if that is newer than
+/// `floor`, the last delete or whole-value write of the text.
+fn shown(histories: &[History], floor: Option<Hlc>) -> Option<&History> {
+    histories
+        .iter()
+        .filter(|history| floor.is_none_or(|floor| history.latest > floor))
+        .max_by_key(|history| history.latest)
+}
+
+/// Diffs `new_text` into the history that shows, or starts one. Returns the
+/// update to send, or `None` if the text did not change.
 pub fn local_edit(
     conn: &Connection,
     wiki_root: &str,
     title: &str,
     new_text: &str,
     hlc: Hlc,
+    floor: Option<Hlc>,
 ) -> StoreResult<Option<Vec<u8>>> {
-    let text = match load(conn, wiki_root, title)? {
-        Some(text) => text,
-        None => TextDoc::new(hlc)?,
+    let histories = load(conn, wiki_root, title)?;
+    let started;
+    let history = match shown(&histories, floor) {
+        Some(history) => history,
+        None => {
+            started = History::new(hlc)?;
+            if histories.is_empty() && floor.is_none() {
+                started
+                    .doc
+                    .set_peer_id(first_peer(new_text))
+                    .map_err(|e| e.to_string())?;
+            }
+            &started
+        }
     };
-    if text.text() == new_text {
+    if history.text() == new_text {
         return Ok(None);
     }
-    let before = text.doc.oplog_vv();
-    text.doc
+    let before = history.doc.oplog_vv();
+    history
+        .doc
         .get_text(CONTAINER)
         .update(new_text, UpdateOptions::default())
         .map_err(|e| format!("text diff failed: {e}"))?;
-    text.doc.commit();
-    let update = text
+    history.doc.commit();
+    let update = history
         .doc
         .export(ExportMode::updates(&before))
         .map_err(|e| e.to_string())?;
-    save(conn, wiki_root, title, &text)?;
+    if history.id.is_none() {
+        // Only the first operation may have a peer that other devices use.
+        history
+            .doc
+            .set_peer_id(new_peer())
+            .map_err(|e| e.to_string())?;
+    }
+    save(conn, wiki_root, title, history)?;
     Ok(Some(update))
 }
 
-/// Merges a remote update. Returns the new text if it changed.
+/// Merges an update, also one older than `floor`, since a newer edit can build
+/// on it. Returns the text that shows if it changed.
 pub fn apply_remote(
     conn: &Connection,
     wiki_root: &str,
     title: &str,
     update: &[u8],
     hlc: Hlc,
+    floor: Option<Hlc>,
 ) -> StoreResult<Option<String>> {
     let meta = LoroDoc::decode_import_blob_meta(update, true)
         .map_err(|e| format!("invalid text update: {e}"))?;
-    // The first change of a new history depends on nothing.
-    let starts_history = meta.start_frontiers.is_empty();
-    let current = load(conn, wiki_root, title)?;
-    let before = current.as_ref().map(TextDoc::text).unwrap_or_default();
+    let mut histories = load(conn, wiki_root, title)?;
+    let before = shown(&histories, floor).map(History::text);
 
-    let text = match current {
-        Some(text) if starts_history && unrelated(&text.doc, &meta.partial_end_vv) => {
-            if hlc <= text.origin {
-                return Ok(None);
-            }
-            TextDoc::new(hlc)?
+    let index = match histories.iter().position(|history| history.holds(&meta)) {
+        Some(index) => index,
+        // The first change of a new history depends on nothing.
+        None if meta.start_frontiers.is_empty() => {
+            histories.push(History::new(hlc)?);
+            histories.len() - 1
         }
-        Some(text) => text,
-        None => TextDoc::new(hlc)?,
+        // It builds on a change that this device had to skip.
+        None => return Ok(None),
     };
-    text.doc
+    let history = &mut histories[index];
+    history
+        .doc
         .import(update)
         .map_err(|e| format!("invalid text update: {e}"))?;
-    save(conn, wiki_root, title, &text)?;
-    let after = text.text();
-    Ok((after != before).then_some(after))
+    history.latest = history.latest.max(hlc);
+    save(conn, wiki_root, title, history)?;
+    let after = shown(&histories, floor).map(History::text);
+    Ok(after.filter(|after| before.as_ref() != Some(after)))
 }
 
-/// Whether the local history has no operations from the update's peers.
-fn unrelated(doc: &LoroDoc, update_peers: &loro::VersionVector) -> bool {
-    let local = doc.oplog_vv();
-    !local.is_empty() && update_peers.keys().all(|peer| !local.contains_key(peer))
+/// Whether [`apply_remote`] can read the update. It imports it into an empty
+/// document, where operations that depend on missing ones only wait.
+pub fn check_update(update: &[u8]) -> Result<(), LoroError> {
+    LoroDoc::decode_import_blob_meta(update, true)?;
+    LoroDoc::new().import(update).map(|_| ())
 }
 
-/// The merged text, or `None` if this device has no history for the tiddler.
-pub fn text(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<String>> {
-    Ok(load(conn, wiki_root, title)?.map(|text| text.text()))
-}
-
-/// Forgets the tiddler's history, after it is deleted.
-pub fn remove(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<()> {
-    conn.execute(
-        "DELETE FROM sync_text_docs WHERE wiki_root = ?1 AND title = ?2",
-        params![wiki_root, title],
-    )
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+/// The text that shows, or `None` if no history is newer than `floor`.
+pub fn text(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    floor: Option<Hlc>,
+) -> StoreResult<Option<String>> {
+    Ok(shown(&load(conn, wiki_root, title)?, floor).map(History::text))
 }

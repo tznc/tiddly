@@ -11,9 +11,10 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import type { CiteItem, CiteRendered } from "../../bridge";
 import { citeBridge } from "../tiddly-cite/bridge";
-import { findCitations } from "../tiddly-cite/citations";
+import { findCitations, type FoundCitation } from "../tiddly-cite/citations";
 import { STYLE_CONFIG } from "../tiddly-cite/config";
 import { savedReferences } from "../tiddly-cite/references";
+import { safeCiteHtml } from "../tiddly-cite/safe-html";
 
 export interface CitationRange {
   from: number;
@@ -22,16 +23,36 @@ export interface CitationRange {
   items: CiteItem[];
 }
 
+// An edit makes new nodes only where it changes the document, so other blocks are not scanned again.
+const scanned = new WeakMap<PmNode, FoundCitation[]>();
+
+/** Citations in one textblock, at offsets in its content. */
+const blockCitations = (node: PmNode): FoundCitation[] => {
+  let found = scanned.get(node);
+  if (!found) {
+    // A citation can go over the lines of a paragraph. Inline code, and anything that is not text, ends one.
+    let text = "";
+    node.forEach((child) => {
+      const code = child.marks.some((mark) => mark.type.spec.code);
+      if (child.isText && !code) text += child.text;
+      else text += child.type.name === "softBreak" ? "\n" : "\uFFFC".repeat(child.nodeSize);
+    });
+    found = findCitations(text).filter((citation) => !citation.source.includes("\uFFFC"));
+    scanned.set(node, found);
+  }
+  return found;
+};
+
 /** Citations in the document's text, with their positions. */
 export const citationRanges = (doc: PmNode): CitationRange[] => {
   const ranges: CitationRange[] = [];
-  doc.descendants((node, pos, parent) => {
+  doc.descendants((node, pos) => {
     // Code shows the citation syntax itself.
-    if (!node.text || parent?.type.spec.code || node.marks.some((mark) => mark.type.spec.code)) return;
-    for (const citation of findCitations(node.text)) {
+    if (!node.isTextblock || node.type.spec.code) return;
+    for (const citation of blockCitations(node)) {
       ranges.push({
-        from: pos + citation.start,
-        to: pos + citation.end,
+        from: pos + 1 + citation.start,
+        to: pos + 1 + citation.end,
         source: citation.source,
         items: citation.items,
       });
@@ -70,9 +91,9 @@ const chipsKey = new PluginKey<Formatted>("citationChips");
 const chip = (html: string, view: EditorView, from: number) => {
   const element = document.createElement("span");
   element.className = "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
-  // Weavon's HTML writer escapes library text, so its output is safe to insert.
-  element.innerHTML = html;
+  element.append(...safeCiteHtml(html));
   element.addEventListener("mousedown", (event) => {
+    if (!view.editable) return;
     event.preventDefault();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)));
     view.focus();
@@ -81,7 +102,8 @@ const chip = (html: string, view: EditorView, from: number) => {
 };
 
 const decorations = (state: EditorState, formatted: Formatted, view: () => EditorView | null) => {
-  const { from: selFrom, to: selTo } = state.selection;
+  // A selection in a read-only note is for copying, and keeps the chips.
+  const { from: selFrom, to: selTo } = view()?.editable === false ? { from: -1, to: -1 } : state.selection;
   const found: Decoration[] = [];
   for (const range of citationRanges(state.doc)) {
     const html = formatted.get(range.source);

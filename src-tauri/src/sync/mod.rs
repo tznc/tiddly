@@ -14,6 +14,7 @@ pub mod session;
 pub mod store;
 pub mod supabase;
 pub mod text;
+pub mod trash;
 
 #[cfg(test)]
 mod change_tests;
@@ -41,3 +42,5 @@ mod store_tests;
 mod supabase_tests;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod trash_tests;

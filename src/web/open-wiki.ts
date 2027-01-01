@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCAL = /^local-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OWNER_SLUG = /^[a-z0-9_-]+\/[a-z0-9]+(-[a-z0-9]+)*$/i;
 
-type Row = { wiki_id: string; slug: string; owner_username: string | null };
+type Row = { wiki_id: string; slug: string; name: string | null; owner_username: string | null };
 
 /** Whether an opened wiki comes from the account; the others are kept only in this browser. */
 export const isAccountWiki = (wiki: string) => UUID.test(wiki);
@@ -79,7 +79,13 @@ export type Storage = {
   get: (key: string) => Promise<unknown>;
   put: (key: string, value: unknown) => Promise<void>;
   remove: (key: string) => Promise<void>;
+  /** Whether there is a record, without reading it. */
+  has?: (key: string) => Promise<boolean>;
 };
+
+/** A split wiki takes a while to read, so ask without reading it. */
+export const isSaved = async (storage: Pick<Storage, "get" | "has">, key: string) =>
+  storage.has ? storage.has(key) : (await storage.get(key)) !== undefined;
 
 const RECORDS = ["files", "approval", "db"] as const;
 
@@ -101,11 +107,21 @@ export const deleteWiki = async (storage: Pick<Storage, "remove">, id: string) =
 /** Where the web app opens the wiki `param` names: its id, or <owner>/<slug>. */
 export const wikiUrl = (param: string) => `${import.meta.env.BASE_URL}?wiki=${param}`;
 
+const rowUrl = (row: Row) => wikiUrl(row.owner_username ? `${row.owner_username}/${row.slug}` : row.wiki_id);
+
 /** Where the web app opens the account wiki `id`. */
 export const accountWikiUrl = async (id: string, client: WikiClient) => {
   const row = (await myWikis(client).catch(() => [])).find((wiki) => wiki.wiki_id === id);
-  return wikiUrl(row?.owner_username ? `${row.owner_username}/${row.slug}` : id);
+  return row ? rowUrl(row) : wikiUrl(id);
 };
+
+export type AccountWiki = { id: string; name: string; url: string };
+
+/** The wikis of the signed-in account, by name. */
+export const accountWikis = async (client: WikiClient): Promise<AccountWiki[]> =>
+  (await myWikis(client))
+    .map((row) => ({ id: row.wiki_id, name: row.name ?? row.slug, url: rowUrl(row) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
 /** After Save to account: the worker moves the wiki's records (`move`), the
  * wiki leaves this browser's list (`forget`), and the page reopens on the

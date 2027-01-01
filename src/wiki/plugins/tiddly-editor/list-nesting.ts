@@ -1,7 +1,7 @@
 import { commands, Extension, getNodeType, type RawCommands } from "@tiptap/core";
 import { Fragment, type Node, type NodeRange } from "@tiptap/pm/model";
 import { liftListItem } from "@tiptap/pm/schema-list";
-import { EditorState, TextSelection, type Selection, type Transaction } from "@tiptap/pm/state";
+import { EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { canJoin, type Transform } from "@tiptap/pm/transform";
 
 // Tiptap moves list items only between lists of one item type, and a task list has its own (`taskItem`).
@@ -167,6 +167,114 @@ function liftOutOfItem(tr: Transaction, range: NodeRange): void {
   if (!rest.length) joinAt(tr, movedStart + blocks[1].nodeSize);
 }
 
+/** Nodes never change, so a subtree once found to hold no such block needs no second look. */
+const inOrder = new WeakSet<Node>();
+
+/** The first block of a list item that follows a nested list in it. A list in a table cell is saved as HTML. */
+function textBelowList(node: Node, start = 0): { pos: number; above: Node } | null {
+  if (node.isTextblock || node.type.name === "table" || inOrder.has(node)) return null;
+  const blocks = children(node);
+  let pos = start;
+  for (let index = 1; ITEMS.has(node.type.name) && index < blocks.length; index++) {
+    pos += blocks[index - 1].nodeSize;
+    if (!isList(blocks[index]) && isList(blocks[index - 1])) return { pos, above: blocks[index - 1] };
+  }
+  let at = start;
+  for (const block of blocks) {
+    const found = textBelowList(block, at + 1);
+    if (found) return found;
+    at += block.nodeSize;
+  }
+  inOrder.add(node);
+  return null;
+}
+
+/**
+ * Wikitext cannot hold text of an item after its nested list: a save writes it above the list. An edit that puts
+ * text there, such as Delete at the end of the line above, moves it into the item of the last line above.
+ */
+function keepTextInOrder({ tr }: EditorState): Transaction {
+  for (let found = textBelowList(tr.doc); found; found = textBelowList(tr.doc)) {
+    const { pos, above } = found;
+    const block = tr.doc.nodeAt(pos)!;
+    // The end of the deepest last item: the list and each item close with one token.
+    let end = pos - 2;
+    let last = above.lastChild!;
+    for (; isList(last.lastChild); last = last.lastChild!.lastChild!) end -= 2;
+    // The text takes the place of an empty line.
+    const gap = last.childCount === 1 && !last.firstChild!.content.size ? last.firstChild!.nodeSize : 0;
+    const { anchor, head } = tr.selection;
+    const moved = (at: number) => (at > pos && at < pos + block.nodeSize ? end - gap + at - pos : null);
+    const [from, to] = [moved(anchor), moved(head)];
+    tr.delete(pos, pos + block.nodeSize).replaceWith(end - gap, end, block);
+    if (from !== null && to !== null) tr.setSelection(TextSelection.create(tr.doc, from, to));
+    // The lists that were around the text now meet.
+    joinAt(tr, pos + block.nodeSize - gap);
+  }
+  return tr;
+}
+
+/**
+ * Delete at the end of the line above an item that follows a nested list. The item moves into that list, and its own
+ * lists stay at their level. Tiptap deletes twice here, and `keepTextInOrder` in between would join two words.
+ */
+function deleteBelowList({ tr, selection: { $from, empty } }: EditorState): Transaction | null {
+  if (!empty || !$from.parent.isTextblock || $from.parentOffset < $from.parent.content.size) return null;
+  const next = Selection.findFrom(tr.doc.resolve($from.after()), 1, true)?.$from;
+  const depth = next ? next.depth - 1 : 0;
+  if (!next || depth < 2 || next.index(depth) || !ITEMS.has(next.node(depth).type.name)) return null;
+  const index = next.index(depth - 1);
+  const list = index ? next.node(depth - 1).child(index - 1).lastChild : null;
+  if (!isList(list)) return null;
+
+  const item = next.node(depth);
+  const start = next.before(depth);
+  // The end of the nested list: it and the item around it each close with one token.
+  const end = start - 2;
+  const type = list!.firstChild!.type;
+  const blocks = children(item);
+  const split = blocks.findIndex(isList);
+  const own = Fragment.from(blocks.slice(0, split < 0 ? blocks.length : split));
+  const moved = type.create(type === item.type ? item.attrs : null, own);
+  tr.delete(start, start + item.nodeSize).insert(end, moved);
+  if (split >= 0) {
+    // After the list that now holds the item, so that these keep their level.
+    const at = start - 1 + moved.nodeSize;
+    tr.insert(at, Fragment.from(blocks.slice(split)));
+    joinAt(tr, at);
+  }
+  // An empty line in that list makes way for the item.
+  const line = $from.node($from.depth - 1);
+  if (!$from.parent.content.size && line.childCount === 1 && $from.node($from.depth - 2) === list) {
+    const from = $from.before($from.depth - 1);
+    tr.delete(from, from + line.nodeSize).setSelection(TextSelection.create(tr.doc, end - line.nodeSize + 2));
+  }
+  return tr;
+}
+
+/** For wikitext notes. Markdown holds such text where it is. */
+export const TextOrder = Extension.create({
+  name: "textOrder",
+  addKeyboardShortcuts() {
+    const remove = () => {
+      const tr = deleteBelowList(this.editor.state);
+      if (tr) this.editor.view.dispatch(tr.scrollIntoView());
+      return !!tr;
+    };
+    return { Delete: remove, "Mod-Delete": remove };
+  },
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      key: new PluginKey("textOrder"),
+      appendTransaction: (transactions, _before, state) => {
+        if (!transactions.some((transaction) => transaction.docChanged)) return null;
+        const tr = keepTextInOrder(state);
+        return tr.docChanged ? tr : null;
+      },
+    }),
+  ],
+});
+
 /**
  * Markdown writes a bullet list then a task list as one `-` list, which tiptap-markdown reads as all tasks, with
  * an empty one above the bullets. This splits it where the kind of item changes.
@@ -207,26 +315,41 @@ export const ListNesting = Extension.create({
       const items = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
       return new Set(items.filter((name) => ITEMS.has(name))).size > 1;
     };
+    /** The name of the innermost list item, code block or table cell around the cursor. */
+    const around = () => {
+      const { $from } = this.editor.state.selection;
+      const names = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth + 1).type.name);
+      const isCell = (name: string) => name === "tableCell" || name === "tableHeader";
+      const found = [...names].reverse().find((name) => ITEMS.has(name) || name === "codeBlock" || isCell(name));
+      return { found, inCell: names.some(isCell) };
+    };
     return {
+      // In a table, Tab moves between cells, unless a list item or code block in the cell holds the cursor. There it
+      // acts as outside a table, and never leaves the cell.
       Tab: () => {
-        // Tab and Shift+Tab in a table stay the table's.
-        if (this.editor.isActive("table")) return false;
+        const { found, inCell } = around();
+        if (inCell && found === "codeBlock") return true;
+        if (inCell && !ITEMS.has(found!)) return false;
         const { state, view } = this.editor;
         const range = itemRange(state.selection);
         if (!range || state.selection.$from.parent.type.spec.code) return false;
         if (range.startIndex > 0) {
-          return this.editor.commands.sinkListItem(range.parent.firstChild!.type) || mixed();
+          return this.editor.commands.sinkListItem(range.parent.firstChild!.type) || mixed() || inCell;
         }
         const tr = state.tr;
-        if (!sinkIntoListAbove(tr, range)) return mixed();
+        if (!sinkIntoListAbove(tr, range)) return mixed() || inCell;
         view.dispatch(tr.scrollIntoView());
         return true;
       },
       "Shift-Tab": () => {
-        if (this.editor.isActive("table")) return false;
+        const { found, inCell } = around();
+        if (inCell && found === "codeBlock") return true;
+        if (inCell && !ITEMS.has(found!)) return false;
         const { state, view } = this.editor;
         const range = itemRange(state.selection);
         if (!range) return false;
+        // In a cell, a list that is not nested stays as it is.
+        if (inCell && !inItem(range)) return true;
         if (!inOtherItem(range)) return this.editor.commands.liftListItem(range.parent.firstChild!.type) || mixed();
         const tr = state.tr;
         liftOutOfItem(tr, range);

@@ -48,6 +48,7 @@ describe.each([
       },
       wiki: {
         getTiddler: () => ({ fields }),
+        filterTiddlers: () => [],
         addTiddler: (tiddler: { fields: Record<string, unknown> }) => {
           fields = tiddler.fields;
         },
@@ -102,6 +103,55 @@ describe.each([
     await userEvent.click(screen.getByRole("menuitemradio", { name }));
     await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
   };
+
+  describe("on a phone", () => {
+    const inserts = ["Link", "Image", "Table", "Asset / Tiddler Embed", "Divider"];
+    const more = () => screen.getByRole("button", { name: "More" });
+    const pick = async (name: string) => {
+      await userEvent.click(more());
+      await userEvent.click(screen.getByRole("menuitem", { name }));
+    };
+
+    beforeEach(() => {
+      cleanup();
+      vi.stubGlobal("matchMedia", (media: string) => ({
+        matches: media === "not all and (min-width: 40rem)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      mount();
+      openWithCursorIn(TEXT, TEXT);
+    });
+
+    it("keeps the insert commands in a More menu at the end of the row", async () => {
+      for (const name of inserts) expect(screen.queryByRole("button", { name })).toBeNull();
+      expect([...screen.getByRole("toolbar").querySelectorAll("button")].at(-1)).toBe(more());
+      await userEvent.click(more());
+      expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(inserts);
+    });
+
+    it("shortens the text style on the button, so that More does not cover Bold", async () => {
+      const face = () => screen.getByRole("button", { name: /^Text style/ });
+      expect(face().textContent).toBe("Text");
+      expect(face().getAttribute("aria-label")).toBe("Text style: Normal text");
+      await userEvent.click(face());
+      await userEvent.click(screen.getByRole("menuitemradio", { name: "Heading 2" }));
+      await waitFor(() => expect(face().textContent).toBe("H2"));
+    });
+
+    it("runs a command from the menu and returns to the text", async () => {
+      await pick("Divider");
+      await waitFor(() => expect(String(fields.text)).toContain("---"));
+      await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));
+    });
+
+    it("leaves the focus in the dialog that Link opens", async () => {
+      await pick("Link");
+      const address = await screen.findByRole("combobox", { name: "Note or web address" });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      expect(document.activeElement).toBe(address);
+    });
+  });
 
   it("puts the text style menu first in the toolbar", () => {
     expect(screen.getByRole("toolbar").querySelector("button")).toBe(style());
@@ -278,5 +328,87 @@ describe.each([
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(screen.getByRole("menuitemradio", { name: "Task list" })).toBeTruthy();
     expect(screen.getByRole("toolbar").classList.contains("hidden")).toBe(false);
+  });
+});
+
+describe("the toolbar stuck over a long note", () => {
+  let editor: TiptapEditor;
+  let toolbar: HTMLElement;
+  let caretTop: number;
+
+  beforeEach(() => {
+    vi.stubGlobal("$tw", { Wiki: { parsers: {} }, wiki: { getTiddler: () => undefined, addTiddler: vi.fn() } });
+    const { container } = render(<Editor tiddler={{ fields: { title: "Note", text: TEXT } }} tiddlerTitle="Note" />);
+    ({ editor } = container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor });
+    toolbar = screen.getByRole("toolbar", { name: "Formatting" });
+    Object.defineProperty(toolbar, "offsetHeight", { value: 36 });
+    Object.defineProperty(toolbar, "offsetTop", { value: -40, configurable: true });
+    vi.spyOn(toolbar.parentElement!, "getBoundingClientRect").mockReturnValue({ top: 80 } as DOMRect);
+    vi.spyOn(editor.view, "coordsAtPos").mockImplementation(() => ({
+      top: caretTop,
+      bottom: caretTop + 24,
+      left: 0,
+      right: 0,
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  const takesThePointer = () =>
+    toolbar.className.includes("[[class*='group/editor']:focus-within_&]:pointer-events-auto");
+
+  it("looks under a toolbar below its box, and not above it", () => {
+    Object.defineProperty(toolbar, "offsetTop", { value: 4 });
+    caretTop = 50;
+    act(() => editor.view.dom.focus());
+    act(() => void editor.commands.setTextSelection(3));
+    expect(takesThePointer()).toBe(true);
+    caretTop = 90;
+    act(() => void editor.commands.setTextSelection(4));
+    expect(takesThePointer()).toBe(false);
+  });
+
+  it("scrolls the caret clear of a toolbar at the bottom of the screen", async () => {
+    expect(editor.view.props.scrollMargin).toMatchObject({ bottom: 5 });
+    cleanup();
+    const host = document.body.appendChild(document.createElement("div"));
+    host.dataset.toolbarBelow = "";
+    render(<Editor tiddler={{ fields: { title: "Note", text: TEXT } }} tiddlerTitle="Note" />, { container: host });
+    const below = (host.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor }).editor;
+    await waitFor(() => expect(below.view.props.scrollMargin).toMatchObject({ top: 64, bottom: 72 }));
+    expect(below.view.props.scrollThreshold).toMatchObject({ top: 64, bottom: 72 });
+    host.remove();
+  });
+
+  it("lets the pointer through while the caret is under it, until the story scrolls", () => {
+    caretTop = 50;
+    act(() => editor.view.dom.focus());
+    act(() => void editor.commands.setTextSelection(3));
+    expect(takesThePointer()).toBe(false);
+    caretTop = 200;
+    fireEvent.scroll(document.body);
+    expect(takesThePointer()).toBe(true);
+  });
+
+  it("lets the pointer through from the press, before the caret has moved there", () => {
+    caretTop = 200;
+    fireEvent.mouseDown(editor.view.dom, { clientY: 60 });
+    act(() => editor.view.dom.focus());
+    expect(takesThePointer()).toBe(false);
+    fireEvent.mouseUp(window);
+    act(() => void editor.commands.setTextSelection(3));
+    expect(takesThePointer()).toBe(true);
+  });
+
+  it("can still take the focus from the keyboard while the caret is under it", () => {
+    caretTop = 50;
+    act(() => editor.view.dom.focus());
+    act(() => void editor.commands.setTextSelection(3));
+    expect(toolbar.classList.contains("invisible")).toBe(false);
+    act(() => screen.getByRole("button", { name: "Bold" }).focus());
+    expect(takesThePointer()).toBe(true);
   });
 });

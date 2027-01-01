@@ -31,8 +31,13 @@ export function tidFiles(wiki: string): Map<string, TidFile> {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
       else if (entry.name.endsWith(".tid")) {
-        const tid = parseTid(path);
-        files.set(tid.fields.title ?? entry.name, tid);
+        try {
+          const tid = parseTid(path);
+          files.set(tid.fields.title ?? entry.name, tid);
+        } catch (error) {
+          // The app can rename or trash a note after the folder was listed.
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
       }
     }
   };

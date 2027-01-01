@@ -10,7 +10,13 @@ const savedWiki = (page: Page, next?: string) =>
         open.onsuccess = () => {
           const store = open.result.transaction("wiki", "readwrite").objectStore("wiki");
           if (value) store.put(value, "files");
-          store.get("files").onsuccess = (event) => resolve(String((event.target as IDBRequest).result));
+          const range = IDBKeyRange.bound("files", "files0", false, true);
+          store.getAll(range).onsuccess = (event) =>
+            resolve(
+              (event.target as IDBRequest<unknown[]>).result
+                .map((record) => (typeof record === "string" ? record : JSON.stringify(record)))
+                .join("\n"),
+            );
         };
       }),
     next,
@@ -45,5 +51,5 @@ test("try-storage: a full or damaged browser store never costs the user a wiki",
   await expect(page.getByRole("heading", { name: "Tiddly could not open this wiki" })).toBeVisible({ timeout: 30_000 });
   await shot("02-not-opened", '"Tiddly could not open this wiki", why, "Try again" and "Download a copy"; no wiki.');
   expect(await downloadCopy()).toMatch(/^tiddly-wiki-.*\.txt$/);
-  expect(await savedWiki(page)).toBe(damaged);
+  expect(await savedWiki(page)).toContain(damaged);
 });

@@ -8,6 +8,7 @@ Tiddly formats citations from your Zotero library or from library files. This gu
 
 ## Before you start
 
+- Use the desktop app. The web app on tiddly.app has no citations.
 - Install [Zotero](https://www.zotero.org/) and the [Better BibTeX](https://retorque.re/zotero-better-bibtex/) add-on. Better BibTeX gives each item a citation key, such as `smith2024`.
 - Keep Zotero open while you write. Tiddly reads your library through Zotero on this computer. It sends nothing over the internet.
 
@@ -40,7 +41,7 @@ To list references under every note that cites a source, turn on **List referenc
 
 Tiddly creates a reference tiddler, such as `@smith2024`, for each cited source. Open it to see the Source panel.
 
-1. Import the PDF. Name it `smith2024.pdf`, or select it in the panel's PDF list.
+1. Import the PDF. Name it `smith2024.pdf`, or choose it in the panel's PDF list and click **Link**.
 2. Click **Read beside notes** to read the PDF next to a literature note.
 3. Quotes that you annotate in the PDF, literature notes and notes that cite the source appear in the panel.
 
