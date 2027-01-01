@@ -3,6 +3,7 @@ import { type OAuthClient, startGoogleSignIn } from "../sync/oauth";
 import { browserWikiName } from "./browser-wikis";
 import {
   isBrowserWiki,
+  isSaved,
   OpenWikiError,
   resolveWiki,
   type Storage,
@@ -14,7 +15,7 @@ import {
 import { type Problem, showProblem } from "./StartProblem";
 import { idbStorage } from "./wiki-storage";
 
-type Browser = { storage: Pick<Storage, "get">; go: (url: string) => void };
+type Browser = { storage: Pick<Storage, "get" | "has">; go: (url: string) => void };
 
 /** Where localStorage keeps the id behind <owner>/<slug>, so a wiki kept in this browser opens offline. */
 const idKey = (address: string) => `tiddly:wiki-id:${address}`;
@@ -31,11 +32,7 @@ const rememberId = (address: string, id: string) => {
 const findWiki = async (search: string, client: WikiClient | null, storage: Browser["storage"]) => {
   const param = wikiParam(search);
   if (!param && new URLSearchParams(search).get("wiki")) return "not-here" as const;
-  const kept = (id: string) =>
-    storage.get(storageKey(id, "files")).then(
-      (files) => files !== undefined,
-      () => false,
-    );
+  const kept = (id: string) => isSaved(storage, storageKey(id, "files")).catch(() => false);
   const named = param?.toLowerCase() ?? UNSAVED;
   if (param && (await kept(named))) return { id: named };
   // Not on this browser's list either: it is another browser's, deleted, or in an account by now.

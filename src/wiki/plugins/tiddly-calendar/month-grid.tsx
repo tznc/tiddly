@@ -31,20 +31,25 @@ interface MonthGridProps {
   startMonth?: Date;
   endMonth?: Date;
   today: Date;
+  /** The chosen day. */
+  selected?: Date;
   /** Days are local `YYYY-MM-DD` keys. */
   describeDay: (day: string) => MonthGridDay;
   onSelectDay: (day: string) => void;
 }
 
 /** One month of days, weeks from Monday. */
-export function MonthGrid({ today, describeDay, onSelectDay, ...months }: MonthGridProps): ReactElement {
+export function MonthGrid({ today, describeDay, onSelectDay, selected, ...rest }: MonthGridProps): ReactElement {
   const matching =
     (test: (day: MonthGridDay) => boolean): Matcher =>
     (date) =>
       test(describeDay(formatDayKeyLocal(date)));
   return (
     <DayPicker
-      {...months}
+      {...rest}
+      mode="single"
+      selected={selected}
+      onSelect={() => {}}
       weekStartsOn={1}
       today={today}
       onDayClick={(date) => onSelectDay(formatDayKeyLocal(date))}
@@ -76,6 +81,7 @@ export function MonthGrid({ today, describeDay, onSelectDay, ...months }: MonthG
         hidden: "invisible",
         day_button:
           "inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-md pb-1 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-muted-foreground disabled:opacity-60",
+        selected: "[&>button]:bg-primary [&>button]:text-primary-foreground [&>button]:hover:bg-primary/90",
         today: "[&>button]:font-bold [&>button]:ring-1 [&>button]:ring-border",
       }}
     />

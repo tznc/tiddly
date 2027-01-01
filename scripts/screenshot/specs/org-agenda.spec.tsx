@@ -37,7 +37,7 @@ it("captures the Agenda tab of the Calendar page with overdue, due and repeating
     name: "org-agenda-01-week",
     expectations: [
       "The Calendar page shows 'Events' and 'Agenda' tabs with Agenda selected; inside it, Week is selected with seven day headings, one starting with 'Today'.",
-      "Under Today: 'Submit grant report' (red '2 d. ago', TODO, #A), 'Review chapter 2' ('Sched. 4 d. ago', NEXT), 'Lab meeting' at '10:00'.",
+      "Under Today: 'Submit grant report' (red 'Overdue by 2 days', TODO, #A), 'Review chapter 2' ('Scheduled 4 days ago', NEXT), 'Lab meeting' at '10:00'.",
       "'Archived task' (DONE) does not appear anywhere; 'Submit grant report' also appears on its own (past) deadline day.",
     ],
   });

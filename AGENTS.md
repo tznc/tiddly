@@ -21,6 +21,7 @@ The shipped wiki is built from repo sources. Built-in plugins are compiled in, a
   2. Add every source directory to `watchTargets`.
   3. Call the generator from the `Promise.all` in `buildWiki`.
   4. In esbuild, mark `$:/core/modules/widgets/widget.js` as external when the plugin subclasses the TiddlyWiki widget.
+- `react` and `react-dom` come from one library module (`src/build/shared-react.ts`), never from a plugin's bundle. A widget that renders wikitext from a React effect has its inner roots drawn after that commit, not inside it.
 - On a widget module, the key in `exports["name"]` must match the `<$name>` tag in wikitext.
 - Add each new widget bundle to `widgetBundleCases` in `tests/bundler.test.ts`. For a JSON plugin pack, assert its inner tiddlers there.
 
@@ -37,6 +38,7 @@ The shipped wiki is built from repo sources. Built-in plugins are compiled in, a
 - **Bridge race.** `Wiki.tsx` calls `installTauriBridge()` at module scope and sets the bridge on `iframe.contentWindow` in a `ref` callback. If you move either into `useEffect` or `onLoad`, TiddlyWiki boots first, `getStatus` fails, and the syncer stays off for the whole session with no error.
 - **State tiddler seeding.** `WikiStore::new` seeds `GettingStarted` only when the wiki folder is empty. It adds a default `$:/StoryList`, `$:/DefaultTiddlers`, `$:/HistoryList` or `$:/SiteTitle` only when that tiddler is missing. Do not seed from `reload_from_disk`, because an earlier version did and reset `$:/StoryList` on each external edit.
 - **Scripts in notes.** `$:/plugins/tauri-shim/block-note-scripts.js` adds a Content-Security-Policy before the first note renders, so HTML in a note cannot reach the bridge. TiddlyWiki modules, `eval` and blob workers still run. A `<script>` element, an inline event handler and `import()` do not. Do not add `'self'` to the policy, because a note's frame could then load the wiki's own files and start its own modules.
+- **Frames stay on the app.** `index.html` has a `frame-src` policy, so HTML in a note cannot put a remote page in the wiki's place. Add a source there only if it cannot load content. `block-note-scripts.js` cancels each load of the wiki frame (another page, or the same one anew; anchors and downloads pass), because Chromium shows an error page for a blocked one. It, `index.html` and the tiddly.app policy (`web/src/lib/app-shell.ts`) list the same link schemes (`mailto:` and so on). Inside the wiki, reload with `$tw.reloadWiki()` (`app-reload.js`): `location.reload()` is cancelled. From the shell, `src`, `location.replace()` and `location.assign()` on the frame are cancelled too. Give the iframe a new `key` instead. Do not use `csp` in `tauri.conf.json` for this: it also covers the wiki page, and frames inside notes follow that page.
 - **No `window.confirm` in the wiki iframe.** On macOS, `window.confirm` and `window.prompt` return at once there without a dialog, so the button does nothing. Chromium hides the bug. To ask before a deletion, use `confirmInWiki` (`src/wiki/plugins/lib/confirm.ts`), from React or plain DOM code.
 
 ## Debugging
@@ -50,7 +52,7 @@ The shipped wiki is built from repo sources. Built-in plugins are compiled in, a
 
 - **Setup.** Install elan. Clone `midspiral/LemmaScript` to `../LemmaScript` and `namin/velvet` (branch `lemma2`) to `../velvet`. Run `lake exe cache get` once.
 - **Files.** `<m>.types.lean` and `<m>.def.lean` are generated: commit them and never edit them. You write `<m>.spec.lean` and `<m>.proof.lean`. Always set `//@ lean-module <plugin>-<file>`, because Lean module names are global.
-- **Add a module.** Mark the function `//@ verify`. Add the file to `LemmaScript-files.txt` and to the `changes` path list in `.github/workflows/lemmascript.yml`. Add a `lean_lib` to `lakefile.lean`.
+- **Add a module.** Mark the function `//@ verify`. Add the file to `LemmaScript-files.txt` and to both path lists in `.github/workflows/lemmascript.yml`. Add a `lean_lib` to `lakefile.lean`.
 - **Limits (v0.6.22).**
   - A type with a `Record` or `Map` field does not build. Mark it `//@ skip` (see `trash-core.ts`).
   - `.indexOf()` and spreading a `Record` are not supported.

@@ -58,8 +58,10 @@ select isnt((select public.sync_round_begin('00000000-0000-0000-0000-0000000000b
 select is((select count(*) from public.changes), 1::bigint, 'changes are readable during the round');
 select is((select count(*) from storage.objects where bucket_id = 'wiki-assets'), 1::bigint, 'assets are readable during the round');
 select lives_ok($$ select pg_temp.push('00000000-0000-0000-0000-0000000000b1', 2) $$, 'push during the round');
-select isnt((select public.sync_round_begin('00000000-0000-0000-0000-0000000000b1')), null,
-  'beginning again during the open round is harmless');
+select throws_ok(
+  $$ select public.sync_round_begin('00000000-0000-0000-0000-0000000000b1') $$,
+  'PT429', null, 'the same wiki cannot sync again during its open window'
+);
 select throws_ok(
   $$ select public.sync_round_begin('00000000-0000-0000-0000-0000000000b2') $$,
   'PT429', null, 'a second wiki waits for the next hourly slot'

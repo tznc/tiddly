@@ -14,8 +14,8 @@ export const splitInfo = (info: string) => {
 
 export const joinInfo = (lang: string, args: string) => [lang.trim(), args.trim()].filter(Boolean).join(" ");
 
-/** Run is hidden for process languages on phones and tablets: babel_run refuses there. */
-export const isMobileUserAgent = (ua: string) => /Android|iPhone|iPad|iPod/i.test(ua);
+// Run is hidden for process languages on phones and tablets: babel_run refuses there.
+export { isMobileUserAgent } from "../lib/mobile";
 
 export const isBabelInfo = (info: string) => (BABEL_LANGUAGES as readonly string[]).includes(splitInfo(info).lang);
 
