@@ -1,173 +1,249 @@
-// Takes the home page's hero screenshots (`npm run hero-shots`; needs xvfb-run,
-// ffmpeg and xdotool): one wiki in the real desktop app (`npm run build:app`)
-// and in the web app at phone size, each in light and in dark. The desktop app
-// has no phone layout to show: its window is at least 1024 px wide. Writes
-// web/static/img/hero/<desktop|phone>-<theme>.webp.
+// Takes the home page's hero pictures (`npm run hero-shots`; needs xvfb-run,
+// ffmpeg and xdotool): close-ups of ten plugins at work in the real desktop
+// app (`npm run build:app`), as web/static/img/hero/<slug>-<theme>.webp. They
+// also go in one grid for posts, e2e/.shots/hero-grid-<theme>.png.
+// The agent is scripted (fake-agent.ts). `HERO_THEME=dark` takes only that theme.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium, devices, expect as baseExpect } from "@playwright/test";
+import { chromium, expect as baseExpect } from "@playwright/test";
 import { capture } from "../capture.ts";
-import { wiki } from "../dom.ts";
+import { button, type Surface, wiki } from "../dom.ts";
+import { shotsDir } from "../env.ts";
 import { wikiReady } from "../flows.ts";
-import { type App, launch, type Running, stop } from "../harness.ts";
+import { launch, type Running, stop } from "../harness.ts";
 import { openWikiFromMenu } from "../native.ts";
-import { type Fields, journalTitle, PLUGIN_NOTES, writeNote, writePluginNotes } from "./plugin-notes.ts";
-import { NOTES as SEED_NOTES, seed } from "./seed.ts";
+import { ASK } from "./fake-agent.ts";
+import { HERO_BIB, HERO_NOTES } from "./hero-notes.ts";
+import { writeNote, writePluginNotes } from "./plugin-notes.ts";
+import { seed } from "./seed.ts";
+import { captureScreen, serveWebPage } from "./web-page.ts";
 
-const WEB_APP = process.env.HERO_WEB_APP ?? "https://tiddly.app/web/";
-const PREVIEW_IDS = [
-  "ai",
-  "kanban",
-  "tree",
-  "org",
-  "collab",
-  "cite",
-  "canvas",
-  "srs",
-  "workshop",
-  "workflows",
-  "browser",
-];
-const THEMES = ["light", "dark"] as const;
+const SCALE = 2;
+const WINDOW = { width: 1320, height: 880 };
+const PREVIEWS_OFF = ["collab", "srs", "workflows"];
 const outDir = join(import.meta.dirname, "../../web/static/img/hero");
-const expect = baseExpect.configure({ timeout: 40_000 });
+const expect = baseExpect.configure({ timeout: 20_000 });
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const xdo = (...args: string[]) => execFileSync("xdotool", args, { encoding: "utf8" }).trim();
 const frame = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
 
-/** TiddlyWiki's date format, in UTC. */
-const stamp = (daysAgo: number, time: string) =>
-  new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "") + time;
+async function open(ui: Surface, title: string): Promise<void> {
+  await ui.eval(`win.$tw.wiki.addTiddler({ title: "$:/StoryList", list: [${JSON.stringify(title)}] }); return null;`);
+  await expect.poll(() => ui.count({ css: frame(title) }), title).toBe(1);
+}
 
-const today = journalTitle(0);
-const OPEN: Fields[] = [
+/** Shows the "Talk map" canvas above the notes, or no canvas. */
+const canvas = (ui: Surface, title: string) =>
+  ui.eval(
+    `win.$tw.wiki.addTiddler({ title: "$:/state/tiddly-canvas/open", text: ${JSON.stringify(title)} }); return null;`,
+  );
+
+interface Shot {
+  slug: string;
+  name: string;
+  show: (ui: Surface) => Promise<void>;
+  reset?: (ui: Surface) => Promise<unknown>;
+  /** The part of the window to keep, in CSS px. It is 3:2, as the window is. */
+  crop: { x: number; y: number; width: number };
+}
+
+const SHOTS: Shot[] = [
   {
-    title: "Reading list",
-    tags: "books",
-    tag: "archive",
-    type: "text/x-markdown",
-    created: stamp(23, "181200000"),
-    modified: stamp(0, "094100000"),
-    text: `Started *The Dispossessed*. Notes go in [Le Guin](#Le%20Guin) and the [Anarres glossary](#Anarres%20glossary).
-
-## Next up
-
-- [x] The Left Hand of Darkness
-- [ ] Piranesi, from [Ana](#Ana)
-- [ ] A Psalm for the Wild-Built
-
-## For the book club
-
-> What does the wall keep in, and what does it keep out?
-
-Start with the first page, then compare it with the last.`,
+    slug: "agents",
+    name: "AI agents",
+    show: async (ui) => {
+      await ui.click({ css: "button[aria-expanded=false]", text: "AI Agents" });
+      const chat = "[role=group][aria-label=Orchestrator]";
+      await ui.fill({ css: `${chat} textarea` }, ASK);
+      await ui.click(button("Send", { in: chat }));
+      await expect.poll(() => ui.text({ css: chat }), { timeout: 60_000 }).toContain("three follow-ups");
+      await canvas(ui, "Talk map");
+      await open(ui, "Week 50");
+      await sleep(1000);
+    },
+    reset: async (ui) => {
+      await ui.click({ css: "button[aria-expanded=true]", text: "AI Agents" });
+      await canvas(ui, "");
+    },
+    crop: { x: 700, y: 340, width: 620 },
   },
   {
-    title: today,
-    tags: "Journal",
-    tag: "archive",
-    type: "text/x-markdown",
-    created: stamp(0, "081500000"),
-    modified: stamp(0, "083000000"),
-    text: `Finished chapter 4 on the train. Shevek's first weeks on Urras read like a travel diary.
-
-- Added six words to the [Anarres glossary](#Anarres%20glossary)
-- Book club is on Thursday, [Ana](#Ana) brings the snacks`,
+    slug: "workshop",
+    name: "Plugin workshop",
+    show: async (ui) => {
+      await open(ui, "$:/plugins/tiddly-workshop/ui/WorkshopView");
+      await ui.click(button("Edit Reading progress"));
+      await expect.poll(() => ui.count({ text: "Starting the preview…" })).toBe(0);
+      await sleep(3000);
+    },
+    crop: { x: 265, y: 160, width: 1020 },
+  },
+  {
+    slug: "excalidraw",
+    name: "Excalidraw",
+    show: (ui) => open(ui, "How a book becomes a talk"),
+    crop: { x: 345, y: 80, width: 850 },
+  },
+  {
+    slug: "tags",
+    name: "Hierarchical tags and boards",
+    show: async (ui) => {
+      await open(ui, "Research board");
+      // Opens the closed branches of the sidebar's tag tree, one at a time.
+      for (let left = true; left; await sleep(150))
+        left = await ui.eval<boolean>(
+          `var b = doc.querySelector("button.-rotate-90"); if (b) b.click(); return Boolean(b);`,
+        );
+    },
+    crop: { x: 0, y: 40, width: 1250 },
+  },
+  {
+    slug: "canvas",
+    name: "Canvas",
+    show: async (ui) => {
+      await canvas(ui, "Talk map");
+      await open(ui, "Linguistic relativity");
+      await sleep(1000);
+    },
+    reset: (ui) => canvas(ui, ""),
+    crop: { x: 235, y: 195, width: 500 },
+  },
+  {
+    slug: "graph",
+    name: "Graph",
+    show: async (ui) => {
+      await open(ui, "$:/plugins/tiddly-graph/ui/GraphView");
+      await sleep(2000);
+    },
+    crop: { x: 300, y: 75, width: 1000 },
+  },
+  { slug: "trees", name: "Trees", show: (ui) => open(ui, "Talk outline"), crop: { x: 250, y: 100, width: 950 } },
+  {
+    slug: "agenda",
+    name: "Org agenda",
+    show: async (ui) => {
+      await open(ui, "$:/plugins/tiddly-calendar/ui/CalendarView");
+      await ui.click({ css: '[data-tiddly-part="calendar:tabs"] button', text: "Agenda" });
+    },
+    crop: { x: 410, y: 305, width: 730 },
+  },
+  {
+    slug: "browser",
+    name: "Web browser",
+    show: async (ui) => {
+      await open(ui, "Words without owners");
+      await ui.click({ css: 'a[href*=":~:text="]' });
+      await expect.poll(() => ui.count({ css: '[aria-label="Web address"]' })).toBe(1);
+      await sleep(3000); // the page is not in the app's document, so nothing there says that it is painted
+    },
+    reset: (ui) => ui.click(button("Close web browser")),
+    crop: { x: 215, y: 40, width: 1105 },
+  },
+  {
+    slug: "citations",
+    name: "Citations",
+    show: async (ui) => {
+      await open(ui, "Language as a tool");
+      await sleep(1000);
+    },
+    crop: { x: 345, y: 80, width: 850 },
   },
 ];
 
-const save = (png: string, name: string, width: number) =>
-  execFileSync("ffmpeg", [
-    "-v",
-    "error",
-    "-y",
-    "-i",
-    png,
-    "-vf",
-    `scale=${width}:-1:flags=lanczos`,
-    "-quality",
-    "88",
-    join(outDir, `${name}.webp`),
-  ]);
+type Theme = "light" | "dark";
+const HEIGHT = 2 / 3;
 
-type Theme = (typeof THEMES)[number];
-
-async function desktop(theme: Theme): Promise<void> {
+async function takeShots(theme: Theme): Promise<void> {
   let running: Running | undefined;
   try {
     running = await launch("hero-shots");
     const { page, root } = running;
     const pid = running.proc.pid as number;
-    // `build:app` turns the feature previews on. A release has them off.
+    // `build:app` turns the feature previews on. Those that no shot needs would only fill the sidebar.
     await page.evaluate(`(function () {
-      ${JSON.stringify(PREVIEW_IDS)}.forEach(function (id) { localStorage.setItem("tiddly.featurePreview." + id, "false"); });
+      ${JSON.stringify(PREVIEWS_OFF)}.forEach(function (id) { localStorage.setItem("tiddly.featurePreview." + id, "false"); });
       localStorage.setItem("tiddly-theme-enabled", "${theme === "light"}");
       return null;
     })()`);
     const dir = join(root, "Field notes");
     seed(dir);
     writePluginNotes(dir);
-    for (const note of OPEN) writeNote(dir, note);
+    for (const note of HERO_NOTES) writeNote(dir, note);
+    const bib = join(root, "library.bib");
+    writeFileSync(bib, HERO_BIB);
     await openWikiFromMenu(pid, dir);
-    const app: App = { page, root, pid, folder: () => "", log: () => "" };
-    await wikiReady(app, dir);
+    await wikiReady({ page, root, pid, folder: () => "", log: () => "" }, dir);
     const win = xdo("search", "--onlyvisible", "--pid", String(pid), "--name", "^tiddly$").split("\n")[0] ?? "";
-    xdo("windowsize", "--sync", win, "2284", "1352");
+    // The window is as high as the page and its 25 px menu bar.
+    xdo("windowsize", "--sync", win, String(WINDOW.width * SCALE), String((WINDOW.height + 25) * SCALE));
     const ui = wiki(page);
-    await ui.eval(
-      `win.$tw.wiki.addTiddler({ title: "$:/StoryList", list: ${JSON.stringify(OPEN.map((n) => n.title))} }); return null;`,
-    );
-    for (const { title } of OPEN) await expect.poll(() => ui.count({ css: frame(title as string) })).toBe(1);
     await expect.poll(() => ui.eval<string>("return doc.documentElement.dataset.theme;")).toBe(theme);
-    await sleep(1500);
-    save(await capture(page, `hero-desktop-${theme}`, [`The Reading list note in ${theme}`]), `desktop-${theme}`, 2284);
+    await ui.eval(`win.__TW_TAURI_BRIDGE__.cite_add_source(${JSON.stringify(bib)}); return null;`);
+    // A narrow window hides the details panel itself once it has laid out again.
+    await sleep(1000);
+    if (await ui.count(button("Details panel"))) await ui.click(button("Details panel"));
+    for (const { slug, name, show, reset, crop } of SHOTS) {
+      await show(ui);
+      await ui.eval("if (doc.activeElement) doc.activeElement.blur(); return null;");
+      await sleep(1200);
+      const png = await capture(page, `hero-${slug}-${theme}`, [`${name} in ${theme}`]);
+      if (slug === "browser") await captureScreen(running, win, png);
+      const [w, h, x, y] = [crop.width, crop.width * HEIGHT, crop.x, crop.y].map((px) => Math.round(px * SCALE));
+      execFileSync("ffmpeg", [
+        ...["-v", "error", "-y", "-i", png, "-vf", `crop=${w}:${h}:${x}:${y},scale=1200:-1:flags=lanczos`],
+        ...["-quality", "86", join(outDir, `${slug}-${theme}.webp`)],
+      ]);
+      await reset?.(ui);
+      console.log(`[hero] ${slug}-${theme}`);
+    }
   } finally {
     await stop(running);
   }
 }
 
-async function phone(theme: Theme): Promise<void> {
+/** All the close-ups in one picture, with their names. */
+async function postGrid(theme: Theme): Promise<void> {
+  const cell = 800;
+  const base64 = (file: string) => readFileSync(file).toString("base64");
+  const tiles = SHOTS.map(({ slug, name, crop }) => {
+    const zoom = cell / crop.width;
+    return `<figure><div><img src="data:image/png;base64,${base64(join(shotsDir, `hero-${slug}-${theme}.png`))}"
+      style="width:${WINDOW.width * zoom}px;margin:${-crop.y * zoom}px 0 0 ${-crop.x * zoom}px"></div>
+      <figcaption>${name}</figcaption></figure>`;
+  });
+  const [ground, ink, line] = theme === "light" ? ["#efe8df", "#1b1830", "#d5ccc0"] : ["#100e1c", "#f1eefc", "#3b3654"];
+  const font = join(
+    import.meta.dirname,
+    "../../web/node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2",
+  );
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH });
   try {
-    const page = await browser.newPage({
-      ...devices["iPhone 14"],
-      viewport: { width: 390, height: 798 },
-      colorScheme: theme,
-    });
-    await page.goto(WEB_APP);
-    const ui = page.frameLocator('iframe[aria-label="TiddlyWiki"]');
-    await expect(ui.locator(".tc-tiddler-frame").first()).toBeVisible();
-    await expect(page.getByRole("progressbar")).toHaveCount(0);
-    await ui.locator("body").evaluate(
-      (_, { notes, open }) => {
-        const { $tw } = window as unknown as {
-          $tw: { wiki: { addTiddler(fields: object): void; deleteTiddler(title: string): void } };
-        };
-        $tw.wiki.deleteTiddler("GettingStarted");
-        $tw.wiki.addTiddler({ title: "$:/SiteTitle", text: "Field notes" });
-        for (const note of notes) $tw.wiki.addTiddler(note);
-        $tw.wiki.addTiddler({ title: "$:/StoryList", list: open });
-      },
-      { notes: [...SEED_NOTES, ...PLUGIN_NOTES, ...OPEN], open: OPEN.map((note) => note.title) },
-    );
-    await expect(ui.getByText("A Psalm for the Wild-Built")).toBeVisible();
-    await sleep(5000); // the editor mounts, then the save status settles
-    // Only the web app has a save status that asks for an account.
-    await ui.locator("body").evaluate(() => {
-      window.postMessage({ type: "tiddly:save-state", state: null }, location.origin);
-    });
-    await expect(ui.getByText("Save to account")).toHaveCount(0);
-    const png = join(mkdtempSync(join(tmpdir(), "tiddly-hero-")), "phone.png");
-    await page.screenshot({ path: png });
-    save(png, `phone-${theme}`, 780);
+    const page = await browser.newPage({ viewport: { width: 1900, height: 3400 } });
+    await page.setContent(`<style>
+      @font-face { font-family: Figtree; font-weight: 300 900; src: url(data:font/woff2;base64,${base64(font)}) }
+      body { margin: 0 }
+      main { display: inline-grid; grid-template-columns: repeat(2, ${cell}px); gap: 56px 48px; padding: 64px; background: ${ground} }
+      figure { margin: 0 }
+      div { height: ${Math.round(cell * HEIGHT)}px; overflow: hidden; border-radius: 20px; outline: 2px solid ${line} }
+      img { display: block }
+      figcaption { margin-top: 18px; color: ${ink}; font: 600 32px/1.3 Figtree; text-align: center }
+    </style><main>${tiles.join("")}</main>`);
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator("main").screenshot({ path: join(shotsDir, `hero-grid-${theme}.png`) });
   } finally {
     await browser.close();
   }
 }
 
 mkdirSync(outDir, { recursive: true });
-process.env.GDK_SCALE = "2";
-// The two desktop runs share the screen and its keyboard, so they take turns.
-await Promise.all([desktop("light").then(() => desktop("dark")), ...THEMES.map(phone)]);
+process.env.GDK_SCALE = String(SCALE);
+// The app runs `claude` from PATH: the scripted agent goes first.
+process.env.DEMO_AGENT_VERSION = "Claude Code";
+process.env.PATH = `${join(import.meta.dirname, "bin")}:${process.env.PATH}`;
+const site = await serveWebPage();
+for (const theme of process.env.HERO_THEME ? [process.env.HERO_THEME as Theme] : (["light", "dark"] as const)) {
+  await takeShots(theme);
+  await postGrid(theme);
+}
+site.close();

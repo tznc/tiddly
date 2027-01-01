@@ -86,12 +86,12 @@ where the video zooms) in `web/demo/public/clips/` (`DEMO_OUT` overrides).
 
 ## Home page hero shots
 
-`npm run hero-shots` takes the hero screenshots of the home page
-(`web/static/img/hero/`) in light and dark. The desktop shot is the app built
-with `npm run build:app`. The phone shot is the web app in Chromium at phone
-size, because the desktop window is at least 1024 px wide. The script opens
-https://tiddly.app/web/ (`HERO_WEB_APP` overrides). Run it again when the UI
-changes:
+`npm run hero-shots` takes the pictures in the home page's hero
+(`web/static/img/hero/`): ten plugins at work in the app built with
+`npm run build:app`, each as a close-up, in light and dark. It also puts them in
+one grid for posts, `e2e/.shots/hero-grid-<theme>.png`. Add a shot to `SHOTS` in
+`demo/hero-shots.ts` and to `web/src/lib/hero-shots.ts`. Run it again when the
+UI changes:
 
 ```sh
 xvfb-run -a -s "-screen 0 3000x2000x24" npm run hero-shots
