@@ -203,7 +203,7 @@ fn folder_problem(main: &Path, rel: &str, id: &str, subwikis: &[SubwikiRecord]) 
     let other = subwikis.iter().find(|entry| {
         let other = main.join(&entry.path);
         entry.id != id
-            // A bad entry never has its files deleted, so it must not block the good ones.
+            // An entry with a bad path is ignored: it must not block the good ones.
             && path_problem(main, &entry.path).is_none()
             && (within(&dir, &other) || within(&other, &dir))
     })?;
