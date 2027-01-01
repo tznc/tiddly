@@ -11,6 +11,7 @@
  */
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -48,7 +49,7 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { orgEnabled } from "../tiddly-org/enabled";
-import { type FieldPatch, isDoneKeyword, TODO_FIELD } from "../tiddly-org/org-core";
+import { type FieldPatch, isDoneKeyword, TODO_FIELD, type TodoSequence } from "../tiddly-org/org-core";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
@@ -89,9 +90,8 @@ declare const $tw: {
 };
 
 /** Org progress cookie (`[1/3]`) for a bullet with checkboxes or task-state children. */
-function rowCookie(id: string, childIds: string[]): string | undefined {
+function rowCookie(id: string, childIds: string[], seq: TodoSequence): string | undefined {
   const text = $tw.wiki.getTiddlerText(id, "");
-  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
   const children = childIds.map((child) => $tw.wiki.getTiddler(child)?.fields ?? {});
   const progress = progressFor(text, children, seq);
   return progress.total > 0 ? formatCookie(progress, cookieKind(id, text)) : undefined;
@@ -345,7 +345,8 @@ interface BulletRowProps {
   onOpen: (id: string) => void;
 }
 
-function BulletRow(props: BulletRowProps): ReactElement {
+/** Memoized: every prop is a plain value or a stable callback, so only a changed line is drawn again. */
+const BulletRow = memo(function BulletRow(props: BulletRowProps): ReactElement {
   const {
     id,
     depth,
@@ -492,7 +493,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
       )}
     </div>
   );
-}
+});
 
 export interface OutlineViewProps {
   rootTitle: string;
@@ -544,6 +545,11 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
   }, []);
 
   const rows = useMemo(() => getVisibleFlatList(tree, ROOT_ID), [tree]);
+  // Read by the key handler, which must keep its identity for the rows to skip a draw.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const onExitRef = useRef(onExit);
+  onExitRef.current = onExit;
 
   useLayoutEffect(() => {
     const request = focusRequestRef.current;
@@ -628,6 +634,8 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
 
   const handleKeyDown = useCallback(
     (id: string, draft: string, commit: () => string | undefined, event: KeyboardEvent<HTMLInputElement>) => {
+      const rows = rowsRef.current;
+      const onExit = onExitRef.current;
       const input = event.currentTarget;
       const index = rows.findIndex((row) => row.id === id);
       // For a key that may change nothing: its request would wait, and take the focus from another line later.
@@ -740,8 +748,10 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
         return;
       }
     },
-    [rows, applyMutation, freshTitle, rootTitle, onExit],
+    [applyMutation, freshTitle, rootTitle],
   );
+
+  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
 
   return (
     <div ref={containerRef} className="tiddly-outline-block" contentEditable={false}>
@@ -757,7 +767,7 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
               done={node.done}
               collapsed={node.collapsed}
               hasChildren={node.children.length > 0}
-              cookie={rowCookie(row.id, node.children)}
+              cookie={rowCookie(row.id, node.children, seq)}
               registerInput={registerInput}
               onCommitRename={handleCommitRename}
               onKeyDown={handleKeyDown}
