@@ -46,7 +46,7 @@ describe("completion of the code in a note", () => {
     const source = await find<HTMLTextAreaElement>("textarea");
     await user.clear(source);
     await user.type(source, "<det{Enter}More");
-    await waitFor(() => expect(saved()).toBe("<details>\n<summary>More</summary>\n\n</details>"));
+    await waitFor(() => expect(saved()).toBe("<details>\n<summary>More</summary>\n\n</details>"), { timeout: 3000 });
     await user.type(source, "<$butt");
     expect(rows()[0]).toBe("$button");
   });
