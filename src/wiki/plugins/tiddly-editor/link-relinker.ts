@@ -1,4 +1,7 @@
+import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
+import { parseTwList, stringifyTwList } from "../shared-tags";
 import { MARKDOWN_SYNTAX, WIKITEXT_SYNTAX } from "../tiddly-board/board-core";
+import { changeTile, readTiles, type Tile } from "../tiddly-dashboard/dashboard-core";
 import { orgEnabled } from "../tiddly-org/enabled";
 import { EXCALIDRAW_TYPE, linkToTitle, titleToLink } from "../tiddly-excalidraw/excalidraw-core";
 import { addressFor, targetTitle } from "./note-links";
@@ -245,20 +248,52 @@ export const relinkText = (
   return right && found.length === links.length ? next : text;
 };
 
-/** TiddlyWiki `relinker` module: links in other notes and drawings follow a renamed note. */
+/** Points the `note`, `show` and `links` of dashboard tiles at `to`. A title that an attribute cannot hold stays. */
+const relinkTiles = (wiki: RelinkWiki, text: string, from: string, to: string): string => {
+  const tilesIn = (source: string) => readTiles(wiki.parseText(WIKITEXT, source).tree, source);
+  let next = text;
+  // From the end, so that the places of the earlier tiles stay right.
+  for (const tile of tilesIn(text).reverse()) {
+    const { written } = tile;
+    let changed: Tile = tile;
+    for (const name of ["note", "show"] as const) {
+      if (tile[name] === from) changed = changeTile(changed, name, to);
+    }
+    const links = parseTwList(tile.links);
+    if (links.includes(from)) {
+      const list = stringifyTwList(links.map((link) => (link === from ? to : link)));
+      if (parseTwList(list).includes(to)) changed = changeTile(changed, "links", list);
+    }
+    if (changed === tile || !written) continue;
+    const rewritten = changed.written!.text;
+    const [read] = tilesIn(rewritten);
+    const isWhole = (["note", "show", "links"] as const).every((name) => read?.[name] === changed[name]);
+    if (isWhole) next = next.slice(0, written.start) + rewritten + next.slice(written.start + written.text.length);
+  }
+  return next;
+};
+
+/** TiddlyWiki `relinker` module: links and tiles in other notes and drawings follow a renamed note. */
 export const relink = (wiki: RelinkWiki, from: string, to: string): void => {
   const titles = new Set([...wiki.getTiddlerBacklinks(from), ...wiki.getTiddlerBacktranscludes(from)]);
   // The old title is gone by now, so TiddlyWiki no longer reads a link without "#" as one.
   // With Org-mode off it reads no link at all in an Org note, which shows as plain text.
   const unread = orgEnabled(wiki) ? MARKDOWN : [...MARKDOWN, ORG];
+  // Of the system tiddlers, only a customised Home holds tiles of the user's.
+  const holdsTiles = (title: string, { type, text }: Fields) =>
+    (!title.startsWith("$:/") || title === HOME_VIEW_TITLE) &&
+    String(type || WIKITEXT) === WIKITEXT &&
+    String(text ?? "").includes("<$tile");
   wiki.each((tiddler, title) => {
-    if (unread.includes(String(tiddler.fields.type)) && !title.startsWith("$:/")) titles.add(title);
+    const isUnread = unread.includes(String(tiddler.fields.type)) && !title.startsWith("$:/");
+    if (isUnread || holdsTiles(title, tiddler.fields)) titles.add(title);
   });
   for (const title of titles) {
     const fields = wiki.tiddlerExists(title) ? wiki.getTiddler(title)?.fields : undefined;
     if (!fields) continue;
     const text = String(fields.text ?? "");
-    const next = relinkText(wiki, { text, type: String(fields.type ?? "") }, from, to);
+    const linked = relinkText(wiki, { text, type: String(fields.type ?? "") }, from, to);
+    const next = holdsTiles(title, fields) ? relinkTiles(wiki, linked, from, to) : linked;
     if (next === text) continue;
     const stamp = wiki.getModificationFields();
     // An .org file states `modifier` in a drawer: the rename must not add one.

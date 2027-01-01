@@ -58,7 +58,11 @@ const tileText = ({ written, ...tile }: Tile): string => {
 };
 
 /** Changes one attribute. An empty value removes it, for the normal size or the tile's own name. */
-export const changeTile = ({ written, ...tile }: Tile, name: "size" | "height" | "title", value: string): Tile => {
+export const changeTile = (
+  { written, ...tile }: Tile,
+  name: "size" | "height" | "title" | "note" | "show" | "links",
+  value: string,
+): Tile => {
   const next: Tile = { ...tile, [name]: value };
   if (!value) delete next[name];
   if (!written) return next;
