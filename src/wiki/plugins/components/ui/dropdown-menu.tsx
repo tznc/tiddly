@@ -1,10 +1,18 @@
-import type { ComponentProps } from "react";
+import { createContext, useContext, type ComponentProps } from "react";
 import { CheckIcon } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { cn } from "../../lib/utils";
 
-const DropdownMenu = DropdownMenuPrimitive.Root;
+const Modal = createContext(true);
+
+function DropdownMenu({ modal = true, ...props }: ComponentProps<typeof DropdownMenuPrimitive.Root>) {
+  return (
+    <Modal.Provider value={modal}>
+      <DropdownMenuPrimitive.Root modal={modal} {...props} />
+    </Modal.Provider>
+  );
+}
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
 
@@ -14,18 +22,34 @@ function DropdownMenuContent({
   sideOffset = 4,
   ...props
 }: ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const modal = useContext(Modal);
   return (
-    <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content
-        align={align}
-        sideOffset={sideOffset}
-        className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-36 overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10",
-          className,
-        )}
-        {...props}
-      />
-    </DropdownMenuPrimitive.Portal>
+    <>
+      {/* The page keeps its pointer events (overlay-styles), so a modal menu covers it. */}
+      {modal && (
+        <DropdownMenuPrimitive.Portal>
+          <div
+            aria-hidden
+            data-menu-cover=""
+            className="fixed inset-0 z-50"
+            style={{ pointerEvents: "auto" }}
+            // The press closes the menu and removes this cover, so a right-click would put the caret in the note.
+            onPointerDown={(event) => event.preventDefault()}
+          />
+        </DropdownMenuPrimitive.Portal>
+      )}
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          align={align}
+          sideOffset={sideOffset}
+          className={cn(
+            "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-36 overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10",
+            className,
+          )}
+          {...props}
+        />
+      </DropdownMenuPrimitive.Portal>
+    </>
   );
 }
 

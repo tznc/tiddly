@@ -6,10 +6,15 @@ import type { BoardViewProps } from "./board";
 
 interface ColumnDescriptionProps extends BoardSource, Pick<BoardViewProps, "wiki" | "Tiddler" | "renderText"> {
   label: string;
-  /** Called while the user types. */
-  onSave: (text: string) => void;
-  /** Called with the final text when the user leaves the editor, also when the board closes. */
-  onDone: (text: string) => void;
+  /** Called while the user types. False when the text is not saved yet. */
+  onSave: (text: string) => boolean;
+  /**
+   * Called when a save is asked for or the page may be going, with what was typed and not saved. A text
+   * it returns is what the board holds instead, and the editor takes it.
+   */
+  onLeave: (event: Event, text: string | undefined) => string | undefined;
+  /** Called when the user leaves the editor, also when the board closes, with what was typed and not saved. */
+  onDone: (text: string | undefined) => void;
 }
 
 const FOCUS_TRIES = 60;
@@ -26,10 +31,9 @@ export function ColumnDescription(props: ColumnDescriptionProps): ReactElement {
   useLayoutEffect(() => {
     const element = ref.current!;
     const { wiki, Tiddler, renderText, text, type, label } = latest.current;
-    // TiddlyWiki never saves a $:/temp/ note.
-    const title = `$:/temp/tiddly-board/description-${++opened}`;
-    wiki.addTiddler(new Tiddler({ title, text, ...(type && { type }) }));
-    const removeEditor = renderText(element, `<$tiddly-editor tiddler="${title}"/>`, "");
+    let title = "";
+    let takeFocus = true;
+    let removeEditor: (() => void) | void;
     const read = () => String(wiki.getTiddler(title)?.fields.text ?? "");
 
     let tries = 0;
@@ -43,21 +47,58 @@ export function ColumnDescription(props: ColumnDescriptionProps): ReactElement {
         return;
       }
       editor?.setAttribute("aria-label", label);
+      if (!takeFocus) return;
       target.focus();
       if (editor) window.getSelection()?.selectAllChildren(editor);
       if (editor) window.getSelection()?.collapseToEnd();
     };
-    focus();
+    const open = (own: string) => {
+      // TiddlyWiki never saves a $:/temp/ note.
+      title = `$:/temp/tiddly-board/description-${++opened}`;
+      wiki.addTiddler(new Tiddler({ title, text: own, ...(type && { type }) }));
+      removeEditor = renderText(element, `<$tiddly-editor tiddler="${title}"/>`, "");
+      tries = 0;
+      focus();
+    };
+    const close = () => {
+      cancelAnimationFrame(frame);
+      removeEditor?.();
+      element.replaceChildren();
+      wiki.deleteTiddler(title);
+    };
+    open(text);
 
+    // What the board has of the text. Without typing, a newer description from elsewhere stays.
+    let saved = read();
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
       window.dispatchEvent(new Event(SAVE_NOW_EVENT));
-      latest.current.onDone(read());
+      const value = read();
+      latest.current.onDone(value === saved ? undefined : value);
     };
     const onChange = (changes: Record<string, unknown>) => {
-      if (!done && title in changes) latest.current.onSave(read());
+      if (!done && title in changes && latest.current.onSave(read())) saved = read();
+    };
+    // A change event comes too late for a wiki switch or a page that goes, so the text is handed over at once.
+    let handing = false;
+    const handOver = (event: Event) => {
+      if (done || handing) return;
+      handing = true;
+      // The editor writes what it holds back.
+      window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+      handing = false;
+      const value = read();
+      const kept = latest.current.onLeave(event, value === saved ? undefined : value);
+      saved = kept ?? value;
+      // A new editor shows what the board holds, so a line that is now a card cannot be written again. The old
+      // editor cannot be trusted to take the text: it keeps what reads differently as typing.
+      if (kept !== undefined) {
+        takeFocus = element.contains(document.activeElement);
+        close();
+        open(kept);
+      }
     };
     const isOutside = (target: EventTarget | null) =>
       target instanceof Node && !element.contains(target) && partOf(target) === partOf(element);
@@ -80,23 +121,23 @@ export function ColumnDescription(props: ColumnDescriptionProps): ReactElement {
       finish();
     };
     wiki.addEventListener("change", onChange);
+    const handOverOn = [SAVE_NOW_EVENT, "beforeunload", "pagehide"];
+    for (const name of handOverOn) window.addEventListener(name, handOver);
     element.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPress, true);
     document.addEventListener("pointerup", onRelease, true);
     document.addEventListener("pointercancel", onRelease, true);
     document.addEventListener("focusin", onFocus);
     return () => {
-      cancelAnimationFrame(frame);
       finish();
       wiki.removeEventListener("change", onChange);
+      for (const name of handOverOn) window.removeEventListener(name, handOver);
       element.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onPress, true);
       document.removeEventListener("pointerup", onRelease, true);
       document.removeEventListener("pointercancel", onRelease, true);
       document.removeEventListener("focusin", onFocus);
-      removeEditor?.();
-      element.replaceChildren();
-      wiki.deleteTiddler(title);
+      close();
     };
   }, []);
   return (

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -189,5 +189,44 @@ describe("the focus after a dialog closes", () => {
     await user.keyboard("{Escape}");
     await settle();
     expect(document.activeElement).toBe(button("Open"));
+  });
+});
+
+describe("an open menu over the page", () => {
+  const menu = (modal?: boolean) =>
+    render(
+      <DropdownMenu modal={modal}>
+        <DropdownMenuTrigger>Menu</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Item</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+  const cover = () => document.querySelector("[data-menu-cover]");
+
+  it("covers the page when it is modal, and a press on the cover closes it", async () => {
+    const user = userEvent.setup();
+    menu();
+    await user.click(button("Menu"));
+    expect(cover()).not.toBeNull();
+    await settle();
+    await user.click(cover()!);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(cover()).toBeNull();
+  });
+
+  it("keeps a press on the cover from the page, which is bare again once the menu closes", async () => {
+    const user = userEvent.setup();
+    menu();
+    await user.click(button("Menu"));
+    expect(fireEvent.pointerDown(cover()!, { button: 2 })).toBe(false);
+  });
+
+  it("leaves the page open to the pointer when it is not modal", async () => {
+    const user = userEvent.setup();
+    menu(false);
+    await user.click(button("Menu"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(cover()).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(20);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000f1', 'pro@test.local'),
@@ -88,6 +88,35 @@ select results_eq(
   $$ select plan, billed_usd, spend_limit_usd from public.ai_usage_summary() $$,
   $$ values ('free'::text, 0::numeric, null::numeric) $$,
   'the free plan has no hosted spend and no limit'
+);
+
+reset role;
+
+-- Open reservations count at their estimated price: 500000 Opus tokens is $11.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f4', 'parallel@test.local');
+insert into public.entitlements (user_id, status, current_period_end, plan) values
+  ('00000000-0000-0000-0000-0000000000f4', 'active', now() + interval '10 days', 'pro');
+create temp table first_call as
+  select usage_id from public.ai_reserve('00000000-0000-0000-0000-0000000000f4', 'claude-opus-5-5', 500000);
+select throws_ok(
+  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000f4', 'claude-opus-5-5', 500000) $$,
+  'PT429', 'monthly AI spend limit reached',
+  'an open request counts toward the limit'
+);
+select lives_ok(
+  $$ select public.ai_settle((select usage_id from first_call), 1000, 1000) $$,
+  'the open request settles below its estimate'
+);
+select lives_ok(
+  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000f4', 'claude-opus-5-5', 500000) $$,
+  'then the next request goes through'
+);
+-- A request that never settled stops counting after 15 minutes.
+update public.ai_usage set created_at = now() - interval '16 minutes'
+where user_id = '00000000-0000-0000-0000-0000000000f4' and status = 'reserved';
+select lives_ok(
+  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000f4', 'claude-opus-5-5', 500000) $$,
+  'an old open reservation no longer counts'
 );
 
 select * from finish();

@@ -26,19 +26,28 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class BibliographyWidget extends BaseWidget {
   private titles: string[] = [];
+  private container!: HTMLElement;
+  private latest?: object;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
-    const wiki = this.wiki as TwWiki;
-    const container = this.document.createElement("div");
-    container.className = "tiddly-bibliography";
-    parent.insertBefore(container, nextSibling);
-    this.domNodes.push(container);
+    this.container = this.document.createElement("div");
+    this.container.className = "tiddly-bibliography";
+    parent.insertBefore(this.container, nextSibling);
+    this.domNodes.push(this.container);
+    this.update();
+  }
 
+  /** Fills the list. The old entries stay until the new ones are ready, so the page does not jump. */
+  private update(): void {
+    const wiki = this.wiki as TwWiki;
     const page = this.document;
+    const run = {};
+    this.latest = run;
     const show = (entries: string[]) => {
+      if (this.latest !== run) return;
       const nodes = entries.map((html) => {
         const entry = page.createElement("div");
         entry.className = "tiddly-bibliography-entry";
@@ -46,25 +55,28 @@ class BibliographyWidget extends BaseWidget {
         return entry;
       });
       // TiddlyWiki's fake DOM has no `replaceChildren`, and renders only once, into an empty container.
-      if (page.isTiddlyWikiFakeDom) for (const node of nodes) container.appendChild(node);
-      else container.replaceChildren(...nodes);
+      if (page.isTiddlyWikiFakeDom) for (const node of nodes) this.container.appendChild(node);
+      else this.container.replaceChildren(...nodes);
     };
     const cached = (title: string) => wiki.getTiddler(title)?.fields["cite-entry"] as string | undefined;
 
     const reference = this.getAttribute("entry", "");
     if (reference) {
       this.titles = [reference];
-      container.setAttribute("data-groups", JSON.stringify([[{ key: reference.replace(/^@/, "") }]]));
+      this.container.setAttribute("data-groups", JSON.stringify([[{ key: reference.replace(/^@/, "") }]]));
       const html = cached(reference);
-      if (html) show([html]);
+      show(html ? [html] : []);
       return;
     }
     const filter = this.getAttribute("filter", "");
     this.titles = filter ? wiki.filterTiddlers(filter, this) : [this.getVariable("currentTiddler")];
     const groups = bibliographyGroups(this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""));
     // Exports read a filtered list here (tiddly-docs/citations.ts).
-    if (filter) container.setAttribute("data-groups", JSON.stringify(groups));
-    if (groups.length === 0) return;
+    if (filter) this.container.setAttribute("data-groups", JSON.stringify(groups));
+    if (groups.length === 0) {
+      show([]);
+      return;
+    }
 
     const showCached = () => {
       const keys = groups.flat().map((item) => item.key);
@@ -97,7 +109,7 @@ class BibliographyWidget extends BaseWidget {
       changedTiddlers[STYLE_CONFIG] ||
       this.titles.some((title) => changedTiddlers[title])
     ) {
-      this.refreshSelf();
+      this.update();
       return true;
     }
     return false;

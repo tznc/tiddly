@@ -12,6 +12,14 @@ const SOCKET_ENV: &str = "TIDDLY_E2E_SOCKET";
 /// Lets every window send script results back to the plugin.
 const CAPABILITY: &str = r#"{ "identifier": "e2e-playwright", "windows": ["*"], "permissions": ["playwright:default"] }"#;
 
+/// The suite cannot click a native dialog, so the app it drives agrees to each one.
+pub fn confirmer(app: &tauri::AppHandle) -> crate::confirm::Confirmer {
+    match std::env::var_os(SOCKET_ENV) {
+        Some(_) => crate::confirm::Confirmer::new(|_, _| true),
+        None => crate::confirm::Confirmer::native(app.clone()),
+    }
+}
+
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     let Some(socket) = std::env::var_os(SOCKET_ENV) else {
         return builder;

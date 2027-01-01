@@ -318,7 +318,7 @@ impl SyncSession {
         Ok(remote)
     }
 
-    fn user_id(&self) -> Result<Uuid, SyncError> {
+    pub(crate) fn user_id(&self) -> Result<Uuid, SyncError> {
         self.remote()?.user_id()
     }
 

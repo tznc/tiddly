@@ -22,6 +22,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { confirmInWiki } from "../lib/confirm";
+import { SAVE_NOW_EVENT, sendOnLeave } from "../lib/save-now";
 import { cn } from "../lib/utils";
 import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { AddCard, titleKey } from "./add-card";
@@ -444,11 +445,12 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     setNaming(null);
     rescueFocus(() => columnMenuButton(index) ?? addColumnButton.current);
   };
+  /** Returns whether the board's text changed. */
   const describe = (key: string, value: string) => {
     const again = described.current === readSource(wiki, title).text;
-    if (!edit((current) => describeColumn(current, key, value))) return;
+    if (!edit((current) => describeColumn(current, key, value))) return false;
     described.current = readSource(wiki, title).text;
-    if (!again) return;
+    if (!again) return true;
     // The saves of one visit to the editor are one step for Undo.
     const all = undoSteps.get(title)!;
     const [first, last] = all.slice(-2);
@@ -456,15 +458,29 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
     undoSteps.set(title, [...all.slice(0, -2), ...whole]);
     // Typed back to how it was: the next save starts a step of its own.
     if (!whole.length) described.current = null;
+    return true;
   };
   /** Saves what is typed so far, unless the board would hold it in another way, such as a list line as a card. */
   const describeSoFar = (key: string, value: string) => {
     const current = readSource(wiki, title);
     const next = parseBoard({ ...current, text: describeColumn(current, key, value) });
-    if (findColumnText(next, key) === value.trim()) describe(key, value);
-  };
-  const finishDescribing = (key: string, index: number, value: string) => {
+    if (findColumnText(next, key) !== value.trim()) return false;
     describe(key, value);
+    return true;
+  };
+  /**
+   * Saves a description when a save is asked for or the page may be going. Returns the column's text
+   * when the board keeps what was typed in another way, such as a list line as a card.
+   */
+  const describeOnTheWayOut = (event: Event, key: string, value: string | undefined) => {
+    const wrote = value !== undefined && describe(key, value);
+    if (event.type !== SAVE_NOW_EVENT) sendOnLeave(event, [title]);
+    if (!wrote) return;
+    const kept = findColumnText(parseBoard(readSource(wiki, title)), key);
+    return kept === value.trim() ? undefined : kept;
+  };
+  const finishDescribing = (key: string, index: number, value: string | undefined) => {
+    if (value !== undefined) describe(key, value);
     setDescribing(null);
     rescueFocus(() => columnMenuButton(index));
   };
@@ -525,6 +541,7 @@ function BoardColumns({ title, wiki, Tiddler, navigate, renderText }: BoardViewP
             Tiddler={Tiddler}
             label={`Description of ${column.name}`}
             onDone={(value) => finishDescribing(column.key, index, value)}
+            onLeave={(event, value) => describeOnTheWayOut(event, column.key, value)}
             onSave={(value) => describeSoFar(column.key, value)}
             renderText={renderText}
             text={column.text}

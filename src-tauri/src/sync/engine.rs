@@ -275,6 +275,11 @@ pub trait LocalSide {
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError>;
     /// Records a row that cannot be opened and moves the cursor past it.
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
+    /// Whether an older version may have left notes of this wiki unqueued.
+    fn needs_backfill(&mut self) -> Result<bool, SyncError>;
+    /// Called when it does and a member who may write has pulled every row.
+    /// `first_writer` is the device that wrote the server's first row.
+    fn pulled_all(&mut self, first_writer: Uuid) -> Result<(), SyncError>;
 }
 
 pub struct PushBatch {
@@ -371,10 +376,48 @@ pub fn run_round(
         report.pulled += opened.len();
         if rows.len() < limit {
             report.window_closed = remote.window_closed(crypto.wiki_id)?;
+            // A closed window hides rows, so this was not a full pull.
+            if !report.view_only && !report.window_closed {
+                // The round's writes are done, so its report must still get out.
+                if let Err(error) = repair(local, remote, crypto) {
+                    log::warn!("sync: repair failed, the next round retries: {error:?}");
+                }
+            }
             return Ok(report);
         }
         limit = (limit * 2).min(batch_size);
     }
+}
+
+/// Queues what an older version left unqueued, if it may have.
+fn repair(
+    local: &mut dyn LocalSide,
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+) -> Result<(), SyncError> {
+    if local.needs_backfill()? {
+        if let Some(device) = first_writer(remote, crypto)? {
+            local.pulled_all(device)?;
+        }
+    }
+    Ok(())
+}
+
+/// The device that wrote the server's first row. `None` while there is no row
+/// to tell by; a nil id if the row can never be opened.
+fn first_writer(remote: &dyn Remote, crypto: &WikiCrypto) -> Result<Option<Uuid>, SyncError> {
+    let rows = remote.pull(crypto.wiki_id, 0, 1)?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let opened = crypto
+        .key_for(row.key_version, row.sync_id)
+        .and_then(|key| open_row(crypto, key, crypto.wiki_id.as_bytes(), row));
+    Ok(match opened {
+        Ok((change, _, _)) => Some(change.hlc.device),
+        Err(SyncError::Corrupt(_)) => Some(Uuid::nil()),
+        Err(_) => None,
+    })
 }
 
 /// Encrypts up to `limit` queued changes for `wiki_root`.
@@ -640,6 +683,14 @@ struct ConnLocal<'a> {
 }
 
 impl LocalSide for ConnLocal<'_> {
+    fn needs_backfill(&mut self) -> Result<bool, SyncError> {
+        Ok(false)
+    }
+
+    fn pulled_all(&mut self, _: Uuid) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(self.conn)?)
     }

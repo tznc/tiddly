@@ -181,6 +181,18 @@ describe("SyncPanel", () => {
     expect(await screen.findByText("Device linked. It can now sync your wikis.")).toBeTruthy();
   });
 
+  it("says nothing when you say no to linking in the app's own dialog", async () => {
+    const a = actions();
+    a.approveLink = vi.fn(() => Promise.reject(new Error("declined: you did not confirm")));
+    const { user } = renderPanel(withStatus({ linkedWikiId: "w1" }), a);
+    await user.click(screen.getByRole("button", { name: "Link a new device" }));
+    await user.type(screen.getByLabelText("Code shown on the new device"), "abcd efgh jkmn");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(a.approveLink).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Device linked. It can now sync your wikis.")).toBeNull();
+  });
+
   it("turns sync on for the open wiki", async () => {
     const { a, user } = renderPanel(withStatus({}));
     await user.click(await screen.findByRole("button", { name: "Turn on sync for this wiki" }));

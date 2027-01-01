@@ -71,7 +71,11 @@ It gets `attributes`, `assets`, `wiki.filter` and `wiki.get`, and it cannot chan
 - When a plugin runs but shows nothing, the preview says so.
 - Tiddly stops loops that do not end. Code that builds such a loop from text can still freeze the app. Your draft stays, and its preview is paused when you open it again.
 
-The preview is a sandboxed frame. It cannot read or change your notes. A web link does not open there: the console shows its address. When the plugin is on, a web link opens in your system browser.
+The preview is a sandboxed frame. It cannot read or change your notes.
+
+At first, the preview has no network: requests fail, and images, media and fonts from the web do not load. The console shows what it blocked. Turn on **Allow network** to let the preview use the network until you close the plugin. Do this only for code that you trust. A plugin that is on can always use the network.
+
+A web link does not open there: the console shows its address. When the plugin is on, a web link opens in your system browser.
 
 ## Turn it on
 

@@ -125,10 +125,33 @@ function addDays(dayKey: string, days: number): string {
   return Number.isNaN(time) ? dayKey : new Date(time).toISOString().slice(0, 10);
 }
 
-/** Moves the start date and takes the end date along. */
-export function moveStart(form: EventFormState, date: string): EventFormState {
-  const days = (Date.parse(date) - Date.parse(form.date)) / DAY_MS;
-  return { ...form, date, endDate: addDays(form.endDate, days) };
+type EventStart = Pick<EventFormState, "date" | "startTime">;
+
+/** Wall-clock time as if it were UTC, for the same reason as `addDays`. */
+const wallTime = (date: string, time: string) => Date.parse(`${date}T${time}Z`);
+
+/** Moves the start and takes the end along. `fromTime` is the last complete start time. */
+export function moveStart(form: EventFormState, next: Partial<EventStart>, fromTime = form.startTime): EventFormState {
+  const moved = { ...form, ...next };
+  const shift = wallTime(moved.date, moved.startTime) - wallTime(form.date, fromTime);
+  const end = wallTime(form.endDate, form.endTime) + shift;
+  if (Number.isNaN(end)) {
+    const days = (Date.parse(moved.date) - Date.parse(form.date)) / DAY_MS;
+    return { ...moved, endDate: addDays(form.endDate, days) };
+  }
+  const [endDate, endTime] = new Date(end).toISOString().split("T") as [string, string];
+  return { ...moved, endDate, endTime: endTime.slice(0, 5) };
+}
+
+const TIME_KEYS = ["date", "endDate", "startTime", "endTime", "allDay"] as const;
+
+const sameTimes = (a: EventFormState, b: EventFormState) => TIME_KEYS.every((k) => a[k] === b[k]);
+
+/** An all-day event can end on the day it starts; a timed one must end later. */
+function endsTooEarly(form: EventFormState): boolean {
+  if (form.allDay) return form.endDate < form.date;
+  const end = `${form.endDate}T${form.endTime || form.startTime || "10:00"}`;
+  return end <= `${form.date}T${form.startTime || "09:00"}`;
 }
 
 /** Today starts at the next full hour, at latest 23:00; other days at 09:00. */
@@ -143,9 +166,9 @@ function defaultTimes(date: string): Pick<EventFormState, "startTime" | "endTime
 /** Sets the date of a new event. Times the user has not changed follow it. */
 export function withDate(form: EventFormState, date: string): EventFormState {
   const untouched = form.startTime === form.filled?.startTime && form.endTime === form.filled.endTime;
-  if (!untouched) return moveStart(form, date);
+  if (!untouched) return moveStart(form, { date });
   const filled = defaultTimes(date);
-  return { ...moveStart(form, date), ...filled, filled };
+  return { ...moveStart(form, { date }), ...filled, filled };
 }
 
 export function blankForm(dayKey = formatDayKeyLocal(new Date())): EventFormState {
@@ -191,11 +214,7 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
   const title = form.title.trim() || "Untitled event";
   const before = previous ? formFromEvent(previous) : null;
   // An untouched time keeps its stored form: UTC marker, seconds.
-  if (
-    previous &&
-    before &&
-    (["date", "endDate", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])
-  ) {
+  if (previous && before && sameTimes(form, before)) {
     return {
       title,
       start: previous.start,
@@ -232,6 +251,8 @@ interface EventDialogProps {
   open: boolean;
   form: EventFormState;
   isEditing: boolean;
+  /** The form as it opened on an existing event, or null for a new one. */
+  opened: EventFormState | null;
   error: string | null;
   onChange: (form: EventFormState) => void;
   onCancel: () => void;
@@ -243,19 +264,28 @@ function EventDialog({
   open,
   form,
   isEditing,
+  opened,
   error,
   onChange,
   onCancel,
   onSubmit,
   onDelete,
 }: EventDialogProps): ReactElement {
+  const lastTime = useRef(form.startTime);
+  const changeStart = (next: Partial<EventStart>) => {
+    // The time field reads "" while it is half typed.
+    lastTime.current = form.startTime || lastTime.current;
+    onChange(moveStart(form, next, lastTime.current));
+  };
+  // Untouched times keep their stored values, which can be in order when their clock times are not (autumn DST).
+  const invalid = !(opened && sameTimes(form, opened)) && endsTooEarly(form);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
         </DialogHeader>
-        <form className="flex min-h-0 flex-col" onSubmit={onSubmit}>
+        <form className="flex min-h-0 flex-col" onSubmit={(e) => (invalid ? e.preventDefault() : onSubmit(e))}>
           <DialogBody className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-title">
@@ -285,7 +315,7 @@ function EventDialog({
                 <span className="mb-1 block text-xs font-semibold text-muted-foreground">Starts</span>
                 <DateField
                   label="Starts"
-                  onChange={(date) => onChange((isEditing ? moveStart : withDate)(form, date))}
+                  onChange={(date) => (isEditing ? changeStart({ date }) : onChange(withDate(form, date)))}
                   value={form.date}
                 />
               </div>
@@ -298,7 +328,7 @@ function EventDialog({
                     id="cal-start"
                     type="time"
                     value={form.startTime}
-                    onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
+                    onChange={(e) => changeStart({ startTime: e.currentTarget.value })}
                   />
                 </div>
               )}
@@ -328,6 +358,11 @@ function EventDialog({
                 </div>
               )}
             </div>
+            {invalid ? (
+              <p role="alert" className="text-xs text-destructive">
+                End must be after start
+              </p>
+            ) : null}
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-location">
@@ -704,14 +739,18 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const draft = formToDraft(form);
     const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
     wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
+    return null;
   };
 
-  /** Writes only what the user changed in the form; false when the event is gone. */
-  const updateEvent = (from: string): boolean => {
+  /** Writes only what the user changed in the form. Returns why it saved nothing, or null. */
+  const updateEvent = (from: string): string | null => {
     const event = parseCalendarEvent(from, wiki.getFields(from) ?? {});
-    if (!event) return false;
+    if (!event) return "This event was deleted or renamed while you were editing it. Nothing was saved.";
     const current = formFromEvent(event);
-    const draft = formToDraft(applyEdits(openedForm, form, current), event);
+    const merged = applyEdits(openedForm, form, current);
+    // The user's times over times changed meanwhile can put the end before the start.
+    if (!sameTimes(form, openedForm) && endsTooEarly(merged)) return "End must be after start";
+    const draft = formToDraft(merged, event);
     const title =
       form.title === openedForm.title ? from : uniqueEventTitle(draft.title, new Set(wiki.listTitles()), from);
     const fields = changedFields(
@@ -725,14 +764,14 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
       wiki.deleteTiddler(from);
       wiki.relinkTiddler(from, title);
     }
-    return true;
+    return null;
   };
 
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    if (!editingTitle) createEvent();
-    else if (!updateEvent(editingTitle)) {
-      setSaveError("This event was deleted or renamed while you were editing it. Nothing was saved.");
+    const error = editingTitle ? updateEvent(editingTitle) : createEvent();
+    if (error) {
+      setSaveError(error);
       return;
     }
     setDialogOpen(false);
@@ -909,6 +948,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         open={dialogOpen}
         form={form}
         isEditing={editingTitle !== null}
+        opened={editingTitle === null ? null : openedForm}
         error={saveError}
         onChange={setForm}
         onCancel={closeDialog}

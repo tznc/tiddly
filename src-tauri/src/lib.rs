@@ -38,6 +38,7 @@ mod browser;
 pub mod catalog;
 mod cite;
 mod cite_sources;
+mod confirm;
 pub mod docs;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -68,13 +69,11 @@ mod zotero;
 use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
-mod terminal;
 mod workflows;
 
 pub use ai::{AiProvider, AiProviderStatus, AiRunInfo, AiRunRequest, AiState};
 pub use ai_hosted::{AiUsage, HostedModel};
 pub use ai_keys::{AiKeyStatus, ByokProvider};
-pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 
 pub type TwFields = BTreeMap<String, String>;
 
@@ -163,6 +162,8 @@ pub struct AppHost {
     workflows_enabled: AtomicBool,
     sync: Mutex<sync::session::SyncSession>,
     secrets: sync::session::FileSecretStore,
+    /// Asks the user before an action that a plugin must not take by itself.
+    confirm: confirm::Confirmer,
 }
 
 impl AppHost {
@@ -205,6 +206,8 @@ fn init_test_state() -> AppHost {
         workflows_enabled: AtomicBool::new(false),
         sync: Mutex::default(),
         secrets: sync::session::FileSecretStore::new(data_root_secrets),
+        // The tests that call commands through this bridge agree to each question.
+        confirm: confirm::Confirmer::new(|_, _| true),
     }
 }
 
@@ -1770,22 +1773,51 @@ fn plugin_review(
 
 /// Approves a plugin pack so it loads at the next boot, if its content still has the `hash`
 /// that `plugin_review` returned. Shell-only: only the review dialog calls it, never the
-/// iframe or an agent tool.
-#[tauri::command]
+/// iframe or an agent tool. The user agrees in a native dialog first.
+#[tauri::command(async)]
 fn approve_plugin(
     title: String,
     hash: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<()> {
-    let label = window_label_from_invoke(window_label);
-    let wiki_root = invocation_wiki_root(&state, &label)?;
-    let key = plugin_approval_keys(&state, &wiki_root)?[0];
+    approve_pack(
+        &state,
+        &window_label_from_invoke(window_label),
+        &title,
+        &hash,
+    )
+}
+
+fn approve_pack(state: &AppHost, label: &str, title: &str, hash: &str) -> AppResult<()> {
+    let wiki_root = invocation_wiki_root(state, label)?;
+    // No question about content the user did not review.
+    let reviewed = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .wiki_store_for_invocation(label)?
+        .plugin_review(title)?;
+    if reviewed.hash != hash {
+        return Err(format!("{title} changed after it was reviewed"));
+    }
+    state.confirm.require(
+        &format!(
+            "Approve the plugin \"{}\"?\n\nAfter a reload it runs in your wiki with the same \
+             access as Tiddly. If it has JavaScript, it can run code on this device.",
+            confirm::one_line(title)
+        ),
+        "Approve plugin",
+    )?;
+    if invocation_wiki_root(state, label)? != wiki_root {
+        return Err("The window opened another wiki. Nothing was approved.".into());
+    }
+    let key = plugin_approval_keys(state, &wiki_root)?[0];
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let (approval_title, before, after) = {
-        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let before = store.approval_for(&key, &title);
-        let approval_title = store.approve_plugin(&key, &title, &hash)?;
+        let store = core.wiki_store_for_invocation_mut(label)?;
+        let before = store.approval_for(&key, title);
+        let approval_title = store.approve_plugin(&key, title, hash)?;
         let after = store.get_tiddler(&approval_title)?;
         (approval_title, before, after)
     };
@@ -2931,8 +2963,11 @@ pub fn run() {
                 workflows_enabled: AtomicBool::new(false),
                 sync: Mutex::default(),
                 secrets,
+                #[cfg(not(feature = "e2e"))]
+                confirm: confirm::Confirmer::native(app.handle().clone()),
+                #[cfg(feature = "e2e")]
+                confirm: e2e::confirmer(app.handle()),
             });
-            app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
             let handle = app.handle().clone();
             let executor: Arc<tool_channel::Executor> = Arc::new(move |label: &str, request| {
@@ -3305,11 +3340,6 @@ pub fn run() {
         set_workflows_enabled,
         workflow_run_now,
         workflow_history,
-        terminal::terminal_spawn,
-        terminal::terminal_write,
-        terminal::terminal_resize,
-        terminal::terminal_kill,
-        terminal::terminal_list,
         ai::ai_run,
         ai::ai_cancel,
         ai::ai_provider_status,

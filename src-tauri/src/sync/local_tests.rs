@@ -391,3 +391,13 @@ fn a_save_that_fails_to_queue_leaves_no_trace_and_is_queued_on_retry() {
     assert_eq!(merged["text"], "hello");
     assert_eq!(merged["caption"], "c");
 }
+
+#[test]
+fn two_folders_of_one_wiki_are_never_backfilled() {
+    let conn = conn();
+    let sql = "INSERT INTO sync_links (wiki_root, remote_wiki_id) VALUES (?1, 'w')";
+    conn.execute(sql, [ROOT]).unwrap();
+    assert!(needs_backfill(&conn, ROOT).unwrap());
+    conn.execute(sql, ["/other"]).unwrap();
+    assert!(!needs_backfill(&conn, ROOT).unwrap());
+}
