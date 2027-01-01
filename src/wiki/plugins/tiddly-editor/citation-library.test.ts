@@ -55,7 +55,7 @@ describe("the library behind the citation menu", () => {
   it("is read once while the menu is open, however much is typed", async () => {
     const api = bridge();
     await type(await make(), "[@memory");
-    expect(rows()[0]).toBe("Memory");
+    expect(rows()[0]).toBe("Memory@smith2024");
     expect(api.cite_library).toHaveBeenCalledTimes(1);
     expect(api.cite_sources).toHaveBeenCalledTimes(1);
   });
@@ -68,7 +68,7 @@ describe("the library behind the citation menu", () => {
     expect(rows()).toEqual([]);
     api.library = [{ id: "lee2020", title: "Margins" }];
     await type(editor, "[@m");
-    expect(rows()[0]).toBe("Margins");
+    expect(rows()[0]).toBe("Margins@lee2020");
     expect(api.cite_library).toHaveBeenCalledTimes(2);
   });
 
@@ -80,7 +80,7 @@ describe("the library behind the citation menu", () => {
     editor.view.dom.blur();
     editor.view.dom.dispatchEvent(new FocusEvent("focus"));
     await type(editor, "a");
-    expect(rows()[0]).toBe("Margins");
+    expect(rows()[0]).toBe("Margins@lee2020");
   });
 
   it("is read once when typing is faster than the load", async () => {
@@ -91,7 +91,7 @@ describe("the library behind the citation menu", () => {
     await type(editor, "[@memo");
     answer(api.library);
     await settle();
-    expect(rows()[0]).toBe("Memory");
+    expect(rows()[0]).toBe("Memory@smith2024");
     expect(api.cite_library).toHaveBeenCalledTimes(1);
   });
 
@@ -103,7 +103,7 @@ describe("the library behind the citation menu", () => {
     await type(editor, "[@");
     expect(rows()[0]).toBe("No matching sources");
     await type(editor, "m");
-    expect(rows()[0]).toBe("Memory");
+    expect(rows()[0]).toBe("Memory@smith2024");
   });
 
   it("is asked for again when the source list fails", async () => {
