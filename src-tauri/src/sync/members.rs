@@ -1,0 +1,148 @@
+//! The owner's signed member list and what this device remembers about it.
+//! The server stores the list and cannot forge it.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::crypto::{CryptoResult, KEY_LEN};
+use super::identity::{verify, IdentityKey, SIGNATURE_LEN};
+use super::session::SecretStore;
+
+const LIST_DOMAIN: &[u8] = b"tiddly/sync/member-list/v1";
+const TRUST_PREFIX: &str = "wiki-trust-";
+const RECORD_LEN: usize = 16 + 1 + KEY_LEN;
+
+pub const OWNER: u8 = 0;
+pub const EDITOR: u8 = 1;
+pub const VIEWER: u8 = 2;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub user_id: Uuid,
+    pub role: u8,
+    pub identity: [u8; KEY_LEN],
+}
+
+/// A member list as the server stores it.
+#[derive(Clone, Debug)]
+pub struct SignedList {
+    pub version: u32,
+    pub signed_by: Uuid,
+    pub members: Vec<u8>,
+    pub signature: [u8; SIGNATURE_LEN],
+}
+
+pub fn encode(members: &[Member]) -> Vec<u8> {
+    let mut sorted: Vec<&Member> = members.iter().collect();
+    sorted.sort_by_key(|m| m.user_id);
+    let record = |m: &Member| [m.user_id.as_bytes().as_slice(), &[m.role], &m.identity].concat();
+    sorted.into_iter().flat_map(record).collect()
+}
+
+/// Accepts only what [`encode`] writes, with `owner` as the one owner.
+pub fn decode(blob: &[u8], owner: Uuid) -> CryptoResult<Vec<Member>> {
+    let (records, rest) = blob.as_chunks::<RECORD_LEN>();
+    let members: Vec<Member> = records
+        .iter()
+        .map(|r| Member {
+            user_id: Uuid::from_bytes(r[..16].try_into().expect("16 bytes")),
+            role: r[16],
+            identity: r[17..].try_into().expect("32 bytes"),
+        })
+        .collect();
+    let mut owners = members.iter().filter(|m| m.role == OWNER);
+    let one_owner = owners.next().is_some_and(|m| m.user_id == owner) && owners.next().is_none();
+    if !rest.is_empty()
+        || !members.windows(2).all(|w| w[0].user_id < w[1].user_id)
+        || members.iter().any(|m| m.role > VIEWER)
+        || !one_owner
+    {
+        return Err("the member list is malformed".into());
+    }
+    Ok(members)
+}
+
+fn message(wiki_id: Uuid, version: u32, owner: Uuid, blob: &[u8]) -> Vec<u8> {
+    let (wiki, version) = (wiki_id.as_bytes(), version.to_be_bytes());
+    [wiki.as_slice(), &version, owner.as_bytes(), blob].concat()
+}
+
+pub fn sign_list(
+    identity: &IdentityKey,
+    wiki_id: Uuid,
+    version: u32,
+    owner: Uuid,
+    members: &[Member],
+) -> SignedList {
+    let blob = encode(members);
+    let signature = identity.sign(LIST_DOMAIN, &message(wiki_id, version, owner, &blob));
+    SignedList {
+        version,
+        signed_by: owner,
+        members: blob,
+        signature,
+    }
+}
+
+/// What this device last verified about a wiki. It only moves forward.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct WikiTrust {
+    pub owner: Option<Uuid>,
+    pub list_version: u32,
+}
+
+/// The list's members, after checking it against what is remembered and
+/// against its owner's signature. `None` is a wiki that never had a list.
+/// Whether the identities are the expected ones is the caller's check.
+pub fn open_list(
+    wiki_id: Uuid,
+    list: Option<&SignedList>,
+    trust: WikiTrust,
+) -> CryptoResult<Option<Vec<Member>>> {
+    let Some(list) = list else {
+        return match trust.list_version {
+            0 => Ok(None),
+            _ => Err("the server no longer shows this wiki's member list".into()),
+        };
+    };
+    if trust.owner.is_some_and(|owner| owner != list.signed_by) {
+        return Err("the member list is not signed by the wiki's owner".into());
+    }
+    if list.version < trust.list_version {
+        return Err("the server shows an old member list".into());
+    }
+    let members = decode(&list.members, list.signed_by)?;
+    let owner = members.iter().find(|m| m.role == OWNER).expect("decoded");
+    let signed = message(wiki_id, list.version, list.signed_by, &list.members);
+    verify(&owner.identity, LIST_DOMAIN, &signed, &list.signature)?;
+    Ok(Some(members))
+}
+
+fn all_trust(secrets: &dyn SecretStore, me: Uuid) -> CryptoResult<HashMap<Uuid, WikiTrust>> {
+    let Some(bytes) = secrets.get(&format!("{TRUST_PREFIX}{me}"))? else {
+        return Ok(HashMap::new());
+    };
+    serde_json::from_slice(&bytes).map_err(|e| format!("remembered wikis are corrupt: {e}"))
+}
+
+pub fn trust(secrets: &dyn SecretStore, me: Uuid, wiki_id: Uuid) -> CryptoResult<WikiTrust> {
+    Ok(all_trust(secrets, me)?.remove(&wiki_id).unwrap_or_default())
+}
+
+/// Call only with a verified or self-signed list.
+pub fn remember(
+    secrets: &dyn SecretStore,
+    me: Uuid,
+    wiki_id: Uuid,
+    owner: Uuid,
+    list_version: u32,
+) -> CryptoResult<()> {
+    let mut all = all_trust(secrets, me)?;
+    let trust = all.entry(wiki_id).or_default();
+    trust.owner = trust.owner.or(Some(owner));
+    trust.list_version = trust.list_version.max(list_version);
+    let bytes = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
+    secrets.set(&format!("{TRUST_PREFIX}{me}"), &bytes)
+}

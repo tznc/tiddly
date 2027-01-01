@@ -301,3 +301,34 @@ fn set_wiki_metadata_posts_hex_ciphertext() {
         serde_json::json!({ "p_wiki_id": id, "p_key_version": 3, "p_ciphertext": "\\xdead" })
     );
 }
+
+#[test]
+fn a_member_list_is_read_and_published_as_bytes() {
+    let wiki = Uuid::from_u128(1);
+    let signature = super::supabase::bytea(&[9; 64]);
+    let row = format!(
+        r#"[{{"version":3,"signed_by":"{wiki}","members":"\\x0102","signature":{}}}]"#,
+        serde_json::json!(signature)
+    );
+    let (remote, _) = fake_remote(reply(200, &row));
+    let list = remote.fetch_member_list(wiki).unwrap().unwrap();
+    assert_eq!((list.version, list.members.clone()), (3, vec![1, 2]));
+    assert_eq!(list.signature, [9; 64]);
+    let (remote, _) = fake_remote(reply(200, "[]"));
+    assert!(remote.fetch_member_list(wiki).unwrap().is_none());
+
+    let (remote, http) = fake_remote(reply(204, ""));
+    remote.sign_wiki_members(wiki, &list).unwrap();
+    let (req, _) = only_request(&http);
+    assert!(req.url.ends_with("/rpc/sign_wiki_members"), "{}", req.url);
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "p_wiki_id": wiki,
+            "p_list_version": 3,
+            "p_members": "\\x0102",
+            "p_list_signature": signature,
+        })
+    );
+}

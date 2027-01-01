@@ -20,6 +20,7 @@ use super::engine::{Remote, RemoteRow, SyncError, MAX_PAYLOAD_BYTES};
 use super::http::UreqHttp;
 use super::http::{Http, HttpRequest, HttpResponse, BODY_TOO_LARGE, MAX_BODY_BYTES};
 use super::identity::{DeviceCert, DevicePublic};
+use super::members::SignedList;
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
 const ASSET_BUCKET: &str = "wiki-assets";
@@ -30,6 +31,14 @@ const MAX_ROW_BODY_BYTES: u64 = 2 * MAX_PAYLOAD_BYTES as u64 + 64 * 1024;
 
 /// A linked device's answer to a link request: two raw byte payloads.
 pub type LinkAnswer = (Vec<u8>, Vec<u8>);
+
+/// `args` with the signed member list added.
+fn with_list(mut args: Value, list: &SignedList) -> Value {
+    args["p_list_version"] = json!(list.version);
+    args["p_members"] = json!(bytea(&list.members));
+    args["p_list_signature"] = json!(bytea(&list.signature));
+    args
+}
 
 pub struct SupabaseRemote {
     rest_url: String,
@@ -450,6 +459,35 @@ impl SupabaseRemote {
             .into_iter()
             .map(|r| r.user_id)
             .collect())
+    }
+
+    pub fn fetch_member_list(&self, wiki_id: Uuid) -> Result<Option<SignedList>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            version: u32,
+            signed_by: Uuid,
+            members: String,
+            signature: String,
+        }
+        let path = format!(
+            "wiki_member_lists?select=version,signed_by,members,signature&wiki_id=eq.{wiki_id}"
+        );
+        let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
+            return Ok(None);
+        };
+        Ok(Some(SignedList {
+            version: row.version,
+            signed_by: row.signed_by,
+            members: from_bytea(&row.members).map_err(SyncError::Corrupt)?,
+            signature: fixed(&row.signature)?,
+        }))
+    }
+
+    /// Publishes the owner's next member list.
+    pub fn sign_wiki_members(&self, wiki_id: Uuid, list: &SignedList) -> Result<(), SyncError> {
+        let body = with_list(json!({ "p_wiki_id": wiki_id }), list);
+        self.post_json("rpc/sign_wiki_members", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// By the version that sealed it: the rotation point and the sealed
