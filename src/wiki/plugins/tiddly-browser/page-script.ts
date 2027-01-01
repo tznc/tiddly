@@ -160,23 +160,44 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     return describeRange(page(), selection.getRangeAt(0));
   };
 
-  /** The text whose lines start in a box on the screen. */
+  /** The element that lays out a line, past its inline elements. */
+  const blockOf = (node: Node) => {
+    let element = node.parentElement!;
+    while (element.parentElement && getComputedStyle(element).display === "inline") element = element.parentElement;
+    return element;
+  };
+
+  /** The text of the lines that start level with a box on the screen and lie in it from side to side. */
   const placeIn = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }): Place | null => {
     index = null;
     const { text, range } = page();
-    let [first, last] = [-1, -1];
+    const isAcross = (rect: DOMRect) => {
+      const overlap = Math.min(rect.right, x + width) - Math.max(rect.left, x);
+      return overlap > 0 && overlap >= Math.min(rect.width, width) / 2;
+    };
+    // A reference takes all the text between its ends, so another column has to end the run of lines.
+    let run: [number, number] | null = null;
+    let longest: [number, number] | null = null;
     let start = 0;
     for (const line of text.split("\n")) {
       if (line) {
-        const box = range(start, start + 1).getBoundingClientRect();
-        if (box.height > 0 && box.top >= y - 1 && box.top < y + height && box.left < x + width) {
-          if (first < 0) first = start;
-          last = start + line.length;
+        const first = range(start, start + 1);
+        const { top, height: tall } = first.getBoundingClientRect();
+        if (tall > 0 && top >= y - 1 && top < y + height) {
+          if (isAcross(range(start, start + line.length).getBoundingClientRect())) {
+            run = [run?.[0] ?? start, start + line.length];
+            if (!longest || run[1] - run[0] > longest[1] - longest[0]) longest = run;
+          } else {
+            // A short line of the same column is beside the box, but its block is not. Text kept off the
+            // screen or in a hairline box for screen readers is no column.
+            const block = blockOf(first.startContainer).getBoundingClientRect();
+            if (block.width > 1 && block.right > 0 && block.left < innerWidth && !isAcross(block)) run = null;
+          }
         }
       }
       start += line.length + 1;
     }
-    return first < 0 ? null : describeRange(page(), range(first, last));
+    return longest && describeRange(page(), range(...longest));
   };
 
   /** The part of the page that a picture of the screen holds. A pinch zoom shows, and pictures, less. */

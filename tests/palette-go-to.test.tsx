@@ -35,7 +35,12 @@ it("goes to a page, opens Settings and switches the theme from the command palet
   const posted = vi.spyOn(win.parent, "postMessage").mockImplementation(() => {});
   const openPalette = async () => {
     act(() => void win.dispatchEvent(new win.Event("tiddly-ui-cmdk-open")));
-    return within(await session.iframeQueries.findByRole("dialog", { name: "Command Menu" }));
+    const clickable = await waitFor(() => {
+      const dialog = session.iframeQueries.getByRole("dialog", { name: "Command Menu" });
+      expect(dialog.style.pointerEvents).toBe("auto");
+      return dialog;
+    });
+    return within(clickable);
   };
   const run = async (query: string, row: string) => {
     const palette = await openPalette();

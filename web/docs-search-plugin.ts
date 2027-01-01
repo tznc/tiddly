@@ -31,6 +31,7 @@ export default function docsSearch(): Plugin {
           const body = source
             .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
             .replace(/^import .*$/gm, "")
+            .replace(/^<[A-Z]\w* .*\/>$/gm, "")
             .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
             .replace(/```\w*|`|\*\*|^#+ /gm, "")
             .replace(/\s+/g, " ")
