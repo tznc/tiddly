@@ -8,7 +8,7 @@ sidebar_label: "Dashboards"
 
 Add a card to the Home grid with a tagged tiddler. The grid includes both ordinary and shadow tiddlers.
 
-**Plugin**  `$:/plugins/tiddly-dashboard`
+**Plugin**  `$:/plugins/tiddly-app-dashboard`
 
 **Documented card tag** · The grid needs the Dashboards plugin. Transclude the card body in an ordinary tiddler to test its content independently.
 
@@ -25,7 +25,7 @@ type: text/vnd.tiddlywiki
 <$tile list="[tag[Book]]" title="To read" size="wide"/>
 <$tile note="Weekly plan"/>
 <$tile links="[[Reading list]] https://example.com" title="Links"/>
-<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>
+<$tile show="$:/plugins/tiddly-app-inbox/ui/HomeWidget"/>
 </$tiddly-dashboard>
 ```
 
@@ -89,12 +89,12 @@ Tag a note `Reading` to make it appear in the card. If a tiddler named `Reading`
 
 ## Names from before the rename
 
-This plugin was `$:/plugins/tiddly-home`. These names stay, because saved wikis and other plugins use them, and because an older version of the app may open the same wiki.
+This plugin was `$:/plugins/tiddly-home`. These names keep `home`, because saved wikis and other plugins use them, and because an older version of the app may open the same wiki.
 
 | Name | Why it stays |
 | --- | --- |
-| `$:/plugins/tiddly-home/ui/HomeView` | The Home page. Saved links and the list of open tiddlers point to it. |
-| `$:/plugins/tiddly-home/widgets/notes` | The Notes card. Hiding a card saves a copy under this title. |
+| `$:/plugins/tiddly-app-home/ui/HomeView` | The Home page. Saved links and the list of open tiddlers point to it. |
+| `$:/plugins/tiddly-app-home/widgets/notes` | The Notes card. Hiding a card saves a copy under this title. |
 | `$:/tags/HomeWidget`, `$:/tags/HomeWidgetHidden`, `home-widget-priority` | Other plugins and saved copies use them. |
 | `<$tiddly-home-grid/>` | Another name for `<$tiddly-dashboard/>`. |
 | `$:/config/Plugins/Disabled/$:/plugins/tiddly-home` | Turns the Dashboards plugin off. Settings writes this title, so an older version obeys it too. |
@@ -103,7 +103,7 @@ This plugin was `$:/plugins/tiddly-home`. These names stay, because saved wikis 
 
 Create two cards with the same numeric priority and different titles. Swapping their captions should leave their relative order unchanged. To hide a bundled card, add the hidden tag to a local copy. [Remove the override](../../advanced/shadows.md) to recover the bundled definition.
 
-Widget module in this build — `$:/plugins/tiddly-dashboard/dashboard.js`.
+Widget module in this build — `$:/plugins/tiddly-app-dashboard/dashboard.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/7c238d25ad9c1c6bd1f40b3d38934d7864acdf80/src/wiki/plugins/tiddly-dashboard/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/7c238d25ad9c1c6bd1f40b3d38934d7864acdf80/tests/bundler.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

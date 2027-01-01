@@ -1,5 +1,5 @@
-title: $:/plugins/tiddly-canvas/ui/ViewTemplateBodyFilter
+title: $:/plugins/tiddly-app-canvas/ui/ViewTemplateBodyFilter
 tags: $:/tags/ViewTemplateBodyFilter
-list-before: $:/plugins/tiddly-editor/ViewTemplateBodyFilter
+list-before: $:/plugins/tiddly-app-editor/ViewTemplateBodyFilter
 
-[all[current]is[tiddler]tag[$:/tags/Canvas]then[$:/plugins/tiddly-canvas/ui/ViewTemplateBody]]
+[all[current]is[tiddler]tag[$:/tags/Canvas]then[$:/plugins/tiddly-app-canvas/ui/ViewTemplateBody]]

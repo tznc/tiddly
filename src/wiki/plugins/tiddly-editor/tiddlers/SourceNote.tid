@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-editor/SourceNote
+title: $:/plugins/tiddly-app-editor/SourceNote
 
 \whitespace trim
 \procedure source-button(label, param, note, row)

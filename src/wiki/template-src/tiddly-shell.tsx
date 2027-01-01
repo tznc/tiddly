@@ -744,7 +744,7 @@ function Header({
         )}
       </nav>
       <div className="tb-spacer" />
-      {$tw.wiki.isShadowTiddler("$:/plugins/tiddly-cmdk/cmdk.js") && (
+      {$tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-cmdk/cmdk.js") && (
         <button
           className="tb-search [-webkit-app-region:no-drag]"
           onClick={openCmdk}
@@ -1578,7 +1578,7 @@ const hasAgents = (): boolean => $tw.wiki.isShadowTiddler(BOARD_VIEW_TITLE);
 const hasAgentHost = (): boolean =>
   (window as Window & { __TW_TAURI_BRIDGE__?: { has_ai?: boolean } }).__TW_TAURI_BRIDGE__?.has_ai !== false;
 
-const hasAgentBoard = (): boolean => hasAgents() && $tw.wiki.isShadowTiddler("$:/plugins/tiddly-board/board.js");
+const hasAgentBoard = (): boolean => hasAgents() && $tw.wiki.isShadowTiddler("$:/plugins/tiddly-app-board/board.js");
 
 const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));

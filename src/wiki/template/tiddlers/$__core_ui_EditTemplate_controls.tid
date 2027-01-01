@@ -9,10 +9,10 @@ tags: $:/tags/EditTemplate
 		<$list filter="[all[shadows+tiddlers]tag[$:/tags/EditToolbar]!has[draft.of]]" variable="listItem">
 			<$let tv-config-toolbar-class={{{ [enlist<tv-config-toolbar-class>] [<listItem>encodeuricomponent[]addprefix[tc-btn-]] +[join[ ]] }}}>
 				<$reveal type="nomatch" state=<<config-title>> text="hide">
-					<%if [<listItem>match[$:/core/ui/Buttons/delete]then<currentTiddler>get[draft.of]is[tiddler]!is[system]then[$:/plugins/tiddly-trash/ui/ButtonMoveToTrash]get[tags]] %>
+					<%if [<listItem>match[$:/core/ui/Buttons/delete]then<currentTiddler>get[draft.of]is[tiddler]!is[system]then[$:/plugins/tiddly-app-trash/ui/ButtonMoveToTrash]get[tags]] %>
 						<$button tooltip="Move to trash" aria-label="Move to trash" class=<<tv-config-toolbar-class>>>
 							<$action-movetotrash $tiddler=<<currentTiddler>>/>
-							<%if [<tv-config-toolbar-icons>match[yes]] %><$transclude $tiddler="$:/plugins/tiddly-trash/images/trash" size="22pt"/><%endif%>
+							<%if [<tv-config-toolbar-icons>match[yes]] %><$transclude $tiddler="$:/plugins/tiddly-app-trash/images/trash" size="22pt"/><%endif%>
 							<%if [<tv-config-toolbar-text>match[yes]] %><span class="tc-btn-text">Move to trash</span><%endif%>
 						</$button>
 					<%else%>

@@ -125,9 +125,9 @@ describe("shell scans cache", () => {
     expect(scans.deadlineCount()).toBe(0);
     vi.setSystemTime(new Date(2030, 4, 20, 12));
     expect(scans.deadlineCount()).toBe(1);
-    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
+    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org", text: "yes" });
     expect(scans.deadlineCount()).toBe(0);
-    wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-org");
+    wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org");
     expect(scans.deadlineCount()).toBe(1);
   });
 

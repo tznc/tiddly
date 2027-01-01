@@ -9,7 +9,7 @@ import type { AnnotSpec } from "./writeback-core";
 const NAME_PREFIX = "tiddly:";
 
 /** pdf-lib, bundled as a `library` module the viewer requires on first write-back. */
-export const PDFLIB_MODULE_TITLE = "$:/plugins/tiddly-pdf/pdf-lib.js";
+export const PDFLIB_MODULE_TITLE = "$:/plugins/tiddly-app-pdf/pdf-lib.js";
 
 export const writeAnnotations = async (
   lib: typeof PdfLib,

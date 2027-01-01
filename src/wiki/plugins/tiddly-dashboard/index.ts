@@ -1,6 +1,6 @@
 /**
  * Dashboard widgets for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-dashboard/dashboard.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-dashboard/dashboard.js` (module-type: widget).
  *
  * A tiddler tagged `$:/tags/Dashboard` is a page of tiles, one `<$tile/>` for each (see `Tile` in
  * dashboard-core.ts). Home is the page that also shows every registered tile.
@@ -141,7 +141,7 @@ function removeDashboardsFromStoryList(wiki: Wiki, storyTitle: string): void {
 
 // ─── Notes widget: recent + pinned notes, Google-Keep style ───────────────────
 
-const NOTES_CARD_TITLE = "$:/plugins/tiddly-home/widgets/notes";
+const NOTES_CARD_TITLE = "$:/plugins/tiddly-app-home/widgets/notes";
 /** The one system tiddler that a note's preview reads: the keywords that an Org preview leaves out. */
 const PREVIEW_CONFIG_TITLE = "$:/config/tiddly-org/todo-keywords";
 
@@ -275,7 +275,7 @@ NotesHomeWidget.prototype.renderNotes = function (
 // ─── Dashboard: Home, or the tiles listed inside the widget ───────────────────
 
 const MAX_LIST_ROWS = 10;
-const BOARD_FILTER_TITLE = "$:/plugins/tiddly-board/ViewTemplateBodyFilter";
+const BOARD_FILTER_TITLE = "$:/plugins/tiddly-app-board/ViewTemplateBodyFilter";
 
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;

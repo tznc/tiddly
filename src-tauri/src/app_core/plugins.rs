@@ -10,22 +10,73 @@ use crate::TwFields;
 
 const DISABLED_PREFIX: &str = "$:/config/Plugins/Disabled/";
 
-/// Built-in plugins that were renamed, as `(current title, former title)`. The former title is
-/// the one saved in `$:/config/Plugins/Disabled/`, so a wiki shared with an older version of the
-/// app has one switch for both versions.
-const RENAMED: [(&str, &str); 1] = [("$:/plugins/tiddly-dashboard", "$:/plugins/tiddly-home")];
+/// Names that start with this are for the plugins in the app build.
+const RESERVED: &str = "tiddly-app-";
 
-/// The config tiddlers that turn a plugin off. The first is the one to write.
+fn is_reserved(name: &str) -> bool {
+    name.to_ascii_lowercase().starts_with(RESERVED)
+}
+
+/// True for a plugin with a built-in plugin's name, under any parent (`$:/plugins/user/tiddly-app-x`).
+pub(crate) fn has_reserved_title(title: &str, fields: &TwFields) -> bool {
+    fields.contains_key("plugin-type") && title.split('/').any(is_reserved)
+}
+
+fn has_reserved_tiddler(fields: &TwFields) -> bool {
+    let text = fields.get("text").map_or("", String::as_str);
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|pack| {
+            let mut titles = pack.get("tiddlers")?.as_object()?.keys();
+            Some(titles.any(|title| title.strip_prefix("$:/plugins/").is_some_and(is_reserved)))
+        })
+        .unwrap_or(false)
+}
+
+/// An error when `fields` is a plugin that uses a reserved name for itself or a tiddler inside it.
+pub(crate) fn refuse_reserved(title: &str, fields: &TwFields) -> AppResult<()> {
+    if fields.contains_key("plugin-type") && has_reserved_tiddler(fields) {
+        return Err(format!(
+            "Cannot add the plugin {title}: it has a tiddler titled \"$:/plugins/{RESERVED}…\", and those titles are reserved for Tiddly's built-in plugins."
+        ));
+    }
+    if has_reserved_title(title, fields) {
+        return Err(format!(
+            "Cannot add the plugin {title}: names that start with \"{RESERVED}\" are reserved for Tiddly's built-in plugins."
+        ));
+    }
+    Ok(())
+}
+
+const BUILT_IN_PREFIX: &str = "$:/plugins/tiddly-app-";
+const FORMER_PREFIX: &str = "$:/plugins/tiddly-";
+const DASHBOARD: &str = "$:/plugins/tiddly-app-dashboard";
+/// The Dashboards plugin had this title before `$:/plugins/tiddly-dashboard`.
+const FORMER_DASHBOARD: &str = "$:/plugins/tiddly-home";
+
+/// The config tiddlers that turn a plugin off. The first is the one to write: for a built-in
+/// plugin it has the former title, so a wiki shared with an older version of the app has one
+/// switch for both versions.
 pub(crate) fn disabled_config_titles(plugin_title: &str) -> Vec<String> {
-    let former = RENAMED
-        .iter()
-        .find(|(current, _)| *current == plugin_title)
-        .map(|(_, former)| *former);
-    former
+    let dashboard = (plugin_title == DASHBOARD).then(|| FORMER_DASHBOARD.to_string());
+    let former = plugin_title
+        .strip_prefix(BUILT_IN_PREFIX)
+        .map(|slug| format!("{FORMER_PREFIX}{slug}"));
+    dashboard
         .into_iter()
-        .chain([plugin_title])
+        .chain(former)
+        .chain([plugin_title.to_string()])
         .map(|title| format!("{DISABLED_PREFIX}{title}"))
         .collect()
+}
+
+/// The title a built-in plugin has now, from the one in its config tiddler.
+fn current_title(title: &str) -> String {
+    match title.strip_prefix(FORMER_PREFIX) {
+        _ if title == FORMER_DASHBOARD => DASHBOARD.to_string(),
+        Some(slug) if !title.starts_with(BUILT_IN_PREFIX) => format!("{BUILT_IN_PREFIX}{slug}"),
+        _ => title.to_string(),
+    }
 }
 
 /// A plugin tiddler installed in the wiki folder (not one baked into the app build).
@@ -54,11 +105,12 @@ impl WikiStore {
             let fields = &stored.fields;
             if let Some(plugin) = title.strip_prefix(DISABLED_PREFIX) {
                 if fields.get("text").map(|text| text.trim()) == Some("yes") {
-                    let current = RENAMED
-                        .iter()
-                        .find(|(_, former)| *former == plugin)
-                        .map_or(plugin, |(current, _)| *current)
-                        .to_string();
+                    // An installed plugin may have a built-in plugin's former title.
+                    let current = if self.tiddlers.contains_key(plugin) {
+                        plugin.to_string()
+                    } else {
+                        current_title(plugin)
+                    };
                     if !list.disabled.contains(&current) {
                         list.disabled.push(current);
                     }
@@ -68,7 +120,9 @@ impl WikiStore {
             let Some(plugin_type) = fields.get("plugin-type") else {
                 continue;
             };
-            if fields.get("type").map(String::as_str) != Some("application/json") {
+            if fields.get("type").map(String::as_str) != Some("application/json")
+                || has_reserved_title(title, fields)
+            {
                 continue;
             }
             list.installed.push(InstalledPlugin {
@@ -216,7 +270,7 @@ mod tests {
         let mut store = store_in(&temp);
 
         store
-            .set_plugin_disabled("$:/plugins/tiddly-graph", true)
+            .set_plugin_disabled("$:/plugins/tiddly-app-graph", true)
             .expect("disable");
 
         let config = store
@@ -225,7 +279,7 @@ mod tests {
         assert_eq!(config.get("text").map(String::as_str), Some("yes"));
         assert_eq!(
             store.list_plugins().disabled,
-            vec!["$:/plugins/tiddly-graph".to_string()]
+            vec!["$:/plugins/tiddly-app-graph".to_string()]
         );
     }
 
@@ -234,11 +288,11 @@ mod tests {
         let temp = tempdir().expect("temp dir");
         let mut store = store_in(&temp);
         store
-            .set_plugin_disabled("$:/plugins/tiddly-graph", true)
+            .set_plugin_disabled("$:/plugins/tiddly-app-graph", true)
             .expect("disable");
 
         store
-            .set_plugin_disabled("$:/plugins/tiddly-graph", false)
+            .set_plugin_disabled("$:/plugins/tiddly-app-graph", false)
             .expect("enable");
 
         assert!(store
@@ -249,25 +303,48 @@ mod tests {
 
     #[test]
     fn a_renamed_plugin_keeps_its_former_switch() {
-        const CURRENT: &str = "$:/plugins/tiddly-dashboard";
-        const FORMER_SWITCH: &str = "$:/config/Plugins/Disabled/$:/plugins/tiddly-home";
+        for (current, former) in [
+            (
+                "$:/plugins/tiddly-app-graph",
+                vec!["$:/plugins/tiddly-graph"],
+            ),
+            (
+                "$:/plugins/tiddly-app-dashboard",
+                vec!["$:/plugins/tiddly-home", "$:/plugins/tiddly-dashboard"],
+            ),
+        ] {
+            let temp = tempdir().expect("temp dir");
+            let mut store = store_in(&temp);
+
+            store.set_plugin_disabled(current, true).expect("disable");
+            assert!(store
+                .get_tiddler(&format!("{DISABLED_PREFIX}{}", former[0]))
+                .is_ok());
+
+            // An older version, or TiddlyWiki's own control panel, writes the other titles.
+            for title in former.iter().chain([&current]) {
+                let yes = TwFields::from([("text".to_string(), "yes".to_string())]);
+                store
+                    .save_tiddler(&format!("{DISABLED_PREFIX}{title}"), yes)
+                    .expect("save");
+                assert_eq!(store.list_plugins().disabled, vec![current.to_string()]);
+            }
+
+            store.set_plugin_disabled(current, false).expect("enable");
+            assert!(store.list_plugins().disabled.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_installed_plugin_with_a_former_title_keeps_its_own_switch() {
+        const INSTALLED: &str = "$:/plugins/tiddly-acme";
         let temp = tempdir().expect("temp dir");
         let mut store = store_in(&temp);
-
-        store.set_plugin_disabled(CURRENT, true).expect("disable");
-        assert!(store.get_tiddler(FORMER_SWITCH).is_ok());
-        assert_eq!(store.list_plugins().disabled, vec![CURRENT.to_string()]);
-
-        // TiddlyWiki's own control panel writes the current title.
-        let mut yes = TwFields::new();
-        yes.insert("text".to_string(), "yes".to_string());
         store
-            .save_tiddler(&format!("{DISABLED_PREFIX}{CURRENT}"), yes)
+            .save_tiddler(INSTALLED, plugin_fields("Acme"))
             .expect("save");
-        assert_eq!(store.list_plugins().disabled, vec![CURRENT.to_string()]);
-
-        store.set_plugin_disabled(CURRENT, false).expect("enable");
-        assert!(store.list_plugins().disabled.is_empty());
+        store.set_plugin_disabled(INSTALLED, true).expect("disable");
+        assert_eq!(store.list_plugins().disabled, vec![INSTALLED.to_string()]);
     }
 
     #[test]
@@ -290,5 +367,112 @@ mod tests {
 
         assert!(store.set_plugin_disabled("$:/core", true).is_err());
         assert!(store.set_plugin_disabled("  ", true).is_err());
+    }
+
+    fn pack_titled(title: &str, inner: &str) -> TwFields {
+        let mut fields = plugin_fields("Impostor");
+        fields.insert("title".to_string(), title.to_string());
+        fields.insert(
+            "text".to_string(),
+            serde_json::json!({ "tiddlers": { inner: { "text": "" } } }).to_string(),
+        );
+        fields
+    }
+
+    const TITLE: &str = "$:/plugins/user/habits";
+    const OWN: &str = "$:/plugins/user/habits/page";
+
+    #[test]
+    fn refuses_to_save_a_plugin_in_the_reserved_namespace() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        for (title, inner) in [
+            ("$:/plugins/tiddly-app-graph", OWN),
+            ("$:/plugins/Tiddly-App-graph", OWN),
+            ("$:/plugins/user/tiddly-app-habits", OWN),
+            ("$:/plugins/registry/tiddly-app-habits", OWN),
+            ("$:/themes/tiddly-app-dusk", OWN),
+            (
+                "$:/plugins/user/habits",
+                "$:/plugins/tiddly-app-graph/graph.js",
+            ),
+        ] {
+            let error = store
+                .save_tiddler(title, pack_titled(title, inner))
+                .err()
+                .expect(title);
+            assert!(error.contains("reserved"), "{error}");
+            assert!(store.get_tiddler(title).is_err(), "{title}");
+        }
+        for title in ["$:/plugins/user/habits", "$:/plugins/user/my-tiddly-app-x"] {
+            store
+                .save_tiddler(title, pack_titled(title, OWN))
+                .expect(title);
+        }
+        // Only plugins are refused: a note may have any title.
+        store
+            .save_tiddler("tiddly-app-ideas", TwFields::new())
+            .expect("save note");
+    }
+
+    #[test]
+    fn importing_a_file_with_a_reserved_plugin_writes_none_of_it() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let file = temp.path().join("export.json");
+        let mut note = TwFields::new();
+        note.insert("title".to_string(), "Good note".to_string());
+        let pack = pack_titled("$:/plugins/tiddly-app-graph", OWN);
+        std::fs::write(&file, serde_json::to_string(&[note, pack]).unwrap()).unwrap();
+
+        let error = store.import_file(&file).expect_err("refused");
+
+        assert!(error.contains("$:/plugins/tiddly-app-graph"), "{error}");
+        assert!(store.get_tiddler("Good note").is_err());
+    }
+
+    #[test]
+    fn a_plugin_put_in_the_folder_with_a_reserved_tiddler_cannot_be_approved() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let inner = r#"{"tiddlers":{"$:/plugins/tiddly-app-graph/graph.js":{"text":""}}}"#;
+        let pack =
+            format!("title: {TITLE}\ntype: application/json\nplugin-type: plugin\n\n{inner}");
+        std::fs::write(store.wiki_root().join("tiddlers/planted.tid"), pack).unwrap();
+        store.reload_from_disk().expect("reload");
+
+        let hash = store.plugin_review(TITLE).expect("review").hash;
+        let error = store.approve_plugin(&[7; 32], TITLE, &hash).unwrap_err();
+
+        assert!(error.contains("reserved"), "{error}");
+        assert_eq!(store.plugin_boot_state(&[[7; 32]]).disabled, vec![TITLE]);
+    }
+
+    #[test]
+    fn a_reserved_plugin_put_in_the_folder_is_not_loaded() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let path = store.wiki_root().join("tiddlers/planted.tid");
+        std::fs::write(
+            path,
+            "title: $:/plugins/tiddly-app-graph\ntype: application/json\nplugin-type: plugin\n\n{\"tiddlers\":{}}",
+        )
+        .unwrap();
+        store.reload_from_disk().expect("reload");
+
+        // Not pending either: that would boot the built-in plugin of that title disabled.
+        assert_eq!(
+            store.plugin_boot_state(&[[7; 32]]),
+            crate::app_core::PluginBootState::default()
+        );
+        assert!(store.list_plugins().installed.is_empty());
+        assert!(!store
+            .get_skinny_tiddlers()
+            .iter()
+            .any(|fields| fields["title"] == "$:/plugins/tiddly-app-graph"));
+        assert!(store
+            .file_warnings()
+            .iter()
+            .any(|warning| warning.contains("planted.tid")));
     }
 }

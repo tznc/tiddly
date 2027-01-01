@@ -1,4 +1,4 @@
-/** Built to `$:/plugins/tiddly-workshop/frame.js` (module-type: startup). */
+/** Built to `$:/plugins/tiddly-app-workshop/frame.js` (module-type: startup). */
 import { type FrameTw, startFrame } from "./frame";
 import { FRAME_QUERY, NETWORK_QUERY } from "./protocol";
 

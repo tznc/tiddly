@@ -61,7 +61,7 @@ describe("cite source page", () => {
     const link = () => [...panel.querySelectorAll("button")].find((button) => button.textContent === "Link");
     const linked = () => $tw.wiki.getTiddler("@lee2020")?.fields["cite-pdf"];
     const sheet = document.head.appendChild(document.createElement("style"));
-    sheet.textContent = $tw.wiki.getTiddler("$:/plugins/tiddly-cite/styles")?.fields.text as string;
+    sheet.textContent = $tw.wiki.getTiddler("$:/plugins/tiddly-app-cite/styles")?.fields.text as string;
     const styledByPluginRulesAlone = () => {
       const copy = document.body.appendChild(document.importNode(link() as HTMLButtonElement, true));
       const { opacity, cursor } = getComputedStyle(copy);

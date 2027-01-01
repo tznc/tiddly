@@ -487,7 +487,7 @@ describe("WorkshopPage with work from elsewhere", () => {
 
   it("does not offer to turn on a plugin while the UI kit is off", async () => {
     const { edit } = await open((wiki) =>
-      wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-ui", text: "yes" }),
+      wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-ui", text: "yes" }),
     );
     await edit();
     expect(screen.getByText(/The UI kit is off/)).toBeTruthy();
@@ -500,7 +500,7 @@ describe("WorkshopPage with work from elsewhere", () => {
     const pack = buildWorkshopPack(draft);
     wiki.addTiddler(draftFields(draft));
     wiki.addTiddler(pack);
-    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-ui", text: "yes" });
+    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-ui", text: "yes" });
     render(<WorkshopPage store={wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [pack] }, () => {})} />);
     expect(row("Diary").getByText("Needs UI kit")).toBeTruthy();
     await userEvent.setup().click(screen.getByRole("button", { name: "Edit Diary" }));
@@ -584,6 +584,15 @@ describe("WorkshopPage with work from elsewhere", () => {
     await user.click(screen.getByRole("button", { name: "Create plugin" }));
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByText("<$user-reading/>")).toBeTruthy();
+  });
+
+  it("says why a name kept for the built-in plugins cannot be used", async () => {
+    const { user, store } = await open();
+    const before = store.drafts().length;
+    await user.type(screen.getByLabelText("New plugin"), "Tiddly App Notes");
+    await user.click(screen.getByRole("button", { name: "Create plugin" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/reserved/);
+    expect(store.drafts()).toHaveLength(before);
   });
 });
 

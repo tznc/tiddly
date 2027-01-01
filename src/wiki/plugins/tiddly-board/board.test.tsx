@@ -816,7 +816,7 @@ describe("BoardView", () => {
 
   it("ignores Trash while its plugin is off", async () => {
     await trash({ version: 1, items: { Gone: item("Gone") } });
-    tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-trash", text: "yes" });
+    tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-trash", text: "yes" });
     const user = await open();
     expect(column("Done").getByText("No note yet")).toBeTruthy();
     await user.type(await openField(user, "Doing"), "Gone{Enter}");

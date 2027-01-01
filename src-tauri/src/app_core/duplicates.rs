@@ -8,7 +8,8 @@ use std::{
 };
 
 use super::{
-    is_note_file, markdown, meta_path, org, remove_note_files, AppResult, StoredTiddler, WikiStore,
+    is_note_file, markdown, meta_path, org, plugins, remove_note_files, AppResult, StoredTiddler,
+    WikiStore,
 };
 
 impl WikiStore {
@@ -18,7 +19,16 @@ impl WikiStore {
             let path = path.display();
             format!("Cannot read {path}: {error}. The file is left as it is.")
         });
+        let reserved = self
+            .tiddlers
+            .iter()
+            .filter(|(title, stored)| plugins::has_reserved_title(title, &stored.fields))
+            .map(|(title, stored)| {
+                let path = stored.path.display();
+                format!("{path} is not loaded: the plugin name {title} is reserved for Tiddly.")
+            });
         unreadable
+            .chain(reserved)
             .chain(self.moved_files.iter().chain(&self.hidden_files).cloned())
             .collect()
     }

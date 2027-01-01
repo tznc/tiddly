@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-canvas/ui/ButtonDragToCanvas
+title: $:/plugins/tiddly-app-canvas/ui/ButtonDragToCanvas
 tags: $:/tags/ViewToolbar
 toolbar-when: [{$:/state/tiddly-canvas/open}is[tiddler]then[yes]]
 caption: Drag to canvas
@@ -8,7 +8,7 @@ description: Drag this tiddler onto the open canvas
 <$list filter="[{$:/state/tiddly-canvas/open}is[tiddler]]" variable="openCanvas">
 <$draggable tiddler=<<currentTiddler>> tag="span" class="tc-btn-invisible tiddly-canvas-drag-handle">
 <span title="Drag to canvas" aria-label="Drag to canvas" role="img">
-{{$:/plugins/tiddly-canvas/images/grip}}
+{{$:/plugins/tiddly-app-canvas/images/grip}}
 </span>
 </$draggable>
 </$list>

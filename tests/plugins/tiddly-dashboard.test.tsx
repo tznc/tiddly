@@ -190,12 +190,14 @@ describe("home integration", () => {
       await iframeQueries.findByRole("link", { name });
     }
     await user.click(await iframeQueries.findByRole("link", { name: "Zettelkasten" }));
-    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-zettelkasten/ui/ZettelkastenView"]));
+    await waitFor(() =>
+      expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-app-zettelkasten/ui/ZettelkastenView"]),
+    );
   });
 
   it("opens a tile page with Enter, also from a tile copy saved before tile-page existed", async () => {
     const { iframeQueries, iframeWin, user } = await openHome({
-      "$:/plugins/tiddly-inbox/ui/HomeWidget": {
+      "$:/plugins/tiddly-app-inbox/ui/HomeWidget": {
         tags: "$:/tags/HomeWidget",
         caption: "Inbox",
         "home-widget-priority": "1",
@@ -204,7 +206,7 @@ describe("home integration", () => {
     });
     (await iframeQueries.findByRole("link", { name: "Inbox" })).focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-app-inbox/ui/InboxView"]));
   });
 
   it("gives a third-party tile a linked title from tile-page and a plain one without it", async () => {
@@ -225,13 +227,13 @@ describe("home integration", () => {
 
   it("keeps a Home that was customised before the plugin was renamed", async () => {
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
-      "$:/plugins/tiddly-home/widgets/notes": {
+      "$:/plugins/tiddly-app-home/widgets/notes": {
         tags: "$:/tags/HomeWidget",
         caption: "My notes",
         "home-widget-priority": "10",
         text: "<$tiddly-notes-home-widget/>",
       },
-      "$:/plugins/tiddly-inbox/ui/HomeWidget": {
+      "$:/plugins/tiddly-app-inbox/ui/HomeWidget": {
         tags: "$:/tags/HomeWidget $:/tags/HomeWidgetHidden",
         caption: "Inbox",
         "home-widget-priority": "20",
@@ -263,7 +265,7 @@ describe("home integration", () => {
       Reading: {
         ...DASHBOARD_FIELDS,
         text: dashboardText(
-          '<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>',
+          '<$tile show="$:/plugins/tiddly-app-inbox/ui/HomeWidget"/>',
           '<$tile list="[tag[Book]] Gone" title="To read" size="wide"/>',
           '<$tile note="Weekly plan"/>',
           '<$tile links="[[Weekly plan]] https://example.com" title="Links"/>',
@@ -400,7 +402,7 @@ describe("home integration", () => {
     ) as Record<string, string>;
     addTiddler(iframeWin, filter);
     addTiddler(iframeWin, {
-      title: "$:/plugins/tiddly-board/ViewTemplateBody",
+      title: "$:/plugins/tiddly-app-board/ViewTemplateBody",
       text: "Columns of <<currentTiddler>>",
     });
     await waitFor(() => frame(iframeDoc, "Reading").getByText("Columns of Kitchen"));
@@ -414,12 +416,12 @@ describe("home integration", () => {
       Kitchen: { tags: "$:/tags/Board", text: "! To do" },
     });
     addTiddler(iframeWin, {
-      title: "$:/plugins/tiddly-board/ViewTemplateBodyFilter",
+      title: "$:/plugins/tiddly-app-board/ViewTemplateBodyFilter",
       tags: "$:/tags/ViewTemplateBodyFilter",
-      text: "[all[current]tag[$:/tags/Board]then[$:/plugins/tiddly-board/ViewTemplateBody]]",
+      text: "[all[current]tag[$:/tags/Board]then[$:/plugins/tiddly-app-board/ViewTemplateBody]]",
     });
     addTiddler(iframeWin, {
-      title: "$:/plugins/tiddly-board/ViewTemplateBody",
+      title: "$:/plugins/tiddly-app-board/ViewTemplateBody",
       text: "<div data-testid='board'>{{!!text}}</div>",
     });
     await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
@@ -441,7 +443,7 @@ describe("home integration", () => {
     const tiles = dashboardText(
       '<$tile list="[tag[Book]sort[]]"/>',
       '<$tile links="Dune [[Not yet]]"/>',
-      '<$tile show="$:/plugins/tiddly-home/widgets/notes"/>',
+      '<$tile show="$:/plugins/tiddly-app-home/widgets/notes"/>',
     );
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: tiles },
@@ -502,10 +504,10 @@ describe("home integration", () => {
 
   it("orders Home by its saved list and still shows a tile it does not list", async () => {
     const { iframeDoc } = await openHome({
-      "$:/plugins/tiddly-home/ui/HomeView": {
+      "$:/plugins/tiddly-app-home/ui/HomeView": {
         "editor.readonly": "yes",
         type: "text/vnd.tiddlywiki",
-        text: '<$tiddly-home-grid>\n<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>\n</$tiddly-home-grid>',
+        text: '<$tiddly-home-grid>\n<$tile show="$:/plugins/tiddly-app-inbox/ui/HomeWidget"/>\n</$tiddly-home-grid>',
       },
     });
     await waitFor(() => {
@@ -521,7 +523,7 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Empty" }));
     await iframeQueries.findByText(/^Nothing here yet/);
     const { wiki: tw } = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
-    expect(tw.tiddlerExists("$:/plugins/tiddly-home/ui/HomeView")).toBe(false);
+    expect(tw.tiddlerExists("$:/plugins/tiddly-app-home/ui/HomeView")).toBe(false);
   });
 
   const titleExists = (iframeWin: Window, title: string) =>
@@ -566,7 +568,7 @@ describe("home integration", () => {
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Move to Trash" }));
-    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-home/ui/HomeView"]));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-app-home/ui/HomeView"]));
     expect(titleExists(iframeWin, "Reading")).toBe(false);
   });
 
@@ -960,13 +962,13 @@ describe("home integration", () => {
     );
     const { iframeQueries, iframeWin, user } = await openHome(waiting);
     await user.click(await iframeQueries.findByRole("button", { name: /^See all \d+$/ }));
-    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-app-inbox/ui/InboxView"]));
   });
 
   it("opens the agenda from the Today title", async () => {
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome();
     await user.click(await iframeQueries.findByRole("link", { name: "Today" }));
-    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-calendar/ui/CalendarView"]));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-app-calendar/ui/CalendarView"]));
     await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="org-agenda"]')).toBeTruthy());
   });
 

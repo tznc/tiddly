@@ -1,7 +1,7 @@
 /**
  * `org-link` widget, made by `org-parser.ts` for `id:` and `denote:` links, and for `file:` links to a
  * denote-named file. A click asks the wiki store which note the link names, and opens it.
- * Exported by `$:/plugins/tiddly-org/org.js`.
+ * Exported by `$:/plugins/tiddly-app-org/org.js`.
  */
 import type { TauriBridge } from "../../bridge";
 import type { TwWidgetClass } from "../lib/tw-widget";

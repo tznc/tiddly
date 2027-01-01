@@ -4,7 +4,7 @@ description: "Package shadow tiddlers as a TiddlyWiki JSON plugin and understand
 
 # Plugin pack format
 
-A plugin pack is one tiddler. Use a unique title under `$:/plugins/user/`. In a `.tid` file, separate headers from the JSON body with a blank line.
+A plugin pack is one tiddler. Use a unique title under `$:/plugins/user/`. Names that start with `tiddly-app-` are reserved for the built-in plugins, and Tiddly refuses to import or save a plugin that uses one. In a `.tid` file, separate headers from the JSON body with a blank line.
 
 ```text
 title: $:/plugins/user/reading
@@ -21,7 +21,7 @@ plugin-type: plugin
 
 Each key inside `tiddlers` is the full title of a shadow. Store its fields as a JSON object. A JSON export of the **outer** tiddler instead has a string `text` field containing the serialized body. Dropping the inner map alone loses the plugin metadata.
 
-A real tiddler overrides a matching shadow. `plugin-priority` controls ordering between packs. A high priority such as `100` can replace built-in templates, which also masks later fixes. Prefer [anchors](./anchors.md) for additions.
+A real tiddler overrides a matching shadow. `plugin-priority` controls ordering between packs. A high priority such as `100` can replace TiddlyWiki core templates, which also masks later fixes. A pack cannot contain a `$:/plugins/tiddly-app-…` title: those are reserved for the built-in plugins. Prefer [anchors](./anchors.md) for additions.
 
 ## Loading
 

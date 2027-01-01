@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-trash/ui/TrashView
+title: $:/plugins/tiddly-app-trash/ui/TrashView
 caption: Trash
 type: text/vnd.tiddlywiki
 editor.readonly: yes

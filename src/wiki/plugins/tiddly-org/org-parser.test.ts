@@ -25,7 +25,7 @@ type Tw = {
 };
 
 const parserModule = {
-  title: "$:/plugins/tiddly-org/org-parser.js",
+  title: "$:/plugins/tiddly-app-org/org-parser.js",
   type: "application/javascript",
   "module-type": "parser",
   text: (

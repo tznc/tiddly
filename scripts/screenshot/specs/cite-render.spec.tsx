@@ -40,7 +40,7 @@ const openWikiWithCitations = async (search = "") => {
 };
 
 it("captures raw citation text without the plugin", async () => {
-  const disabled = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-cite"]));
+  const disabled = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-cite"]));
   const { wiki, iframeDoc, iframeQueries } = await openWikiWithCitations(`?disabledPlugins=${disabled}`);
   await iframeQueries.findByText(/\[@lee2020, p\. 12\]/);
   await captureDocument(iframeDoc, {

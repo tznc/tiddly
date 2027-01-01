@@ -5,7 +5,7 @@ import type { LucideIconNode } from "../lib/lucide-dom";
 import type { NoteType } from "../lib/note-types";
 
 /** Every lucide icon, in one library tiddler that loads when a menu first needs it. */
-const ICONS_TITLE = "$:/plugins/tiddly-shell/lucide-icons.js";
+const ICONS_TITLE = "$:/plugins/tiddly-app-shell/lucide-icons.js";
 
 declare const require: (title: string) => unknown;
 

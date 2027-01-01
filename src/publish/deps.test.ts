@@ -17,7 +17,7 @@ describe("supabasePublishDeps", () => {
       return svg;
     };
     const modules = {
-      execute: (title: string) => (title === "$:/plugins/tiddly-excalidraw/editor.js" ? { renderSvg } : {}),
+      execute: (title: string) => (title === "$:/plugins/tiddly-app-excalidraw/editor.js" ? { renderSvg } : {}),
     };
     const iframe = { contentWindow: { $tw: { modules } } } as unknown as HTMLIFrameElement;
     const scene = '{"elements":[{"id":"a"}]}';

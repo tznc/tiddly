@@ -48,7 +48,7 @@ type FrameWindow = Window & {
   console: Console;
 };
 
-const KIT_TITLE = "$:/plugins/tiddly-ui/kit.js";
+const KIT_TITLE = "$:/plugins/tiddly-app-ui/kit.js";
 
 /** Titles the wiki itself keeps writing. */
 const isNoise = (title: string) => /^\$:\/(state|temp|StoryList|HistoryList)/.test(title);

@@ -1,3 +1,5 @@
+import { pluginTitle } from "../../../../src/wiki/plugins/registry.ts";
+
 // Group symbols by their owning section so the catalog can link directly to each definition.
 export const entries: [name: string, slug: string, sections: Record<string, string[]>][] = [
   [
@@ -218,7 +220,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "UI kit",
     "tiddly-ui",
     {
-      library: ["$:/plugins/tiddly-ui/kit.js", "mount"],
+      library: ["$:/plugins/tiddly-app-ui/kit.js", "mount"],
     },
   ],
   [
@@ -328,5 +330,5 @@ export const shared: typeof entries = [
 ];
 
 export function packTitle(slug: string) {
-  return slug === "tiddlywiki-markdown" ? "$:/plugins/tiddlywiki/markdown" : "$:/plugins/" + slug;
+  return slug === "tiddlywiki-markdown" ? "$:/plugins/tiddlywiki/markdown" : pluginTitle(slug);
 }

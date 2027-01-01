@@ -8,7 +8,7 @@ sidebar_label: "Org-mode"
 
 Change Org task state and priority, render progress and inspect agenda fields.
 
-**Plugin**  `$:/plugins/tiddly-org`
+**Plugin**  `$:/plugins/tiddly-app-org`
 
 To write an Org note, choose **New…**, then **Org note**. **New Org note** in the command palette does the same. The note opens as Org source and, in the desktop app, is saved as an `.org` file.
 
@@ -124,9 +124,9 @@ A note's creation date comes from `#+DATE:` or a `:CREATED:` property. A file wi
 
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. The reverse also holds for a task in an outline: a tick of its checkbox sets the first done state (and closes or repeats the task), and an untick sets the first active state. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
 
-Widget modules in this build — `$:/plugins/tiddly-org/macro-widget.js`, `$:/plugins/tiddly-org/org.js`, `$:/plugins/tiddly-org/org-editor.js`.
+Widget modules in this build — `$:/plugins/tiddly-app-org/macro-widget.js`, `$:/plugins/tiddly-app-org/org.js`, `$:/plugins/tiddly-app-org/org-editor.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-org/babel-rule.js` (wikirule), `$:/plugins/tiddly-org/babel.js` (startup), `$:/plugins/tiddly-org/cookie-rule.js` (wikirule), `$:/plugins/tiddly-org/macro-rule.js` (wikirule), `$:/plugins/tiddly-org/org-parser.js` (parser).
+Additional bundled modules for inspection — `$:/plugins/tiddly-app-org/babel-rule.js` (wikirule), `$:/plugins/tiddly-app-org/babel.js` (startup), `$:/plugins/tiddly-app-org/cookie-rule.js` (wikirule), `$:/plugins/tiddly-app-org/macro-rule.js` (wikirule), `$:/plugins/tiddly-app-org/org-parser.js` (parser).
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/todo-actions.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/todo-actions.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

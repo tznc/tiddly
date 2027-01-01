@@ -44,13 +44,13 @@ const moduleTiddler = (file: string, title: string) => ({
   }).outputFiles[0].text,
 });
 
-const inbox = moduleTiddler("index.ts", "$:/plugins/tiddly-inbox/inbox.js");
-const org = moduleTiddler("../tiddly-org/index.ts", "$:/plugins/tiddly-org/org.js");
+const inbox = moduleTiddler("index.ts", "$:/plugins/tiddly-app-inbox/inbox.js");
+const org = moduleTiddler("../tiddly-org/index.ts", "$:/plugins/tiddly-app-org/org.js");
 
 const markDone = async (note: Fields, { orgOn = true, undo = false } = {}) => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw;
   const pack = {
-    title: "$:/plugins/tiddly-org",
+    title: "$:/plugins/tiddly-app-org",
     type: "application/json",
     "plugin-type": "plugin",
     text: JSON.stringify({ tiddlers: { [org.title]: org } }),

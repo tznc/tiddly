@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-pdf/ui/ViewTemplateBody
+title: $:/plugins/tiddly-app-pdf/ui/ViewTemplateBody
 type: text/vnd.tiddlywiki
 
 \define annotations() [all[tiddlers]field:pdf-source<currentTiddler>tag[pdf-annotation]!has[draft.of]nsort[pdf-page]]
@@ -9,7 +9,7 @@ type: text/vnd.tiddlywiki
 <details class="tiddly-pdf-annotations" open>
 <summary>Annotations (<$count filter=<<annotations>>/>)</summary>
 <$list filter=<<annotations>>>
-<$transclude tiddler="$:/plugins/tiddly-pdf/ui/QuoteTemplate"/>
+<$transclude tiddler="$:/plugins/tiddly-app-pdf/ui/QuoteTemplate"/>
 </$list>
 </details>
 </$list>

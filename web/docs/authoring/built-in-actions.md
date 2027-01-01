@@ -40,7 +40,7 @@ Insert the following **inside** the list, before the line break. Enable Reminder
 For an optional button, check the registered widget before rendering its action. The following example uses the core [modules filter](https://tiddlywiki.com/#modules%20Operator) to check for the Org-mode module. The list uses a separate variable so `currentTiddler` remains the book.
 
 ```text
-<$list filter="[[widget]modules[]match[$:/plugins/tiddly-org/org.js]]" variable="taskModule" emptyMessage="Org-mode unavailable">
+<$list filter="[[widget]modules[]match[$:/plugins/tiddly-app-org/org.js]]" variable="taskModule" emptyMessage="Org-mode unavailable">
   <$button>Next state<$action-settodo $tiddler=<<currentTiddler>>/></$button>
 </$list>
 ```

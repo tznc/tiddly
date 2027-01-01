@@ -48,7 +48,7 @@ const reactWidget = (element: (widget: WidgetApi) => ReactElement) =>
   };
 
 /** Set by the shell's disabled list while the collab feature preview is off. */
-const DISABLED_TITLE = "$:/config/Plugins/Disabled/$:/plugins/tiddly-collab";
+const DISABLED_TITLE = "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-collab";
 const disabled = $tw.browser && $tw.wiki?.getTiddler(DISABLED_TITLE)?.fields.text === "yes";
 
 if (disabled) {

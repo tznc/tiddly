@@ -16,7 +16,7 @@ describe("summarizePack", () => {
       pack({
         "$:/plugins/user/habits/widget.js": { type: "application/javascript", "module-type": "widget" },
         "$:/plugins/user/habits/styles.css": { type: "text/css" },
-        "$:/plugins/tiddly-inbox/styles.css": { type: "text/css" },
+        "$:/plugins/tiddly-app-inbox/styles.css": { type: "text/css" },
         "$:/plugins/user/habits/page": {},
       }),
     );
@@ -25,7 +25,7 @@ describe("summarizePack", () => {
       description: "Habit tracker",
       version: "0.0.2",
       modules: ["$:/plugins/user/habits/widget.js"],
-      overrides: ["$:/plugins/tiddly-inbox/styles.css"],
+      overrides: ["$:/plugins/tiddly-app-inbox/styles.css"],
       content: ["$:/plugins/user/habits/page", "$:/plugins/user/habits/styles.css"],
       error: null,
     });

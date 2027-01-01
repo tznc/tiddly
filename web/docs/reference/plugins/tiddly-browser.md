@@ -8,7 +8,7 @@ sidebar_label: "Web browser"
 
 Open web pages beside your notes. Quote, link or clip them, with links back to the exact place on the page.
 
-**Plugin**  `$:/plugins/tiddly-browser`
+**Plugin**  `$:/plugins/tiddly-app-browser`
 
 **Preview feature** · Off by default. Turn on **Web browser** in **Settings → Plugins**, then open **Web browser** in the sidebar.
 
@@ -65,9 +65,9 @@ A page runs in its own web view, apart from your wiki. It cannot read your notes
 
 ## tiddly-browser-pane
 
-Shows the browser beside the story river. `$:/plugins/tiddly-browser/ui/Pane` adds the widget `<$tiddly-browser-pane/>` while the pane is open. The state tiddler `$:/state/tiddly-browser/pane` holds the address. It is not for use in notes.
+Shows the browser beside the story river. `$:/plugins/tiddly-app-browser/ui/Pane` adds the widget `<$tiddly-browser-pane/>` while the pane is open. The state tiddler `$:/state/tiddly-browser/pane` holds the address. It is not for use in notes.
 
-Widget module in this build — `$:/plugins/tiddly-browser/browser.js`.
+Widget module in this build — `$:/plugins/tiddly-app-browser/browser.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/208e8c4a80248af0edca74e19247fe7c80ce9114/src/wiki/plugins/tiddly-browser/pane.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/208e8c4a80248af0edca74e19247fe7c80ce9114/src/wiki/plugins/tiddly-browser/pane.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 

@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-org/EditTemplateBody
+title: $:/plugins/tiddly-app-org/EditTemplateBody
 
 \whitespace trim
 <$org-source-editor tiddler=<<currentTiddler>>>

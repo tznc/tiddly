@@ -19,7 +19,7 @@ describe("computeHomeSections", () => {
     const candidates = [
       { title: HOME_TITLE, modified: "20260102000000000" },
       { title: "$:/SiteTitle", modified: "20260102000000000" },
-      { title: "$:/plugins/tiddly-trash/ui/TrashView", modified: "20260102000000000" },
+      { title: "$:/plugins/tiddly-app-trash/ui/TrashView", modified: "20260102000000000" },
       { title: "$:/TiddlyTrash", modified: "20260102000000000" },
       { title: "Draft A", modified: "20260102000000000", draftOf: "Real A" },
       { title: "Keep Me", modified: "20260103000000000" },

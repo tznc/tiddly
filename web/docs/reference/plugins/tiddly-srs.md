@@ -11,7 +11,7 @@ import DocShot from '@site/src/components/DocShot';
 
 Create review cards from inline pairs, definition lists, cloze deletions or whole notes.
 
-**Plugin**  `$:/plugins/tiddly-srs`
+**Plugin**  `$:/plugins/tiddly-app-srs`
 
 **Current build** · Removing the review UI leaves card source text and identity markers. Keep them intact during a temporary migration.
 
@@ -215,7 +215,7 @@ The 90% target, the steps, the limit and the FSRS weights have no setting. The w
 | The note | The card's ID, in a `<!--srs:id-->` marker or the `srs-id` field |
 | `$:/srs/state/<card ID>` | The schedule of one card, in fields |
 | `$:/srs/log/<YYYY-MM-DD>` | The reviews of one local day, one JSON object on each line |
-| `$:/plugins/tiddly-srs/decks/<name>` | A deck: its name in `caption` and its filter in `filter` |
+| `$:/plugins/tiddly-app-srs/decks/<name>` | A deck: its name in `caption` and its filter in `filter` |
 | `$:/state/tiddly-srs/deck` | The selected deck |
 
 The cloze cards of a line share its marker. Each adds its number to the ID, such as `k3v9x0q2ma-c1`.
@@ -261,7 +261,7 @@ To list the cards with the most lapses, use this filter:
 
 After reviewing an inline card once, edit its answer while keeping the marker. Confirm the card retains its schedule. To make an independent copy, copy only the question and answer. For a whole-note copy omit `srs-id` and let the first review assign a new identity.
 
-Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
+Widget module in this build — `$:/plugins/tiddly-app-srs/review.js`.
 
 Additional bundled modules for inspection — `$:/plugins/tauri-shim/cloze-rule.js` (wikirule) and `$:/plugins/tauri-shim/cloze-markdown.js` (startup, for Markdown notes). They stay on while Flashcards is off and go into published interactive wikis, so notes keep their cloze words. Links and formatting inside a cloze work as in the rest of the note.
 

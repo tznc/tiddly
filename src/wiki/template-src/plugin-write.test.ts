@@ -11,7 +11,10 @@ describe("buildPack", () => {
       slug: "habits",
       name: "Habits",
       description: "Habit tracker",
-      tiddlers: { page: { text: "<$list/>" }, "$:/plugins/tiddly-inbox/styles.css": { type: "text/css", text: "" } },
+      tiddlers: {
+        page: { text: "<$list/>" },
+        "$:/plugins/tiddly-app-inbox/styles.css": { type: "text/css", text: "" },
+      },
     });
     expect(fields).toEqual({
       title: TITLE,
@@ -25,8 +28,16 @@ describe("buildPack", () => {
     });
     expect(inner(fields)).toEqual({
       [`${TITLE}/page`]: { title: `${TITLE}/page`, text: "<$list/>" },
-      "$:/plugins/tiddly-inbox/styles.css": { title: "$:/plugins/tiddly-inbox/styles.css", type: "text/css", text: "" },
+      "$:/plugins/tiddly-app-inbox/styles.css": {
+        title: "$:/plugins/tiddly-app-inbox/styles.css",
+        type: "text/css",
+        text: "",
+      },
     });
+  });
+
+  it("refuses a name kept for the built-in plugins", () => {
+    expect(() => buildPack(undefined, { slug: "tiddly-app-habits" })).toThrow(/reserved/);
   });
 
   it("patches an existing pack, removes tiddlers and bumps the version", () => {

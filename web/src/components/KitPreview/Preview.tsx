@@ -5,7 +5,7 @@ import { createMemoryWiki, type HeightMessage, isShowMessage, rendersItself } fr
 import Flashcards from "./Flashcards";
 
 // What an example can use: every kit export, as a plugin gets from
-// require("$:/plugins/tiddly-ui/kit.js"), plus `kit` itself, React's hooks and
+// require("$:/plugins/tiddly-app-ui/kit.js"), plus `kit` itself, React's hooks and
 // `wiki`, an in-memory stand-in for the widget's `this.wiki`. `Flashcards` is for the docs of that
 // plugin (src/components/FlashcardExample).
 const scope = {

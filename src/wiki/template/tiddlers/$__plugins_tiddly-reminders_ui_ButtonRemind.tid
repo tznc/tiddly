@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-reminders/ui/ButtonRemind
+title: $:/plugins/tiddly-app-reminders/ui/ButtonRemind
 tags: $:/tags/ViewToolbar
 caption: Remind me
 description: Schedule a reminder linked to this note (find it in Calendar, under Reminders)
@@ -6,5 +6,5 @@ description: Schedule a reminder linked to this note (find it in Calendar, under
 \whitespace trim
 <$button tooltip="Remind me about this" aria-label="Remind me about this" class="tc-btn-invisible">
 <$action-createreminder $tiddler=<<currentTiddler>>/>
-{{$:/plugins/tiddly-reminders/images/point}}
+{{$:/plugins/tiddly-app-reminders/images/point}}
 </$button>

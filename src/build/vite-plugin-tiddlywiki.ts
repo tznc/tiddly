@@ -66,7 +66,7 @@ const ADAPTOR_TIDDLER: TiddlerHeader = {
 };
 
 const SHELL_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-shell/widgets",
+  title: "$:/plugins/tiddly-app-shell/widgets",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -81,105 +81,105 @@ const SHARED_REACT_TIDDLER: TiddlerHeader = {
 
 /** Every lucide icon by name, for icons that plugins name in a field. A library module, so it loads on first use. */
 const LUCIDE_ICONS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-shell/lucide-icons.js",
+  title: "$:/plugins/tiddly-app-shell/lucide-icons.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "library",
   ...TiddlerBuilder,
 };
 
 const TRASH_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-trash/trash.js",
+  title: "$:/plugins/tiddly-app-trash/trash.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const INBOX_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-inbox/inbox.js",
+  title: "$:/plugins/tiddly-app-inbox/inbox.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const ALL_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-all/all.js",
+  title: "$:/plugins/tiddly-app-all/all.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const GRAPH_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-graph/graph.js",
+  title: "$:/plugins/tiddly-app-graph/graph.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const DASHBOARD_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-dashboard/dashboard.js",
+  title: "$:/plugins/tiddly-app-dashboard/dashboard.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const CALENDAR_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-calendar/calendar.js",
+  title: "$:/plugins/tiddly-app-calendar/calendar.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const JOURNAL_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-journal/journal.js",
+  title: "$:/plugins/tiddly-app-journal/journal.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const CMDK_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-cmdk/cmdk.js",
+  title: "$:/plugins/tiddly-app-cmdk/cmdk.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const TAG_EDITOR_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-tag-editor/tag-editor.js",
+  title: "$:/plugins/tiddly-app-tag-editor/tag-editor.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const REMINDERS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-reminders/reminders.js",
+  title: "$:/plugins/tiddly-app-reminders/reminders.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const HISTORY_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-history/history.js",
+  title: "$:/plugins/tiddly-app-history/history.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const DOCS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-docs/docs.js",
+  title: "$:/plugins/tiddly-app-docs/docs.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const COLLAB_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-collab/collab.js",
+  title: "$:/plugins/tiddly-app-collab/collab.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const SRS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-srs/review.js",
+  title: "$:/plugins/tiddly-app-srs/review.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -200,105 +200,105 @@ const SRS_CLOZE_MARKDOWN_TIDDLER: TiddlerHeader = {
 };
 
 const BABEL_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/babel.js",
+  title: "$:/plugins/tiddly-app-org/babel.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "startup",
   ...TiddlerBuilder,
 };
 
 const BABEL_RULE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/babel-rule.js",
+  title: "$:/plugins/tiddly-app-org/babel-rule.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "wikirule",
   ...TiddlerBuilder,
 };
 
 const CITE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-cite/cite.js",
+  title: "$:/plugins/tiddly-app-cite/cite.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const CITE_RULE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-cite/cite-rule.js",
+  title: "$:/plugins/tiddly-app-cite/cite-rule.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "wikirule",
   ...TiddlerBuilder,
 };
 
 const ORG_MACRO_RULE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/macro-rule.js",
+  title: "$:/plugins/tiddly-app-org/macro-rule.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "wikirule",
   ...TiddlerBuilder,
 };
 
 const ORG_MACRO_WIDGET_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/macro-widget.js",
+  title: "$:/plugins/tiddly-app-org/macro-widget.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const CITE_BIBLIOGRAPHY_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-cite/bibliography.js",
+  title: "$:/plugins/tiddly-app-cite/bibliography.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const CITE_SETTINGS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-cite/settings.js",
+  title: "$:/plugins/tiddly-app-cite/settings.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "startup",
   ...TiddlerBuilder,
 };
 
 const CITE_STARTUP_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-cite/startup.js",
+  title: "$:/plugins/tiddly-app-cite/startup.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "startup",
   ...TiddlerBuilder,
 };
 
 const BULLETS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-bullets/bullets.js",
+  title: "$:/plugins/tiddly-app-bullets/bullets.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const ZETTELKASTEN_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-zettelkasten/zettelkasten.js",
+  title: "$:/plugins/tiddly-app-zettelkasten/zettelkasten.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const ORG_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/org.js",
+  title: "$:/plugins/tiddly-app-org/org.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const ORG_PARSER_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/org-parser.js",
+  title: "$:/plugins/tiddly-app-org/org-parser.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "parser",
   ...TiddlerBuilder,
 };
 
 const ORG_EDITOR_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-org/org-editor.js",
+  title: "$:/plugins/tiddly-app-org/org-editor.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const TREE_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-tree/tree.js",
+  title: "$:/plugins/tiddly-app-tree/tree.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -306,21 +306,21 @@ const TREE_TIDDLER: TiddlerHeader = {
 
 /** The UI kit plugins require: React, a mount helper and the shadcn components. */
 const UI_KIT_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-ui/kit.js",
+  title: "$:/plugins/tiddly-app-ui/kit.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "library",
   ...TiddlerBuilder,
 };
 
 const BROWSER_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-browser/browser.js",
+  title: "$:/plugins/tiddly-app-browser/browser.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const CANVAS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-canvas/canvas.js",
+  title: "$:/plugins/tiddly-app-canvas/canvas.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -328,70 +328,70 @@ const CANVAS_TIDDLER: TiddlerHeader = {
 
 /** Excalidraw + React: a library module, so it only runs when a drawing first renders. */
 const EXCALIDRAW_LIB_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-excalidraw/editor.js",
+  title: "$:/plugins/tiddly-app-excalidraw/editor.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "library",
   ...TiddlerBuilder,
 };
 
 const PDF_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-pdf/viewer.js",
+  title: "$:/plugins/tiddly-app-pdf/viewer.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const EXCALIDRAW_WIDGET_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-excalidraw/excalidraw.js",
+  title: "$:/plugins/tiddly-app-excalidraw/excalidraw.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const PDF_SNAPSHOT_GC_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-pdf/snapshot-gc.js",
+  title: "$:/plugins/tiddly-app-pdf/snapshot-gc.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "startup",
   ...TiddlerBuilder,
 };
 
 const PDFLIB_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-pdf/pdf-lib.js",
+  title: "$:/plugins/tiddly-app-pdf/pdf-lib.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "library",
   ...TiddlerBuilder,
 };
 
 const PDFJS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-pdf/pdfjs.js",
+  title: "$:/plugins/tiddly-app-pdf/pdfjs.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "library",
   ...TiddlerBuilder,
 };
 
 const EXCALIDRAW_PARSER_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-excalidraw/parser.js",
+  title: "$:/plugins/tiddly-app-excalidraw/parser.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "parser",
   ...TiddlerBuilder,
 };
 
 const WORKFLOWS_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-workflows/workflows.js",
+  title: "$:/plugins/tiddly-app-workflows/workflows.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const WORKSHOP_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-workshop/workshop.js",
+  title: "$:/plugins/tiddly-app-workshop/workshop.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
 };
 
 const WORKSHOP_FRAME_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-workshop/frame.js",
+  title: "$:/plugins/tiddly-app-workshop/frame.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "startup",
   ...TiddlerBuilder,
@@ -620,7 +620,7 @@ const themeFontStylesheets = [
 
 function themeFontsTiddler(): Record<string, string> {
   return {
-    title: "$:/plugins/tiddly-layout/fonts",
+    title: "$:/plugins/tiddly-app-layout/fonts",
     type: "text/css",
     tags: "$:/tags/Stylesheet",
     text: themeFontStylesheets.map((sheet) => inlineFontsourceCss(requireFromBuild.resolve(sheet))).join("\n"),
@@ -640,7 +640,7 @@ function firstPartyThemesTiddler(): Record<string, string> {
 // The colours of TiddlyWiki's own themes, which load without the Tiddly theme.
 function tiddlyWikiPaletteTiddler(): Record<string, string> {
   return {
-    title: "$:/plugins/tiddly-layout/tiddlywiki-palette",
+    title: "$:/plugins/tiddly-app-layout/tiddlywiki-palette",
     type: "text/css",
     tags: "$:/tags/Stylesheet",
     text: themeCss([TIDDLYWIKI_PALETTE]),
@@ -1338,7 +1338,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     });
     await fs.writeFile(
       path.join(tiddlersDir, "tiddly-org-cookie-rule.tid"),
-      `title: $:/plugins/tiddly-org/cookie-rule.js\ntype: application/javascript\nmodule-type: wikirule\n\n${rule.outputFiles[0].text}\n`,
+      `title: $:/plugins/tiddly-app-org/cookie-rule.js\ntype: application/javascript\nmodule-type: wikirule\n\n${rule.outputFiles[0].text}\n`,
       "utf8",
     );
 
@@ -1541,7 +1541,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(
         generatedPdfWorkerTid,
-        `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`,
+        `title: $:/plugins/tiddly-app-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`,
         "utf8",
       ),
     ]);
@@ -1587,7 +1587,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
 
     const code = result.outputFiles[0].text;
     const header = [
-      "title: $:/plugins/tiddly-editor/widgets",
+      "title: $:/plugins/tiddly-app-editor/widgets",
       "type: application/javascript",
       "module-type: widget",
     ].join("\n");
@@ -1653,12 +1653,12 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         generatedJsTiddlers: [
           {
             entryPoint: path.join(boardSourceDir, "index.tsx"),
-            title: "$:/plugins/tiddly-board/board.js",
+            title: "$:/plugins/tiddly-app-board/board.js",
             moduleType: "widget",
           },
           {
             entryPoint: path.join(boardSourceDir, "relinker.ts"),
-            title: "$:/plugins/tiddly-board/relinker.js",
+            title: "$:/plugins/tiddly-app-board/relinker.js",
             moduleType: "relinker",
           },
         ],
@@ -1693,32 +1693,32 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
         generatedJsTiddlers: [
           {
             entryPoint: path.join(editorSourceDir, "widgets.tsx"),
-            title: "$:/plugins/tiddly-editor/widgets",
+            title: "$:/plugins/tiddly-app-editor/widgets",
             moduleType: "widget",
           },
           {
             entryPoint: path.join(editorSourceDir, "markdown-storage.ts"),
-            title: "$:/plugins/tiddly-editor/markdown-storage.js",
+            title: "$:/plugins/tiddly-app-editor/markdown-storage.js",
             moduleType: "tiddly-save-transform",
           },
           {
             entryPoint: path.join(editorSourceDir, "note-links.ts"),
-            title: "$:/plugins/tiddly-editor/note-links.js",
+            title: "$:/plugins/tiddly-app-editor/note-links.js",
             moduleType: "startup",
           },
           {
             entryPoint: path.join(editorSourceDir, "link-relinker.ts"),
-            title: "$:/plugins/tiddly-editor/link-relinker.js",
+            title: "$:/plugins/tiddly-app-editor/link-relinker.js",
             moduleType: "relinker",
           },
           {
             entryPoint: path.join(editorSourceDir, "tree-relinker.ts"),
-            title: "$:/plugins/tiddly-editor/tree-relinker.js",
+            title: "$:/plugins/tiddly-app-editor/tree-relinker.js",
             moduleType: "relinker",
           },
           {
             entryPoint: path.join(editorSourceDir, "markdown-read-embed.ts"),
-            title: "$:/plugins/tiddly-editor/markdown-read-embed.js",
+            title: "$:/plugins/tiddly-app-editor/markdown-read-embed.js",
             moduleType: "startup",
           },
         ],

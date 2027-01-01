@@ -1,7 +1,7 @@
 /**
  * The read view of a Markdown note: TiddlyWiki's Markdown parser shows `{{Title}}` in place but
  * reads `![[Title]]` as "!" and a link. A line holding only that is rendered as `{{Title}}`.
- * Built to `$:/plugins/tiddly-editor/markdown-read-embed.js` (module-type: startup).
+ * Built to `$:/plugins/tiddly-app-editor/markdown-read-embed.js` (module-type: startup).
  */
 import type MarkdownIt from "markdown-it";
 import { markCodeLanguages } from "./drawn";

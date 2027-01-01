@@ -92,7 +92,7 @@ it("adds a plugin column to the agent board", async () => {
           (window as unknown as { __result: unknown }).__result = event.data;
       });
     },
-    JSON.stringify({ id: 2, open: "$:/plugins/tiddly-ai/ui/BoardView", packs: [boardPack], seed }),
+    JSON.stringify({ id: 2, open: "$:/plugins/tiddly-app-ai/ui/BoardView", packs: [boardPack], seed }),
   );
   await page.goto(`${pathToFileURL(join(process.cwd(), "public", "wiki", "index.html")).href}?preview=1`);
   await page.waitForFunction(() => (window as unknown as { __result?: unknown }).__result, null, { timeout: 30000 });

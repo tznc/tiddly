@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-org/ui/ButtonTodo
+title: $:/plugins/tiddly-app-org/ui/ButtonTodo
 tags: $:/tags/ViewToolbar
 toolbar-when: [has[todo]!is[system]] [type[text/x-org]]
 caption: Task state
@@ -19,7 +19,7 @@ description: Cycle this note's task state (none → TODO → NEXT → WAIT → D
 <%else%>
 <$button tooltip="Cycle task state" aria-label="Cycle task state" class="tc-btn-invisible">
 <$action-settodo $tiddler=<<currentTiddler>>/>
-{{$:/plugins/tiddly-org/images/task}}
+{{$:/plugins/tiddly-app-org/images/task}}
 </$button>
 <%endif%>
 <%endif%>

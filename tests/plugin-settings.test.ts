@@ -37,10 +37,10 @@ describe("plugin settings commands", () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
 
-    await setPluginDisabled("$:/plugins/tiddly-graph", true);
-    expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-graph"]);
+    await setPluginDisabled("$:/plugins/tiddly-app-graph", true);
+    expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-app-graph"]);
 
-    await setPluginDisabled("$:/plugins/tiddly-graph", false);
+    await setPluginDisabled("$:/plugins/tiddly-app-graph", false);
     expect((await listPlugins()).disabled).toEqual([]);
   });
 });

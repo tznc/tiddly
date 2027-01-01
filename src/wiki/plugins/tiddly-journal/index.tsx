@@ -1,6 +1,6 @@
 /**
  * The Journal page for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-journal/journal.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-journal/journal.js` (module-type: widget).
  */
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidget } from "../lib/tw-widget";
@@ -22,9 +22,9 @@ declare const $tw: JournalTw & {
   hooks: { addHook(name: string, hook: (event: { navigateTo?: string }) => unknown): void };
 };
 
-const EDITOR_TITLE = "$:/plugins/tiddly-editor/ViewTemplateBody";
+const EDITOR_TITLE = "$:/plugins/tiddly-app-editor/ViewTemplateBody";
 /** The page's old title, and the state that used to open it. Other plugins may still use them. */
-const OLD_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/JournalView";
+const OLD_VIEW_TITLE = "$:/plugins/tiddly-app-inbox/ui/JournalView";
 const OLD_MODE_TITLE = "$:/state/tiddly-ui/journal-mode";
 const STORY_TITLE = "$:/StoryList";
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
@@ -81,7 +81,7 @@ class JournalPageWidget extends BaseWidget {
 
   /** Renders a note's body as the story does, so every type of note shows and edits as usual. */
   private mountEntry = (container: HTMLElement, title: string): (() => void) => {
-    const entry = $tw.wiki.makeTranscludeWidget("$:/plugins/tiddly-journal/ui/Entry", {
+    const entry = $tw.wiki.makeTranscludeWidget("$:/plugins/tiddly-app-journal/ui/Entry", {
       document,
       parentWidget: this,
       variables: { entry: title },

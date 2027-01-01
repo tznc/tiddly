@@ -8,7 +8,7 @@ sidebar_label: "Calendar"
 
 Add calendar tabs and query event tiddlers by their calendar fields.
 
-**Plugin**  `$:/plugins/tiddly-calendar`
+**Plugin**  `$:/plugins/tiddly-app-calendar`
 
 **Documented anchor** · Without Calendar, its tabs disappear. Keep a standalone link to your report for readers without the view.
 
@@ -49,7 +49,7 @@ The Reading tab lists every note tagged `Reading` regardless of the selected dat
 
 An event without `calendar-start` is skipped. With a start but no end, expect an hour for a timed event or the next day for an all-day event. Set `calendar-all-day` to `yes` or `no` explicitly. A list filtered only by tag can include records the calendar skips.
 
-Widget module in this build — `$:/plugins/tiddly-calendar/calendar.js`.
+Widget module in this build — `$:/plugins/tiddly-app-calendar/calendar.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-calendar/calendar-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-calendar/calendar-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

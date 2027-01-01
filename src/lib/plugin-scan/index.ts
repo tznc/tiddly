@@ -21,8 +21,6 @@ const EXCERPT = 80;
 /** JavaScript that a plugin may add beside TiddlyWiki's own without touching how the app starts, saves or syncs. */
 const ADD_ONS = /^\$:\/core\/modules\/(?:editor|filter|macros|parsers|storyviews|utils|widgets)/;
 const BUILT_IN = /^\$:\/(?:core$|library\/|plugins\/tauri-shim(?:\/|$))/;
-/** Tiddly's own plugins. Their code is protected. A theme may restyle them. */
-const TIDDLY = /^\$:\/plugins\/tiddly-[a-z-]+(?:\/(?:.*\.js|widgets))?$/;
 const OTHERS = /^\$:\/(?:core|plugins|themes|languages)\//;
 const TEMPORARY = /^\$:\/(?:state|temp|status|config)\//;
 /** No JavaScript starts like this. CodeMirror's plugin keeps a stylesheet in a tiddler with a module type. */
@@ -44,9 +42,7 @@ const whyUnread = (error: unknown) =>
   error instanceof SyntaxError && !/stack space/.test(error.message) ? "not valid JavaScript" : "too complex";
 
 const isProtected = (title: string) =>
-  BUILT_IN.test(title) ||
-  TIDDLY.test(title) ||
-  (PROTECTED_PREFIXES.some((prefix) => title.startsWith(prefix)) && !ADD_ONS.test(title));
+  BUILT_IN.test(title) || (PROTECTED_PREFIXES.some((prefix) => title.startsWith(prefix)) && !ADD_ONS.test(title));
 
 const lineAt = (text: string, offset: number) => {
   let line = 1;

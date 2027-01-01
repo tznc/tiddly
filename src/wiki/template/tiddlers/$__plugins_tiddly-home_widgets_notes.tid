@@ -1,8 +1,8 @@
-title: $:/plugins/tiddly-home/widgets/notes
+title: $:/plugins/tiddly-app-home/widgets/notes
 tags: $:/tags/HomeWidget
 caption: Notes
 home-widget-priority: 10
-tile-page: $:/plugins/tiddly-all/ui/AllView
+tile-page: $:/plugins/tiddly-app-all/ui/AllView
 type: text/vnd.tiddlywiki
 
 <$tiddly-notes-home-widget/>

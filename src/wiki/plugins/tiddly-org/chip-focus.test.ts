@@ -30,7 +30,7 @@ describe("state chip focus", () => {
     tw = require("tiddlywiki").TiddlyWiki() as Tw;
     tw.preloadTiddlers = [
       {
-        title: "$:/plugins/tiddly-org/org.js",
+        title: "$:/plugins/tiddly-app-org/org.js",
         type: "application/javascript",
         "module-type": "widget",
         text: buildSync({

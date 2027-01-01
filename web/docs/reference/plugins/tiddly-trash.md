@@ -8,7 +8,7 @@ sidebar_label: "Trash"
 
 Move notes to Trash, restore them or permanently remove stored copies.
 
-**Plugin**  `$:/plugins/tiddly-trash`
+**Plugin**  `$:/plugins/tiddly-app-trash`
 
 **Current build** · Without the manager, use a backup for recovery. Do not substitute a permanent deletion for the move action.
 
@@ -46,7 +46,7 @@ Use after moving Practice note to Trash. Search for the restored title and check
 
 Recheck the requested titles when the button is clicked. If none is eligible, skip the action entirely. For a batch operation show the resolved list for confirmation and test a stale selection in a disposable wiki. The fallback applies to move. Restore and permanent deletion operate on stored copies.
 
-Widget module in this build — `$:/plugins/tiddly-trash/trash.js`.
+Widget module in this build — `$:/plugins/tiddly-app-trash/trash.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-trash/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-trash/trash-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

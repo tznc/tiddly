@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-inbox/ui/ButtonMarkDone
+title: $:/plugins/tiddly-app-inbox/ui/ButtonMarkDone
 tags: $:/tags/ViewToolbar
 caption: Mark done
 description: Mark this note done and move it to archive
@@ -6,5 +6,5 @@ description: Mark this note done and move it to archive
 \whitespace trim
 <$button tooltip="Mark done" aria-label="Mark done" class="tc-btn-invisible">
 <$action-markdone $tiddler=<<currentTiddler>>/>
-{{$:/plugins/tiddly-inbox/images/done}}
+{{$:/plugins/tiddly-app-inbox/images/done}}
 </$button>

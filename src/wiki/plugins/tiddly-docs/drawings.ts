@@ -27,7 +27,7 @@ const MAX_WIDTH = 560;
 const MAX_HEIGHT = 800;
 /** Word clips a picture that is wider than its table cell: this fits one of two columns. */
 const CELL_WIDTH = 240;
-const LIB_TITLE = "$:/plugins/tiddly-excalidraw/editor.js";
+const LIB_TITLE = "$:/plugins/tiddly-app-excalidraw/editor.js";
 
 const dataUrl = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {

@@ -8,7 +8,7 @@ sidebar_label: "PDF"
 
 Display a PDF and connect it to a literature note for quoting and annotation.
 
-**Plugin**  `$:/plugins/tiddly-pdf`
+**Plugin**  `$:/plugins/tiddly-app-pdf`
 
 **Current build** · The viewer needs a PDF source. Without the viewer, query annotation notes directly by source title.
 
@@ -36,9 +36,9 @@ Import Paper.pdf first. Check that the associated note opens alongside the viewe
 
 Use `[tag[pdf-annotation]field:pdf-source[Paper.pdf]nsort[pdf-page]]` to put page 2 before page 10. Read `pdf-rects` as JSON. Text selections can carry `pdf-quote`. For `pdf-kind` set to `region`, preserve the `pdf-snapshot` reference when copying records.
 
-Widget module in this build — `$:/plugins/tiddly-pdf/viewer.js`.
+Widget module in this build — `$:/plugins/tiddly-app-pdf/viewer.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-pdf/pdf-lib.js` (library), `$:/plugins/tiddly-pdf/pdfjs.js` (library), `$:/plugins/tiddly-pdf/snapshot-gc.js` (startup).
+Additional bundled modules for inspection — `$:/plugins/tiddly-app-pdf/pdf-lib.js` (library), `$:/plugins/tiddly-app-pdf/pdfjs.js` (library), `$:/plugins/tiddly-app-pdf/snapshot-gc.js` (startup).
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-pdf/pdf-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-pdf/pdf-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

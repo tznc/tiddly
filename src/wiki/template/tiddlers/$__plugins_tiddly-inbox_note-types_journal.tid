@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-inbox/note-types/journal
+title: $:/plugins/tiddly-app-inbox/note-types/journal
 tags: $:/tags/tiddly/note-type
 caption: Journal entry
 command: New journal

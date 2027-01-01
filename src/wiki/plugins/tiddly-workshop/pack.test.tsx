@@ -20,7 +20,7 @@ const draft = { slug: "counter", name: "Counter", description: "Counts.", source
 const inner = (fields: Record<string, string>) =>
   (JSON.parse(fields.text) as { tiddlers: Record<string, Record<string, string>> }).tiddlers;
 
-const withKit = { modules: { titles: { "$:/plugins/tiddly-ui/kit.js": {} } } };
+const withKit = { modules: { titles: { "$:/plugins/tiddly-app-ui/kit.js": {} } } };
 
 class Base {
   parentDomNode: Element | null = null;
@@ -45,7 +45,7 @@ describe("workshop packs", () => {
   it("runs: the packed module renders the component and stays interactive", () => {
     const module = inner(buildWorkshopPack(draft))["$:/plugins/user/counter/widget.js"];
     const exports: Record<string, new () => { render: (parent: Element, next: null) => void }> = {};
-    const load = (title: string) => (title === "$:/plugins/tiddly-ui/kit.js" ? kit : { widget: Base });
+    const load = (title: string) => (title === "$:/plugins/tiddly-app-ui/kit.js" ? kit : { widget: Base });
     new Function("exports", "require", "$tw", module.text)(exports, load, withKit);
     expect(Object.keys(exports)).toEqual(["user-counter"]);
 
@@ -135,7 +135,7 @@ describe("workshop packs", () => {
     const source = "export const Card = () => <i>card</i>;\nexport const limit = 3;\nexport default () => <Card />;";
     const { text } = inner(buildWorkshopPack({ ...draft, source }))["$:/plugins/user/counter/widget.js"];
     const exports = {};
-    const load = (title: string) => (title === "$:/plugins/tiddly-ui/kit.js" ? kit : { widget: Base });
+    const load = (title: string) => (title === "$:/plugins/tiddly-app-ui/kit.js" ? kit : { widget: Base });
     new Function("exports", "require", "$tw", text)(exports, load, withKit);
     expect(Object.keys(exports)).toEqual(["user-counter", "user-counter.Card"]);
   });

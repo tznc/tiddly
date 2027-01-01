@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
-const CARD_TEMPLATE = "$:/plugins/tiddly-tree/ui/ViewTemplate/card";
+const CARD_TEMPLATE = "$:/plugins/tiddly-app-tree/ui/ViewTemplate/card";
 
 type Widget = { render(parent: Element, next: null): void; destroy(): void };
 type Tw = {
@@ -23,7 +23,7 @@ type Tw = {
 
 let tw: Tw;
 let menu: Widget | undefined;
-const file = `src/wiki/template/tiddlers/${CARD_TEMPLATE.replace("$:/", "$__").replaceAll("/", "_")}.tid`;
+const file = `src/wiki/template/tiddlers/${CARD_TEMPLATE.replace("$:/", "$__").replace("tiddly-app-", "tiddly-").replaceAll("/", "_")}.tid`;
 const template = existsSync(file) ? readFileSync(file, "utf8") : "";
 
 beforeAll(async () => {

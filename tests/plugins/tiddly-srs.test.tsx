@@ -115,7 +115,7 @@ describe("flashcard review", () => {
   it("keeps the words of cloze deletions while Flashcards is off", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const off = encodeURIComponent('["$:/plugins/tiddly-srs"]');
+    const off = encodeURIComponent('["$:/plugins/tiddly-app-srs"]');
     const { iframeWin } = await wiki.open({ search: `?disabledPlugins=${off}` });
     const tw = (iframeWin as unknown as { $tw: { wiki: { renderText(...args: string[]): string } } }).$tw;
 
@@ -269,7 +269,7 @@ describe("flashcard review", () => {
     expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("2 due");
 
     await waitFor(() => {
-      const deck = readFileSync(join(wiki!.tiddlersDir, "$__plugins_tiddly-srs_decks_languages.tid"), "utf8");
+      const deck = readFileSync(join(wiki!.tiddlersDir, "$__plugins_tiddly-app-srs_decks_languages.tid"), "utf8");
       expect(deck).toContain("filter: [tag[Language]]");
     });
   }, 40000);
@@ -424,7 +424,7 @@ describe("flashcard review", () => {
 
     tw.wiki.addTiddler({
       title: "$:/StoryList",
-      list: ["$:/plugins/tiddly-home/ui/HomeView", ...tw.wiki.getTiddlerList("$:/StoryList")],
+      list: ["$:/plugins/tiddly-app-home/ui/HomeView", ...tw.wiki.getTiddlerList("$:/StoryList")],
     });
     const tile = await waitFor(() => {
       const element = iframeBody.querySelector<HTMLElement>(".tiddly-srs-home");
@@ -490,7 +490,7 @@ describe("flashcard review", () => {
     await twPutTiddler("Spanish", { text: "perro :: dog", tags: "Language" } as never);
     await twPutTiddler("Geography", { text: "Capital of France :: Paris", tags: "Places" } as never);
     await waitFor(() => expect(tw.wiki.tiddlerExists("Spanish") && tw.wiki.tiddlerExists("Geography")).toBe(true));
-    const file = () => join(wiki!.tiddlersDir, "$__plugins_tiddly-srs_decks_spansh.tid");
+    const file = () => join(wiki!.tiddlersDir, "$__plugins_tiddly-app-srs_decks_spansh.tid");
     const field = (label: string) => iframeQueries.getByLabelText(label, { selector: "input" });
     const question = () => iframeBody.querySelector(".tiddly-srs-question")?.textContent;
 

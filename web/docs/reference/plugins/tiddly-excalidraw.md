@@ -8,7 +8,7 @@ sidebar_label: "Excalidraw"
 
 Embed an Excalidraw scene as an SVG preview with an editor.
 
-**Plugin**  `$:/plugins/tiddly-excalidraw`
+**Plugin**  `$:/plugins/tiddly-app-excalidraw`
 
 **Current build** · Without the drawing parser and editor, retain the original scene and supply an SVG preview separately.
 
@@ -36,9 +36,9 @@ The editor writes only when you change the drawing, so to open and close a drawi
 
 Save a drawing with an image and a custom background. Reopen it and verify both. Serialization drops deleted elements and unreferenced files. A drawing that cannot be read, for example one with Git conflict markers, shows a message and does not open in the editor. A file that is not valid UTF-8 loads with a replacement character for each bad byte, and Tiddly first keeps the original bytes beside it as `Name.excalidraw.bak`. Broken elements, images and library items are skipped. A skipped element or image stays in the file until you edit the drawing, so keep a copy of the original first.
 
-Widget module in this build — `$:/plugins/tiddly-excalidraw/excalidraw.js`.
+Widget module in this build — `$:/plugins/tiddly-app-excalidraw/excalidraw.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-excalidraw/editor.js` (library), `$:/plugins/tiddly-excalidraw/parser.js` (parser).
+Additional bundled modules for inspection — `$:/plugins/tiddly-app-excalidraw/editor.js` (library), `$:/plugins/tiddly-app-excalidraw/parser.js` (parser).
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-excalidraw/excalidraw-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-excalidraw/excalidraw-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

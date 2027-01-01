@@ -8,7 +8,7 @@ sidebar_label: "Canvas"
 
 Read positions from a canvas data tiddler and trace links back to their source notes.
 
-**Plugin**  `$:/plugins/tiddly-canvas`
+**Plugin**  `$:/plugins/tiddly-app-canvas`
 
 **Current build** · Without the pane, inspect the layout as JSON and use ordinary backlinks to follow edges.
 
@@ -46,7 +46,7 @@ Lists the members of Thesis map. Membership comes from the JSON keys, independen
 
 If the layout is not a JSON object, the pane says that the canvas could not be read and writes nothing to it. Choose **Edit note**, copy the original text, then repair it. A single entry without both coordinates has no card, but stays in the text. Restoring only the layout cannot recover edges removed from the source notes.
 
-Widget module in this build — `$:/plugins/tiddly-canvas/canvas.js`.
+Widget module in this build — `$:/plugins/tiddly-app-canvas/canvas.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-canvas/canvas-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-canvas/canvas-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

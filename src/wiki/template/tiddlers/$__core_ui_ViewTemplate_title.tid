@@ -19,13 +19,13 @@ tags: $:/tags/ViewTemplate
 \function .starred() [lookup[$:/config/ViewToolbarButtons/Visibility/]!match[hide]then[yes]]
 \function .toolbar-candidate() [.starred[]] [has[toolbar-when]]
 
-<$list filter="[all[current]!field:editor.readonly[yes]!match[$:/plugins/tiddly-ai/ui/BoardView]]">
+<$list filter="[all[current]!field:editor.readonly[yes]!match[$:/plugins/tiddly-app-ai/ui/BoardView]]">
 <div class="tc-tiddler-title tc-clearfix">
 	<div class="tc-titlebar">
 		<span class="tc-tiddler-controls">
 			<!-- The page of a plugin from the Workshop: Edit and other entries of the menu would save a copy over it. -->
 			<$list filter="[<currentTiddler>prefix[$:/plugins/user/]suffix[/page]]" variable="ignore">
-				<$transclude $tiddler="$:/plugins/tiddly-workshop/ui/ButtonEditPlugin"/>
+				<$transclude $tiddler="$:/plugins/tiddly-app-workshop/ui/ButtonEditPlugin"/>
 			</$list>
 			<$list filter="[<currentTiddler>prefix[$:/plugins/user/]suffix[/page]then[]] :else[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[list[$:/state/tiddly-shell/hidden-buttons]] :filter[.toolbar-candidate[]]"
 				storyview="pop"

@@ -14,6 +14,7 @@ export type WasmCore = {
   importApprovalKey?: (key: string) => void;
   exportDb?: () => Uint8Array;
   importDb?: (db: Uint8Array) => void;
+  renameFormerTitles?: () => void;
 };
 
 type CoreModule = {
@@ -53,5 +54,6 @@ export const loadWebCore = async (
   }
   const db = await loadSaved("db");
   if (db !== undefined) wiki.importDb?.(db as Uint8Array);
+  wiki.renameFormerTitles?.();
   return wiki;
 };

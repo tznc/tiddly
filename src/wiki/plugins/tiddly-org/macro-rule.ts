@@ -6,7 +6,7 @@
  * plugin passes only the rules named in `$:/config/markdown/renderWikiTextPragma`.
  * Emits an `org-macro` widget (`macro-widget.ts`) that expands the macro at render time, with the
  * list widget core would have made as its child, for a tiddler that does not define the name.
- * Built to `$:/plugins/tiddly-org/macro-rule.js` (module-type: wikirule).
+ * Built to `$:/plugins/tiddly-app-org/macro-rule.js` (module-type: wikirule).
  */
 import { type MacroWiki, orgMacroNames, splitMacroArgs } from "./macros-core";
 

@@ -125,7 +125,7 @@ pub struct PluginWrite {
     pub description: Option<String>,
     /// Inner tiddlers to add or replace, keyed by title. A title without "$:/" is relative to
     /// the plugin ("page" becomes "$:/plugins/user/<slug>/page"). A title outside the plugin
-    /// overrides that tiddler (for example a built-in plugin's stylesheet).
+    /// overrides that tiddler, unless it belongs to a built-in plugin.
     pub tiddlers:
         Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
     /// Inner tiddler titles to remove.
@@ -148,7 +148,7 @@ pub struct PluginList {
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginRead {
-    /// Plugin title, e.g. "$:/plugins/tiddly-inbox" or "$:/plugins/user/habits".
+    /// Plugin title, e.g. "$:/plugins/tiddly-app-inbox" or "$:/plugins/user/habits".
     pub plugin: String,
     /// Only these inner tiddler titles.
     pub titles: Option<Vec<String>>,
@@ -349,7 +349,7 @@ impl ChatTools {
     }
 
     #[tool(
-        description = "Read a plugin's inner tiddlers (all fields, including text). Use it to see a built-in plugin's styles, templates and tags before you override them."
+        description = "Read a plugin's inner tiddlers (all fields, including text). Use it to see a built-in plugin's styles, templates and tags before you build on them."
     )]
     async fn plugin_read(&self, Parameters(request): Parameters<PluginRead>) -> CallToolResult {
         self.forward(PLUGIN_READ, request).await
@@ -673,7 +673,7 @@ mod tests {
         let result = call_with_channel(
             Some((channel.url().to_string(), token)),
             PLUGIN_READ,
-            json!({"plugin": "$:/plugins/tiddly-inbox", "type": "text/css"}),
+            json!({"plugin": "$:/plugins/tiddly-app-inbox", "type": "text/css"}),
         )
         .await;
         assert_ne!(result.is_error, Some(true));

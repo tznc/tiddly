@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-inbox/ui/ButtonSnooze
+title: $:/plugins/tiddly-app-inbox/ui/ButtonSnooze
 tags: $:/tags/ViewToolbar
 caption: Snooze
 description: Snooze this note for later return to inbox
@@ -6,5 +6,5 @@ description: Snooze this note for later return to inbox
 \whitespace trim
 <$button tooltip="Snooze note" aria-label="Snooze note" class="tc-btn-invisible">
 <$action-snoozeinbox $tiddler=<<currentTiddler>>/>
-{{$:/plugins/tiddly-inbox/images/snooze}}
+{{$:/plugins/tiddly-app-inbox/images/snooze}}
 </$button>

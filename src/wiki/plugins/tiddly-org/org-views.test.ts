@@ -7,8 +7,8 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { listPaletteCommands, matchesCommand } from "../tiddly-cmdk/commands";
 
 const require = createRequire(import.meta.url);
-const AGENDA = "$:/plugins/tiddly-org/ui/CalendarAgenda";
-const CALENDAR = "$:/plugins/tiddly-calendar/ui/CalendarView";
+const AGENDA = "$:/plugins/tiddly-app-org/ui/CalendarAgenda";
+const CALENDAR = "$:/plugins/tiddly-app-calendar/ui/CalendarView";
 
 type Tw = Record<string, unknown> & {
   boot: { argv: string[]; boot(callback: () => void): void };
@@ -31,7 +31,7 @@ describe("Org palette commands", () => {
     tw = require("tiddlywiki").TiddlyWiki() as Tw;
     tw.preloadTiddlers = [
       {
-        title: "$:/plugins/tiddly-org/org.js",
+        title: "$:/plugins/tiddly-app-org/org.js",
         type: "application/javascript",
         "module-type": "library",
         text: buildSync({
@@ -56,7 +56,7 @@ describe("Org palette commands", () => {
       return { ...event, navigateTo: CALENDAR };
     });
     tw.browser = {};
-    tw.modules.execute("$:/plugins/tiddly-org/org.js");
+    tw.modules.execute("$:/plugins/tiddly-app-org/org.js");
   });
 
   it.each([

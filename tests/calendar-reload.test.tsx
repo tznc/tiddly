@@ -86,9 +86,9 @@ describe("when the Calendar page reads the wiki again", () => {
     await hides("reminder", /Report/);
     wiki.deleteTiddler("$:/config/tiddly-org/todo-keywords");
     await shows("reminder", /Report/);
-    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
+    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org", text: "yes" });
     await hides("reminder", /Report/);
-    wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-org");
+    wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org");
     await shows("reminder", /Report/);
     wiki.renameTiddler("Report", "Essay");
     await shows("reminder", /Essay/);
@@ -96,7 +96,7 @@ describe("when the Calendar page reads the wiki again", () => {
     await hides("reminder", /Essay/);
 
     wiki.addTiddler({
-      title: "$:/plugins/tiddly-reminders/Store",
+      title: "$:/plugins/tiddly-app-reminders/Store",
       type: "application/json",
       text: JSON.stringify({
         version: 1,
@@ -135,7 +135,7 @@ describe("when the Calendar page reads the wiki again", () => {
     wiki.addTiddler(event);
     await shows("event", /Trip/);
     const label = () => iframeDoc.querySelector("[data-day] > div")?.textContent;
-    wiki.deleteTiddler("$:/plugins/tiddly-reminders/Store");
+    wiki.deleteTiddler("$:/plugins/tiddly-app-reminders/Store");
     await waitFor(() => expect(label()).toBe("Tomorrow"));
     const Real = view.Date;
     view.Date = class extends Real {

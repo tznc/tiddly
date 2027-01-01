@@ -30,7 +30,7 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
         },
         "$:/plugins/user/habits/page": {},
         "$:/plugins/user/habits/styles.css": { type: "text/css" },
-        "$:/plugins/tiddly-inbox/styles.css": { type: "text/css" },
+        "$:/core/ui/PageTemplate": {},
       },
     }),
   });

@@ -106,7 +106,7 @@ describe("the More menu of a note", () => {
   });
 
   it("has Delete in the place of Move to trash when the Trash plugin is off", async () => {
-    const { groups, names } = await openMenu(["$:/plugins/tiddly-trash"]);
+    const { groups, names } = await openMenu(["$:/plugins/tiddly-app-trash"]);
     expect(names()).not.toContain("Move to trash");
     expect(groups().at(-1)).toEqual(["Delete this tiddler"]);
   });

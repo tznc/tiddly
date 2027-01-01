@@ -8,7 +8,7 @@ sidebar_label: "Boards"
 
 A board shows existing notes as cards in columns. The board itself is an ordinary note, so it still reads well where the plugin is off.
 
-**Plugin**  `$:/plugins/tiddly-board`
+**Plugin**  `$:/plugins/tiddly-app-board`
 
 **Feature preview** · Turn on Boards in Settings, under Plugins.
 
@@ -66,7 +66,7 @@ If there is no note with that title, it shows **There is no note called “…�
 
 Each column has `data-tiddly-part="board:column:<name>"` for styling, with the name in lower case and hyphens for spaces.
 
-Widget module in this build — `$:/plugins/tiddly-board/board.js`. The module `$:/plugins/tiddly-board/relinker.js` updates cards when a note's title changes.
+Widget module in this build — `$:/plugins/tiddly-app-board/board.js`. The module `$:/plugins/tiddly-app-board/relinker.js` updates cards when a note's title changes.
 
 [Implementation](https://github.com/tznc/tiddly/blob/ae195d6409c7fc9c7eda5338cce8c9e16c7c57c1/src/wiki/plugins/tiddly-board/board-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/ae195d6409c7fc9c7eda5338cce8c9e16c7c57c1/src/wiki/plugins/tiddly-board/board-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

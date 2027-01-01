@@ -3,7 +3,7 @@
  * `codeblock` rule only accepts ```lang with nothing after the language, so without this a
  * babel block with header args shows as plain text in wikitext tiddlers. It also reads
  * a ```results fence of any length, which a Run writes. Markdown tiddlers do not need it.
- * Built to `$:/plugins/tiddly-org/babel-rule.js`.
+ * Built to `$:/plugins/tiddly-app-org/babel-rule.js`.
  */
 import type {} from "./babel-core";
 

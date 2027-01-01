@@ -1,6 +1,6 @@
 /**
  * All view widget and navigation hooks for TiddlyWiki 5.
- * Built to `$:/plugins/tiddly-all/all.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-all/all.js` (module-type: widget).
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 

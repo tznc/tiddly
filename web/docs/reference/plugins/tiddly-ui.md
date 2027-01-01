@@ -8,14 +8,14 @@ sidebar_label: "UI kit"
 
 React components for building plugin interfaces that match Tiddly's theme.
 
-**Plugin**  `$:/plugins/tiddly-ui`
+**Plugin**  `$:/plugins/tiddly-app-ui`
 
 ## Library
 
-`$:/plugins/tiddly-ui/kit.js` is a `library` module. A widget requires it and gets React, `h` (`React.createElement`), `mount` and the shadcn components that Tiddly's own plugins use.
+`$:/plugins/tiddly-app-ui/kit.js` is a `library` module. A widget requires it and gets React, `h` (`React.createElement`), `mount` and the shadcn components that Tiddly's own plugins use.
 
 ```js
-var kit = require("$:/plugins/tiddly-ui/kit.js");
+var kit = require("$:/plugins/tiddly-app-ui/kit.js");
 this.unmount = kit.mount(node, kit.h(kit.Button, { onClick: save }, "Save"));
 ```
 

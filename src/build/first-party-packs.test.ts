@@ -16,11 +16,11 @@ describe("parseTid", () => {
 
 describe("foldIntoPluginPacks", () => {
   it("packs tiddlers that keep the title of a renamed plugin", () => {
-    const files = new Map([["old.tid", "title: $:/plugins/tiddly-old/ui/View\n\nview"]]);
+    const files = new Map([["old.tid", "title: $:/plugins/tiddly-app-old/ui/View\n\nview"]]);
     const { write } = foldIntoPluginPacks(files, [{ ...plugins[0], formerSlug: "tiddly-old" }]);
     expect(write.map((file) => file.fileName)).toEqual(["tiddly-graph.plugin.tid"]);
     expect(Object.keys(JSON.parse(parseTid(write[0].content).text).tiddlers)).toEqual([
-      "$:/plugins/tiddly-old/ui/View",
+      "$:/plugins/tiddly-app-old/ui/View",
     ]);
   });
 
@@ -28,13 +28,13 @@ describe("foldIntoPluginPacks", () => {
     const files = new Map([
       [
         "tiddly-graph.tid",
-        "title: $:/plugins/tiddly-graph/graph.js\ntype: application/javascript\nmodule-type: widget\n\nexports.x = 1;",
+        "title: $:/plugins/tiddly-app-graph/graph.js\ntype: application/javascript\nmodule-type: widget\n\nexports.x = 1;",
       ],
       [
         "$__plugins_tiddly-graph_ui_GraphView.tid",
-        "title: $:/plugins/tiddly-graph/ui/GraphView\n\n<$tiddly-graph-page/>",
+        "title: $:/plugins/tiddly-app-graph/ui/GraphView\n\n<$tiddly-graph-page/>",
       ],
-      ["Unrelated.tid", "title: $:/plugins/tiddly-shell/widgets\n\ncode"],
+      ["Unrelated.tid", "title: $:/plugins/tiddly-app-shell/widgets\n\ncode"],
     ]);
 
     const { remove, write } = foldIntoPluginPacks(files, plugins);
@@ -44,7 +44,7 @@ describe("foldIntoPluginPacks", () => {
     const pack = parseTid(write[0].content);
     expect(write[0].fileName).toBe("tiddly-graph.plugin.tid");
     expect(pack).toMatchObject({
-      title: "$:/plugins/tiddly-graph",
+      title: "$:/plugins/tiddly-app-graph",
       name: "Graph",
       description: "Graph view",
       "plugin-type": "plugin",
@@ -52,11 +52,11 @@ describe("foldIntoPluginPacks", () => {
     });
     const inner = JSON.parse(pack.text).tiddlers;
     expect(Object.keys(inner).sort()).toEqual([
-      "$:/plugins/tiddly-graph/graph.js",
-      "$:/plugins/tiddly-graph/ui/GraphView",
+      "$:/plugins/tiddly-app-graph/graph.js",
+      "$:/plugins/tiddly-app-graph/ui/GraphView",
     ]);
-    expect(inner["$:/plugins/tiddly-graph/graph.js"]).toEqual({
-      title: "$:/plugins/tiddly-graph/graph.js",
+    expect(inner["$:/plugins/tiddly-app-graph/graph.js"]).toEqual({
+      title: "$:/plugins/tiddly-app-graph/graph.js",
       type: "application/javascript",
       "module-type": "widget",
       text: "exports.x = 1;",
@@ -64,23 +64,30 @@ describe("foldIntoPluginPacks", () => {
   });
 
   it("merges loose tiddlers into a pack that already exists", () => {
-    const existing = `title: $:/plugins/tiddly-graph\nplugin-type: plugin\ntype: application/json\n\n${JSON.stringify({
-      tiddlers: { "$:/plugins/tiddly-graph/styles": { title: "$:/plugins/tiddly-graph/styles", text: "css" } },
-    })}`;
+    const existing = `title: $:/plugins/tiddly-app-graph\nplugin-type: plugin\ntype: application/json\n\n${JSON.stringify(
+      {
+        tiddlers: {
+          "$:/plugins/tiddly-app-graph/styles": { title: "$:/plugins/tiddly-app-graph/styles", text: "css" },
+        },
+      },
+    )}`;
     const files = new Map([
       ["tiddly-graph-pack.tid", existing],
-      ["tiddly-graph.tid", "title: $:/plugins/tiddly-graph/graph.js\n\ncode"],
+      ["tiddly-graph.tid", "title: $:/plugins/tiddly-app-graph/graph.js\n\ncode"],
     ]);
 
     const { remove, write } = foldIntoPluginPacks(files, plugins);
 
     expect(remove.sort()).toEqual(["tiddly-graph-pack.tid", "tiddly-graph.tid"]);
     const inner = JSON.parse(parseTid(write[0].content).text).tiddlers;
-    expect(Object.keys(inner).sort()).toEqual(["$:/plugins/tiddly-graph/graph.js", "$:/plugins/tiddly-graph/styles"]);
+    expect(Object.keys(inner).sort()).toEqual([
+      "$:/plugins/tiddly-app-graph/graph.js",
+      "$:/plugins/tiddly-app-graph/styles",
+    ]);
   });
 
   it("leaves plugins outside the registry untouched", () => {
-    const files = new Map([["tiddly-shell.tid", "title: $:/plugins/tiddly-shell/widgets\n\ncode"]]);
+    const files = new Map([["tiddly-shell.tid", "title: $:/plugins/tiddly-app-shell/widgets\n\ncode"]]);
 
     expect(foldIntoPluginPacks(files, plugins)).toEqual({ remove: [], write: [] });
   });

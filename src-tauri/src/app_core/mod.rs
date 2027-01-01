@@ -28,6 +28,7 @@ mod excalidraw;
 mod exports;
 #[cfg(test)]
 mod file_name_tests;
+pub(crate) mod former_titles;
 mod late_trash;
 #[cfg(test)]
 mod late_trash_tests;
@@ -712,7 +713,8 @@ impl AppCore {
         if self.wiki_stores.contains_key(&record.id) {
             self.reload_wiki_and_record_external_edits(&record.id)?;
         } else {
-            let store = WikiStore::new(record.root_path.clone())?;
+            let mut store = WikiStore::new(record.root_path.clone())?;
+            store.rename_former_titles(&self.connection()?);
             self.wiki_stores.insert(record.id.clone(), store);
         }
         self.unindexed.insert(record.id.clone());
@@ -1596,8 +1598,10 @@ impl WikiStore {
 
     pub(crate) fn get_skinny_tiddlers(&self) -> Vec<TwFields> {
         self.tiddlers
-            .values()
-            .map(|stored| {
+            .iter()
+            // In the window it would replace the built-in plugin of that title.
+            .filter(|(title, stored)| !plugins::has_reserved_title(title, &stored.fields))
+            .map(|(_, stored)| {
                 let mut fields: TwFields = stored
                     .fields
                     .iter()
@@ -1636,6 +1640,7 @@ impl WikiStore {
         mut incoming_fields: TwFields,
     ) -> AppResult<TwPutTiddlerResult> {
         self.check_folder()?;
+        plugins::refuse_reserved(title, &incoming_fields)?;
         let now = tw_timestamp_now();
         let existing = self.tiddlers.get(title).cloned();
         let next_revision = existing
@@ -1819,7 +1824,7 @@ impl WikiStore {
             .unwrap_or("Imported Tiddler")
             .to_string();
 
-        let tiddlers: Vec<TwFields> = match extension.as_deref() {
+        let mut tiddlers: Vec<TwFields> = match extension.as_deref() {
             Some("tid") => vec![parse_tid_content(&contents)],
             Some(markdown::EXTENSION) => vec![btree_map([
                 ("title", fallback_title.as_str()),
@@ -1836,6 +1841,12 @@ impl WikiStore {
             }
         };
 
+        // Before the first save, so that a refused file leaves nothing behind.
+        for fields in &mut tiddlers {
+            former_titles::rename_in(fields);
+            let title = fields.get("title").unwrap_or(&fallback_title);
+            plugins::refuse_reserved(title, fields)?;
+        }
         let mut titles = Vec::with_capacity(tiddlers.len());
         for (index, mut fields) in tiddlers.into_iter().enumerate() {
             // An imported file must not move a note's file.

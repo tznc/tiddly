@@ -72,7 +72,7 @@ it("is what Enter runs after typing its name in the palette", async () => {
 it("stays hidden when a graph node is selected, as the graph page shows the node itself", async () => {
   const { iframeQueries, iframeWin, isPanelShown, show, toggle, user } = await open();
   await user.click(toggle);
-  show("$:/plugins/tiddly-graph/ui/GraphView");
+  show("$:/plugins/tiddly-app-graph/ui/GraphView");
   await iframeQueries.findByRole("region", { name: "Graph" });
   await waitFor(() => {
     iframeWin.dispatchEvent(
@@ -88,13 +88,13 @@ it("stays hidden when a graph node is selected, as the graph page shows the node
 it("covers the graph's panel, and is off on a page without details", async () => {
   const { iframeQueries, isPanelShown, show, toggle, user } = await open();
   await user.click(toggle);
-  show("$:/plugins/tiddly-graph/ui/GraphView");
+  show("$:/plugins/tiddly-app-graph/ui/GraphView");
   await iframeQueries.findByRole("button", { name: "Overview", hidden: true });
   expect(isPanelShown()).toBe(false);
   await user.click(toggle);
   expect(isPanelShown()).toBe(true);
 
-  show("$:/plugins/tiddly-reminders/ui/RemindersView");
+  show("$:/plugins/tiddly-app-reminders/ui/RemindersView");
   await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Details panel" })).toBeNull());
   await user.keyboard("{Control>}\\{/Control}");
   show("GettingStarted");

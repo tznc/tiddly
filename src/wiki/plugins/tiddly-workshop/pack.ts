@@ -84,7 +84,7 @@ export const withoutTiddlers = (fields: Fields, slug: string, titles: string[]):
   return { ...buildPack(fields, { slug, replace: true }), text: JSON.stringify({ tiddlers }, null, 1) };
 };
 
-const KIT_TITLE = "$:/plugins/tiddly-ui/kit.js";
+const KIT_TITLE = "$:/plugins/tiddly-app-ui/kit.js";
 
 const moduleText = (slug: string, code: string) => {
   const imports = Object.entries(IMPORTS).map(([name, expression]) => `${JSON.stringify(name)}: ${expression}`);

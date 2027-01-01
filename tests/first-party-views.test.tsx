@@ -4,12 +4,12 @@ import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
 const views: [string | RegExp, string][] = [
-  [/^Inbox/, "$:/plugins/tiddly-inbox/ui/InboxView"],
-  ["Calendar view", "$:/plugins/tiddly-calendar/ui/CalendarView"],
-  ["Zettelkasten", "$:/plugins/tiddly-zettelkasten/ui/ZettelkastenView"],
-  ["Workflows view", "$:/plugins/tiddly-workflows/ui/WorkflowsView"],
-  ["Trash view", "$:/plugins/tiddly-trash/ui/TrashView"],
-  ["Graph view", "$:/plugins/tiddly-graph/ui/GraphView"],
+  [/^Inbox/, "$:/plugins/tiddly-app-inbox/ui/InboxView"],
+  ["Calendar view", "$:/plugins/tiddly-app-calendar/ui/CalendarView"],
+  ["Zettelkasten", "$:/plugins/tiddly-app-zettelkasten/ui/ZettelkastenView"],
+  ["Workflows view", "$:/plugins/tiddly-app-workflows/ui/WorkflowsView"],
+  ["Trash view", "$:/plugins/tiddly-app-trash/ui/TrashView"],
+  ["Graph view", "$:/plugins/tiddly-app-graph/ui/GraphView"],
 ];
 
 const tidBasename = (title: string) => `${title.replace(/[:/]/g, "_")}.tid`;

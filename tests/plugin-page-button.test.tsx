@@ -52,7 +52,7 @@ describe("the page of a plugin from the Workshop", () => {
   });
 
   it("has no button to a Workshop that is off", async () => {
-    const { names } = await openPage(["$:/plugins/tiddly-workshop"]);
+    const { names } = await openPage(["$:/plugins/tiddly-app-workshop"]);
     expect(names()).toEqual([]);
   });
 });

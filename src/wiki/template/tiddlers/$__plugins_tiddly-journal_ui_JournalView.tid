@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-journal/ui/JournalView
+title: $:/plugins/tiddly-app-journal/ui/JournalView
 caption: Journal
 type: text/vnd.tiddlywiki
 editor.readonly: yes

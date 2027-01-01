@@ -25,7 +25,7 @@ it("reads the notes once per opening, and not for a key, on closing or while clo
   let found = 0;
   const filter = $tw.wiki.filterTiddlers.bind($tw.wiki);
   $tw.wiki.filterTiddlers = (...args: [string, ...unknown[]]) => {
-    if (args[0].startsWith("[all[tiddlers]!is[system]!has[draft") && new Error().stack?.includes("tiddly-cmdk"))
+    if (args[0].startsWith("[all[tiddlers]!is[system]!has[draft") && new Error().stack?.includes("tiddly-app-cmdk"))
       found++;
     return filter(...args);
   };

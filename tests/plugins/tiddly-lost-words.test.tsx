@@ -54,7 +54,7 @@ const open = async (plugin: string, note: Record<string, unknown>, others: Recor
   wiki = new TestWiki();
   const session = await wiki.open();
   const tw = (session.iframeWin as unknown as { $tw: any }).$tw;
-  tw.wiki.deleteTiddler(`$:/config/Plugins/Disabled/$:/plugins/tiddly-${plugin}`);
+  tw.wiki.deleteTiddler(`$:/config/Plugins/Disabled/$:/plugins/tiddly-app-${plugin}`);
   for (const fields of [...others, note]) tw.wiki.addTiddler(fields);
   tw.wiki.addTiddler({ title: "$:/StoryList", list: [note.title] });
   await waitFor(() => expect(tw.syncer.isDirty()).toBe(false), { timeout: 5000 });

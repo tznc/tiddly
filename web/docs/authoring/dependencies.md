@@ -13,7 +13,7 @@ Use the [two sample books](./first-plugin.md#prepare-two-notes) in a disposable 
 ```text
 <$list filter="[tag[Reading]sort[title]]">
   <$link/> <$view field="priority"/>
-  <$list filter="[[widget]modules[]match[$:/plugins/tiddly-org/org.js]]" variable="provider" emptyMessage="Org-mode unavailable">
+  <$list filter="[[widget]modules[]match[$:/plugins/tiddly-app-org/org.js]]" variable="provider" emptyMessage="Org-mode unavailable">
     <$button>Change priority<$action-cyclepriority $tiddler=<<currentTiddler>>/></$button>
   </$list><br/>
 </$list>

@@ -5,7 +5,7 @@
 import { quoteMarkup as pageQuote } from "../tiddly-browser/note-markup";
 
 export const ANNOTATION_TAG = "pdf-annotation" as const;
-export const QUOTE_TEMPLATE_TITLE = "$:/plugins/tiddly-pdf/ui/QuoteTemplate" as const;
+export const QUOTE_TEMPLATE_TITLE = "$:/plugins/tiddly-app-pdf/ui/QuoteTemplate" as const;
 
 /** A rect in page space: each value is a fraction (0–1) of the page width or height. */
 export type NormRect = { x: number; y: number; w: number; h: number };

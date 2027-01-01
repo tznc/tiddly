@@ -135,7 +135,7 @@ describe("calendar reminders", () => {
     wiki = undefined;
   });
 
-  const STORE = "$:/plugins/tiddly-reminders/Store";
+  const STORE = "$:/plugins/tiddly-app-reminders/Store";
   const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
   it("does not save a weekly reminder until a day is picked", async () => {
@@ -346,7 +346,7 @@ describe("calendar reminders", () => {
   it("leaves reminders out while the Reminders plugin is off", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const off = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-reminders"]));
+    const off = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-reminders"]));
     const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open({ search: `?disabledPlugins=${off}` });
     const plants = {
       id: "plants",
@@ -403,7 +403,7 @@ describe("reminders inside the calendar", () => {
       createdAt: new Date(Date.now() - 96 * 3_600_000).toISOString(),
       done: false,
     };
-    const store = "$:/plugins/tiddly-reminders/Store";
+    const store = "$:/plugins/tiddly-app-reminders/Store";
     await twPutTiddler(store, {
       type: "application/json",
       text: JSON.stringify({ version: 1, items: { late: overdue } }),
@@ -525,7 +525,7 @@ describe("reminders inside the calendar", () => {
   }, 30000);
 
   it("keeps the Reminders sidebar entry and its badge while the Calendar plugin is off", async () => {
-    const off = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-calendar"]));
+    const off = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-calendar"]));
     const { iframeDoc, iframeQueries, user } = await openWithOverdueReminder(`?disabledPlugins=${off}`);
 
     const entry = await waitFor(() => {

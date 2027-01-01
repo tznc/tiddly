@@ -15,13 +15,13 @@ describe("first-party view titles", () => {
   it("shows 'Reminders' in the card title and the header crumb", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const calendarOff = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-calendar"]));
+    const calendarOff = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-calendar"]));
     const { iframeBody, iframeQueries, user } = await wiki.open({ search: `?disabledPlugins=${calendarOff}` });
 
     await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
     const frame = await waitFor(() => {
       const element = iframeBody.querySelector(
-        '.tc-tiddler-frame[data-tiddler-title="$:/plugins/tiddly-reminders/ui/RemindersView"]',
+        '.tc-tiddler-frame[data-tiddler-title="$:/plugins/tiddly-app-reminders/ui/RemindersView"]',
       );
       expect(element).toBeTruthy();
       return element as HTMLElement;

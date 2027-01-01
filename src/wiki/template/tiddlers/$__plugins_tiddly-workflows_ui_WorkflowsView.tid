@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-workflows/ui/WorkflowsView
+title: $:/plugins/tiddly-app-workflows/ui/WorkflowsView
 caption: Workflows
 type: text/vnd.tiddlywiki
 editor.readonly: yes

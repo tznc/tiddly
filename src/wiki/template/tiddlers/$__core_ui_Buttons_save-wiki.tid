@@ -1,13 +1,13 @@
 title: $:/core/ui/Buttons/save-wiki
 tags: $:/tags/PageControls
-caption: {{$:/plugins/tiddly-theme/images/sync-done}} Sync status
+caption: {{$:/plugins/tiddly-app-theme/images/sync-done}} Sync status
 description: Changes sync to the current folder automatically
 
 \whitespace trim
 <$button popup=<<qualify "$:/state/popup/save-wiki">> tooltip="Changes sync to the current folder automatically" aria-label="Sync status" class=<<tv-config-toolbar-class>> selectedClass="tc-selected">
 <span class="tc-dirty-indicator">
 <%if [<tv-config-toolbar-icons>match[yes]] %>
-{{$:/plugins/tiddly-theme/images/sync-done}}
+{{$:/plugins/tiddly-app-theme/images/sync-done}}
 <%endif%>
 <%if [<tv-config-toolbar-text>match[yes]] %>
 <span class="tc-btn-text">Sync status</span>

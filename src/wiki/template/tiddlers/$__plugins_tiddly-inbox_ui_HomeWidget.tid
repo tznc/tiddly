@@ -1,8 +1,8 @@
-title: $:/plugins/tiddly-inbox/ui/HomeWidget
+title: $:/plugins/tiddly-app-inbox/ui/HomeWidget
 tags: $:/tags/HomeWidget
 caption: Inbox
 home-widget-priority: 20
-tile-page: $:/plugins/tiddly-inbox/ui/InboxView
+tile-page: $:/plugins/tiddly-app-inbox/ui/InboxView
 type: text/vnd.tiddlywiki
 
 <$tiddly-inbox-home-widget/>

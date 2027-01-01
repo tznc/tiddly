@@ -238,7 +238,7 @@ export const PLUGIN_NOTES: Fields[] = [
     text: JSON.stringify({ actions: [{ type: "addTag", title: "Review queue", tag: "follow-up" }] }),
   },
   {
-    title: "$:/plugins/tiddly-reminders/Store",
+    title: "$:/plugins/tiddly-app-reminders/Store",
     type: "application/json",
     text: JSON.stringify({
       version: 1,

@@ -12,7 +12,9 @@ test("npm run build:wiki writes the wiki iframe to the given folder", () => {
       stdio: "inherit",
     });
     const html = readFileSync(join(out, "index.html"), "utf8");
-    assert.match(html, /\$:\/plugins\/tiddly-shell\/widgets/);
+    assert.match(html, /\$:\/plugins\/tiddly-app-shell\/widgets/);
+    const formerTitles = html.match(/\$:\/plugins\/tiddly-(?!app-)[a-z-]+\/[\w/.-]*/g);
+    assert.equal(formerTitles, null);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

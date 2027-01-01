@@ -61,7 +61,8 @@ app versions; `data-tiddly-part` and anchors are kept stable.
 
 ## 3. Override a template
 
-Replace a built-in shadow tiddler by shipping one with the same title (topic `structure`).
+Replace a TiddlyWiki core shadow tiddler by shipping one with the same title (topic `structure`).
+A built-in plugin's tiddlers (`$:/plugins/tiddly-app-...`) cannot be replaced.
 Use it last: a replaced template stops getting the app's fixes.
 
 ## 4. Offer a kind of note

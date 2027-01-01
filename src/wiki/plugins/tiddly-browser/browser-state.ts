@@ -9,7 +9,7 @@ declare const $tw: {
   tiddlyBrowserAsked?: BrowserState;
 };
 
-export const BROWSER_PANE_TITLE = "$:/plugins/tiddly-browser/ui/Pane";
+export const BROWSER_PANE_TITLE = "$:/plugins/tiddly-app-browser/ui/Pane";
 export const BROWSER_STATE_TITLE = "$:/state/tiddly-browser/pane";
 
 export type BrowserState = {

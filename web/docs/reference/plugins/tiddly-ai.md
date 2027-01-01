@@ -8,7 +8,7 @@ sidebar_label: "AI Agents"
 
 Extend the agent board with a header or a column that queries task tiddlers.
 
-**Plugin**  `$:/plugins/tiddly-ai`
+**Plugin**  `$:/plugins/tiddly-app-ai`
 
 **Documented anchors** · The board view needs both this plugin and [Boards](./tiddly-board.md). With either one off, tagged contributions have no board placement. A core filter can still list task notes.
 
@@ -41,7 +41,7 @@ This produces one column. Tasks lacking the `review` label stay out of the list.
 
 Give one task the `agent-labels` value `[[needs review]] review` and another just `[[needs review]]`. Only the first should appear above. A substring search would include both. Use the board anchors for layout and leave execution to the host.
 
-Widget module in this build — `$:/plugins/tiddly-shell/widgets`.
+Widget module in this build — `$:/plugins/tiddly-app-shell/widgets`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-ai/board.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-ai/board.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 

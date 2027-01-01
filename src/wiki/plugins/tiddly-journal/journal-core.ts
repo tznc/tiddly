@@ -13,7 +13,7 @@ export type JournalTw = UnwrittenNoteTw & {
   };
 };
 
-export const JOURNAL_VIEW_TITLE = "$:/plugins/tiddly-journal/ui/JournalView";
+export const JOURNAL_VIEW_TITLE = "$:/plugins/tiddly-app-journal/ui/JournalView";
 
 const TITLE_CONFIG = "$:/config/NewJournal/Title";
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { openTitles, TestWiki } from "./test-utils";
 
-const ALL_VIEW = "$:/plugins/tiddly-all/ui/AllView";
+const ALL_VIEW = "$:/plugins/tiddly-app-all/ui/AllView";
 
 type Wiki = {
   addTiddler(fields: Record<string, unknown>): void;

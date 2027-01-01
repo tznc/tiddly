@@ -11,7 +11,7 @@ declare const $tw: {
 
 type Mode = "agenda" | "board";
 
-const AGENDA_TITLE = "$:/plugins/tiddly-org/ui/CalendarAgenda";
+const AGENDA_TITLE = "$:/plugins/tiddly-app-org/ui/CalendarAgenda";
 const MODE_EVENT = "tiddly-org:view-requested";
 
 /** The view a command asked for, until the Agenda tab shows it. */

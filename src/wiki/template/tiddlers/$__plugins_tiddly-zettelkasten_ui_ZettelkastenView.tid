@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-zettelkasten/ui/ZettelkastenView
+title: $:/plugins/tiddly-app-zettelkasten/ui/ZettelkastenView
 caption: Zettelkasten
 type: text/vnd.tiddlywiki
 editor.readonly: yes

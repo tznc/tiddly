@@ -80,7 +80,7 @@ describe("showsAsCard", () => {
     expect(
       showsAsCard({
         title: "Paper.pdf/annotation/1",
-        template: "$:/plugins/tiddly-pdf/ui/QuoteTemplate",
+        template: "$:/plugins/tiddly-app-pdf/ui/QuoteTemplate",
       }),
     ).toBe(false);
   });

@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-workflows/note-types/workflow
+title: $:/plugins/tiddly-app-workflows/note-types/workflow
 tags: $:/tags/tiddly/note-type
 caption: Workflow
 description: Steps that run on a schedule or on save
@@ -8,4 +8,4 @@ new-tags: $:/tags/Workflow
 new-type: application/json
 
 <$action-setfield $tiddler="$:/temp/tiddly-workflows/new" text="yes"/>
-<$action-navigate $to="$:/plugins/tiddly-workflows/ui/WorkflowsView"/>
+<$action-navigate $to="$:/plugins/tiddly-app-workflows/ui/WorkflowsView"/>

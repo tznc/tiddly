@@ -52,8 +52,8 @@ describe("validatePack", () => {
         ...pack({
           "$:/core/modules/startup/load-modules.js": widget(""),
           "$:/plugins/tauri-shim/user-plugins-preload": { text: "" },
+          "$:/plugins/tiddly-app-inbox/styles.css": { type: "text/css", text: "" },
           "$:/plugins/user/other/page": { text: "" },
-          "$:/plugins/tiddly-inbox/styles.css": { type: "text/css", text: "" },
         }),
         title: "$:/plugins/acme/habits",
       },
@@ -61,6 +61,7 @@ describe("validatePack", () => {
     );
     expect(result.errors.map((error) => error.message)).toEqual([
       "Agent-written plugins must be titled $:/plugins/user/<slug>.",
+      "Overrides a protected tiddler.",
       "Overrides a protected tiddler.",
       "Overrides a protected tiddler.",
       "Overrides another user plugin's tiddler.",
@@ -81,6 +82,15 @@ describe("validatePack", () => {
   it("reports a body that is not a plugin pack", () => {
     expect(validatePack({ title: TITLE, "plugin-type": "plugin", text: "nope" }, CORE_WIDGETS).errors).toEqual([
       { tiddler: TITLE, message: "The plugin body is not JSON with a tiddlers object." },
+    ]);
+  });
+
+  it("refuses a name or an inner tiddler in the namespace of the built-in plugins", () => {
+    const named = validatePack({ ...pack({}), title: "$:/plugins/user/tiddly-app-habits" }, CORE_WIDGETS);
+    expect(named.errors[0].message).toMatch(/reserved/);
+    const inner = validatePack(pack({ "$:/plugins/tiddly-app-graph/graph.js": widget("") }), CORE_WIDGETS);
+    expect(inner.errors).toEqual([
+      { tiddler: "$:/plugins/tiddly-app-graph/graph.js", message: "Overrides a protected tiddler." },
     ]);
   });
 });

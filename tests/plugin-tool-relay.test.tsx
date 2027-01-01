@@ -65,14 +65,14 @@ describe("plugin tool relay", () => {
       );
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: "tiddly:plugin-tool-result", id: 3, result: [{ title: "$:/plugins/tiddly-inbox" }] },
+          data: { type: "tiddly:plugin-tool-result", id: 3, result: [{ title: "$:/plugins/tiddly-app-inbox" }] },
           source: frameWindow,
         }),
       );
     });
 
     await waitFor(() =>
-      expect(replies).toEqual([{ id: 3, result: [{ title: "$:/plugins/tiddly-inbox" }], error: null }]),
+      expect(replies).toEqual([{ id: 3, result: [{ title: "$:/plugins/tiddly-app-inbox" }], error: null }]),
     );
   }, 30000);
 
@@ -87,10 +87,10 @@ describe("plugin tool relay", () => {
         title: string;
         hasJavaScript: boolean;
       }[]
-    ).find((plugin) => plugin.title === "$:/plugins/tiddly-inbox");
+    ).find((plugin) => plugin.title === "$:/plugins/tiddly-app-inbox");
     expect(inbox?.hasJavaScript).toBe(true);
     const read = (await runPluginTool(tw, { pending: [] }, "plugin_read", {
-      plugin: "$:/plugins/tiddly-inbox",
+      plugin: "$:/plugins/tiddly-app-inbox",
     })) as unknown as {
       tiddlers: { title: string }[];
     };
@@ -208,7 +208,7 @@ describe("plugin tool relay", () => {
       });
 
     await ask(window, title);
-    await ask(frameWindow, "$:/plugins/tiddly-graph");
+    await ask(frameWindow, "$:/plugins/tiddly-app-graph");
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
     await ask(frameWindow, title);
@@ -303,7 +303,7 @@ describe("plugin tool relay", () => {
       emitEvent("plugin-tool-request", {
         id: 8,
         name: "plugin_disable",
-        arguments: { plugin: "$:/plugins/tiddly-graph", disabled: true },
+        arguments: { plugin: "$:/plugins/tiddly-app-graph", disabled: true },
       });
     });
 

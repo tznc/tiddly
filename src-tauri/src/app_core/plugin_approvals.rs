@@ -186,6 +186,7 @@ impl WikiStore {
         if !fields.contains_key("plugin-type") {
             return Err(format!("Not a plugin: {title}"));
         }
+        super::plugins::refuse_reserved(title, &fields)?;
         if content_hash(&fields) != reviewed {
             return Err(format!("{title} changed after it was reviewed"));
         }

@@ -1,6 +1,6 @@
 /**
  * Standalone TW widget for outline-mode blocks (`<$tiddly-bullets-outline/>`).
- * Built to `$:/plugins/tiddly-bullets/bullets.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-bullets/bullets.js` (module-type: widget).
  *
  * The primary, interactive surface for outline blocks is the `outlineBlock` ProseMirror
  * node in tiddly-editor (see wikitext/nodes/outlineBlock.tsx), which renders inside the

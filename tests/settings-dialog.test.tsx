@@ -51,11 +51,11 @@ describe("settings dialog plugin management", () => {
     await user.click(graph);
 
     await waitFor(() => expect(graph.getAttribute("aria-checked")).toBe("false"));
-    expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-graph"]);
+    expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-app-graph"]);
     await waitFor(() => {
       const src = screen.getByLabelText("TiddlyWiki").getAttribute("src") ?? "";
       expect(new URL(src, "http://localhost").searchParams.get("disabledPlugins")).toBe(
-        JSON.stringify(["$:/plugins/tiddly-graph"]),
+        JSON.stringify(["$:/plugins/tiddly-app-graph"]),
       );
     });
   }, 30000);
@@ -209,7 +209,7 @@ describe("settings dialog plugin management", () => {
     render(<App />);
     wiki = new TestWiki();
     await wiki.open();
-    await setPluginDisabled("$:/plugins/tiddly-calendar", true);
+    await setPluginDisabled("$:/plugins/tiddly-app-calendar", true);
 
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("button", { name: "Browse plugins" }));
@@ -220,7 +220,7 @@ describe("settings dialog plugin management", () => {
     expect(within(builtIn).getByRole("button", { name: "Dashboards enabled" }).hasAttribute("disabled")).toBe(true);
 
     await user.click(within(builtIn).getByRole("button", { name: "Enable Calendar" }));
-    await waitFor(async () => expect((await listPlugins()).disabled).not.toContain("$:/plugins/tiddly-calendar"));
+    await waitFor(async () => expect((await listPlugins()).disabled).not.toContain("$:/plugins/tiddly-app-calendar"));
     expect(await within(builtIn).findByRole("button", { name: "Calendar enabled" })).toBeTruthy();
     resetTauriMocks();
   }, 30000);
@@ -359,7 +359,7 @@ describe("settings dialog code blocks without Org-mode", () => {
   });
 
   it.each([
-    ["the plugin is off", () => setPluginDisabled("$:/plugins/tiddly-org", true)],
+    ["the plugin is off", () => setPluginDisabled("$:/plugins/tiddly-app-org", true)],
     ["its preview is off", async () => localStorage.setItem("tiddly.featurePreview.org", "false")],
   ])(
     "hides Code blocks while %s",

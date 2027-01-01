@@ -7,7 +7,7 @@ import { captureDocument } from "../capture";
 it("captures first-party views with their captions as titles", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const calendarOff = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-calendar"]));
+  const calendarOff = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-calendar"]));
   const { iframeDoc, iframeQueries, user } = await wiki.open({ search: `?disabledPlugins=${calendarOff}` });
 
   await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));

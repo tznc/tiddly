@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-org/note-types/org
+title: $:/plugins/tiddly-app-org/note-types/org
 tags: $:/tags/tiddly/note-type
 caption: Org note
 command: New Org note

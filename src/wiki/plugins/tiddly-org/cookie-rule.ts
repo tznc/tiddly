@@ -1,7 +1,7 @@
 /**
  * Inline wikitext rule: an Org cookie typed as `[/]` or `[%]` renders as the
  * current tiddler's progress (`<$org-cookie>`), the way Org fills it in.
- * Built to `$:/plugins/tiddly-org/cookie-rule.js` (module-type: wikirule).
+ * Built to `$:/plugins/tiddly-app-org/cookie-rule.js` (module-type: wikirule).
  */
 import type { CookieKind } from "./cookies";
 

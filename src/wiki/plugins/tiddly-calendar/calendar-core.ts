@@ -7,7 +7,7 @@
  */
 
 export const CALENDAR_EVENT_TAG = "CalendarEvent" as const;
-export const CALENDAR_VIEW_TITLE = "$:/plugins/tiddly-calendar/ui/CalendarView" as const;
+export const CALENDAR_VIEW_TITLE = "$:/plugins/tiddly-app-calendar/ui/CalendarView" as const;
 
 const FIELD_UID = "calendar-uid";
 const FIELD_START = "calendar-start";

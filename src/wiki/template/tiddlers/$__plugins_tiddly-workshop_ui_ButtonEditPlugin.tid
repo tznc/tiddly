@@ -1,11 +1,11 @@
-title: $:/plugins/tiddly-workshop/ui/ButtonEditPlugin
+title: $:/plugins/tiddly-app-workshop/ui/ButtonEditPlugin
 type: text/vnd.tiddlywiki
 
 \whitespace trim
 <$button class="tc-btn-invisible">
 	<$action-setfield $tiddler="$:/temp/tiddly-workshop/open" text=<<currentTiddler>>/>
-	<$action-navigate $to="$:/plugins/tiddly-workshop/ui/WorkshopView"/>
-	<$action-sendmessage $message="tm-close-other-tiddlers" $param="$:/plugins/tiddly-workshop/ui/WorkshopView"/>
-	{{$:/plugins/tiddly-workshop/images/code}}
+	<$action-navigate $to="$:/plugins/tiddly-app-workshop/ui/WorkshopView"/>
+	<$action-sendmessage $message="tm-close-other-tiddlers" $param="$:/plugins/tiddly-app-workshop/ui/WorkshopView"/>
+	{{$:/plugins/tiddly-app-workshop/images/code}}
 	Edit in Workshop
 </$button>

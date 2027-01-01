@@ -160,13 +160,13 @@ describe("annotation tiddlers", () => {
 describe("quoteMarkup", () => {
   it("transcludes through the quote template", () => {
     expect(quoteMarkup("Paper.pdf/annotation/1")).toBe(
-      "{{Paper.pdf/annotation/1||$:/plugins/tiddly-pdf/ui/QuoteTemplate}}",
+      "{{Paper.pdf/annotation/1||$:/plugins/tiddly-app-pdf/ui/QuoteTemplate}}",
     );
   });
 
   it("falls back to the widget form for titles that break {{ }}", () => {
     expect(quoteMarkup("A}}B/annotation/1")).toBe(
-      '<$tiddler tiddler="""A}}B/annotation/1"""><$transclude tiddler="$:/plugins/tiddly-pdf/ui/QuoteTemplate"/></$tiddler>',
+      '<$tiddler tiddler="""A}}B/annotation/1"""><$transclude tiddler="$:/plugins/tiddly-app-pdf/ui/QuoteTemplate"/></$tiddler>',
     );
   });
 });

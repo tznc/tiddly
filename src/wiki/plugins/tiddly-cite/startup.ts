@@ -2,7 +2,7 @@
  * Keeps `@key` reference tiddlers in step with the library: after a note that cites a key is
  * saved, when the window regains focus (the library file may have changed) and when the citation
  * style changes. Syncing needs the Tauri bridge, so a published wiki never syncs.
- * Built to `$:/plugins/tiddly-cite/startup.js` (module-type: startup).
+ * Built to `$:/plugins/tiddly-app-cite/startup.js` (module-type: startup).
  */
 import { onShellMessage } from "../lib/messages";
 import { citeBridge } from "./bridge";

@@ -43,7 +43,7 @@ describe("the Today tile with many tasks", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(10);
     fireEvent.click(screen.getByRole("button", { name: "and 15 more" }));
     expect(invokeHook).toHaveBeenCalledWith("th-navigating", {
-      navigateTo: "$:/plugins/tiddly-org/ui/CalendarAgenda",
+      navigateTo: "$:/plugins/tiddly-app-org/ui/CalendarAgenda",
     });
   });
 

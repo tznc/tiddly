@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-cite/ViewTemplate/source
+title: $:/plugins/tiddly-app-cite/ViewTemplate/source
 tags: $:/tags/ViewTemplate
 list-before: $:/core/ui/ViewTemplate/body
 
@@ -26,7 +26,7 @@ list-before: $:/core/ui/ViewTemplate/body
 <$list filter="[subfilter<cite-annotations>first[]]" variable="ignore">
 <h3>Annotations</h3>
 <$list filter=<<cite-annotations>>>
-<$transclude tiddler="$:/plugins/tiddly-pdf/ui/QuoteTemplate"/>
+<$transclude tiddler="$:/plugins/tiddly-app-pdf/ui/QuoteTemplate"/>
 </$list>
 </$list>
 <h3>Literature notes</h3>

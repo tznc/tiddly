@@ -6,7 +6,7 @@
  * module already does defensively (unknown/malformed actions surface as a failed run).
  */
 
-export const WORKFLOWS_VIEW_TITLE = "$:/plugins/tiddly-workflows/ui/WorkflowsView";
+export const WORKFLOWS_VIEW_TITLE = "$:/plugins/tiddly-app-workflows/ui/WorkflowsView";
 export const WORKFLOW_TAG = "$:/tags/Workflow";
 
 export const FIELD_ENABLED = "workflow-enabled";

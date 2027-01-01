@@ -1,5 +1,5 @@
 {
-  "title": "$:/plugins/tiddly-board",
+  "title": "$:/plugins/tiddly-app-board",
   "name": "Boards",
   "description": "Kanban boards that organize your notes in columns.",
   "author": "Tiddly",

@@ -81,7 +81,7 @@ describe("plugin settings on the web", () => {
     expect(within(citations.closest("li")!).getByText("Desktop only")).toBeTruthy();
     expect(dialog.getAllByText("Desktop only")).toHaveLength(1);
     expect(dialog.getByRole<HTMLButtonElement>("switch", { name: "Boards" }).disabled).toBe(false);
-    expect(previewDisabledPlugins()).toContain("$:/plugins/tiddly-cite");
+    expect(previewDisabledPlugins()).toContain("$:/plugins/tiddly-app-cite");
     vi.resetModules();
     const { bridge } = await import("../src/wiki/bridge");
     expect(bridge.cite_library).toBeUndefined();

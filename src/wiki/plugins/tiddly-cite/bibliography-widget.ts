@@ -3,7 +3,7 @@
  * of the current tiddler, or of the tiddlers a filter selects, formatted by `cite_render`. Without
  * the Tauri bridge it shows the cached entries of the `@key` tiddlers. `entry="@key"` shows the
  * cached entry of one reference tiddler (the Source panel).
- * Built to `$:/plugins/tiddly-cite/bibliography.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-cite/bibliography.js` (module-type: widget).
  */
 import type { TwRequire } from "../lib/tw-widget";
 import { bibliographyGroups, cachedEntries } from "./bibliography";

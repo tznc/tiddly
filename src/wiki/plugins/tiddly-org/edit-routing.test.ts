@@ -27,15 +27,15 @@ const templateTiddler = (file: string): Record<string, string> => {
 };
 
 const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
-  const pack = "$:/plugins/tiddly-org";
+  const pack = "$:/plugins/tiddly-app-org";
   const tiddlers = Object.fromEntries(
     ["$__plugins_tiddly-org_EditTemplateBody.tid"].map((file) => {
       const fields = templateTiddler(file);
       return [fields.title, fields];
     }),
   );
-  tiddlers["$:/plugins/tiddly-org/org-editor.js"] = {
-    title: "$:/plugins/tiddly-org/org-editor.js",
+  tiddlers["$:/plugins/tiddly-app-org/org-editor.js"] = {
+    title: "$:/plugins/tiddly-app-org/org-editor.js",
     type: "application/javascript",
     "module-type": "widget",
     text: buildSync({

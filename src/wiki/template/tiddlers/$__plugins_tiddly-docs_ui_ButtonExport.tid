@@ -1,4 +1,4 @@
-title: $:/plugins/tiddly-docs/ui/ButtonExport
+title: $:/plugins/tiddly-app-docs/ui/ButtonExport
 tags: $:/tags/ViewToolbar
 caption: Export
 description: Export this tiddler as PDF, Word, TID and more

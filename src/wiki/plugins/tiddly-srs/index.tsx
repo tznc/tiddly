@@ -1,6 +1,6 @@
 /**
  * Flashcard review widget for TiddlyWiki 5: `<$tiddly-srs-review/>`.
- * Built to `$:/plugins/tiddly-srs/review.js` (module-type: widget).
+ * Built to `$:/plugins/tiddly-app-srs/review.js` (module-type: widget).
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 declare const require: (path: string) => { widget: new (a?: unknown, b?: unknown) => unknown };
