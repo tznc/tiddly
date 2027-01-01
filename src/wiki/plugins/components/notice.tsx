@@ -1,12 +1,44 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { NOTICE_EVENT, NOTICE_MS, type Notice } from "../lib/notice";
+import { NOTICE_EVENT, NOTICE_MS, type Notice, UNSAVED_EVENT, type Unsaved } from "../lib/notice";
 import { Button } from "./ui/button";
+
+/** The shell says this one itself. */
+const FOLDER_GONE = /^Cannot (find|read) the wiki folder/;
+
+/** Stays until every change is saved. Closed, it shows again only for another note or reason. */
+const useUnsavedNotice = (): Notice | null => {
+  const [unsaved, setUnsaved] = useState<Unsaved>([]);
+  const [closed, setClosed] = useState<string[]>([]);
+
+  useEffect(() => {
+    const onUnsaved = (event: Event) => {
+      const all = (event as CustomEvent<Unsaved>).detail;
+      // The shell may still offer to close the window without saving.
+      if (!all.length) window.parent.postMessage({ type: "tiddly:all-saved" }, "*");
+      const failed = all.filter(([, reason]) => !FOLDER_GONE.test(reason));
+      setUnsaved(failed);
+      setClosed((known) => known.filter((item) => failed.flat().includes(item)));
+    };
+    window.addEventListener(UNSAVED_EVENT, onUnsaved);
+    return () => window.removeEventListener(UNSAVED_EVENT, onUnsaved);
+  }, []);
+
+  const news = unsaved.find((failed) => failed.some((item) => !closed.includes(item)));
+  if (!news) return null;
+  const reason = news[1].replace(/ \(os error \d+\)/, "").replace(/\.$/, "");
+  return {
+    text: `Not saved: ${reason}. Retrying…`,
+    action: { label: "Close", run: () => setClosed(unsaved.flat()) },
+  };
+};
 
 /** The live region is always there, because screen readers miss a region that arrives with its text. */
 const NoticeRegion = () => {
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [passing, setNotice] = useState<Notice | null>(null);
+  const unsaved = useUnsavedNotice();
+  const notice = passing ?? unsaved;
   // The time does not run while the pointer or the focus is on the notice.
   const [held, setHeld] = useState(false);
   const [byKeyboard, setByKeyboard] = useState(false);
@@ -27,10 +59,10 @@ const NoticeRegion = () => {
   }, []);
 
   useEffect(() => {
-    if (!notice || held) return;
+    if (!passing || held) return;
     const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(timer);
-  }, [notice, held]);
+  }, [passing, held]);
 
   useEffect(() => {
     const onPointer = () => setByKeyboard(false);

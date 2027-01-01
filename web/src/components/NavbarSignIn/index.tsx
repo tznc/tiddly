@@ -28,11 +28,10 @@ export const NavbarSignIn = (props: ItemProps): ReactNode => {
     () => hasStoredSession(localStorage, supabaseUrl),
     () => false,
   );
-  const className = props.mobile ? undefined : "navbar-sign-in";
-  if (signedIn) return <DefaultNavbarItem {...props} className={className} to={DASHBOARD} label="Dashboard" />;
+  if (signedIn) return <DefaultNavbarItem {...props} className="navbar-sign-in" to={DASHBOARD} label="Dashboard" />;
   // The theme's item types leave out custom-* items, which it renders all the same.
   const items = OPTIONS as unknown as DropdownProps["items"];
-  return <DropdownNavbarItem {...props} className={className} label="Sign in" items={items} />;
+  return <DropdownNavbarItem {...props} className="navbar-sign-in" label="Sign in" items={items} />;
 };
 
 export const SignInOption = ({

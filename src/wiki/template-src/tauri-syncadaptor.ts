@@ -89,7 +89,6 @@ interface TauriBridge {
   tw_get_tiddler(title: string): Promise<TwFields>;
   tw_put_tiddler(title: string, fields: TwFields): Promise<TwPutTiddlerResult>;
   tw_delete_tiddler(title: string): Promise<void>;
-  report_unsaved?(unsaved: [title: string, reason: string][]): void;
 }
 
 type StatusCallback = (
@@ -354,24 +353,16 @@ type PendingSaveEntry = {
   /** Titles whose last write or delete failed, with the reason. */
   const unsaved = new Map<string, string>();
 
-  /** Saving must go on when the shell cannot show it. */
-  function tellShell(): void {
-    try {
-      getBridge().report_unsaved?.([...unsaved]);
-    } catch (error) {
-      console.warn(error);
-    }
-  }
-
   /**
-   * Tells the shell. A state tiddler counts too: the syncer retries the first one that fails before
-   * it sends any other, so while `$:/StoryList` fails the notes behind it are not saved either.
+   * Tells the notice (`UNSAVED_EVENT`). A state tiddler counts too: the syncer retries the first one
+   * that fails before it sends any other, so while `$:/StoryList` fails the notes behind it are not saved.
    */
   function noteSave(wiki: Wiki, title: string, error?: unknown): void {
     // A note deleted before it ever reached the disk leaves nothing to lose.
-    if (error === undefined || (!wiki.tiddlerExists(title) && !$tw.syncer?.tiddlerInfo[title])) unsaved.delete(title);
-    else unsaved.set(title, toError(error).message);
-    tellShell();
+    if (error === undefined || (!wiki.tiddlerExists(title) && !$tw.syncer?.tiddlerInfo[title])) {
+      if (!unsaved.delete(title)) return;
+    } else unsaved.set(title, toError(error).message);
+    window.dispatchEvent(new CustomEvent("tiddly:unsaved", { detail: [...unsaved] }));
   }
 
   /** New title to old title, for renames not yet saved. */
@@ -695,8 +686,6 @@ type PendingSaveEntry = {
     b.tw_get_status()
       .then((status) => {
         this.hasStatus = true;
-        // A reloaded frame has nothing unsaved, so an older notice goes.
-        tellShell();
         // The bridge can come after the constructor ran.
         this.loading = !this.hasPrefetched;
         this.wikiRootPath = status.wikiRootPath;
@@ -940,7 +929,8 @@ type PendingSaveEntry = {
     const info = $tw.syncer?.tiddlerInfo[title];
     // Not while the wiki under this window changes, or once it is deleted: the save would go elsewhere.
     const gone = (window as Window & { __TIDDLY_WIKI_DELETED__?: boolean }).__TIDDLY_WIKI_DELETED__;
-    if (!tiddler || !this.hasStatus || this.isReadOnly || gone) return false;
+    // The syncer never saves a $:/temp/ note, so it must not record this one as saved.
+    if (!tiddler || !this.hasStatus || this.isReadOnly || gone || title.startsWith("$:/temp/")) return false;
     if (info && this.wiki.getChangeCount(title) <= (info.changeCount ?? 0)) return false;
     const changeCount = this.wiki.getChangeCount(title);
     // Recorded as the syncer's own task does, so a page that stays does not save the note again.

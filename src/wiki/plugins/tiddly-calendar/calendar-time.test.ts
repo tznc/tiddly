@@ -36,7 +36,10 @@ describe.each([
   it("ends an all-day event on the next day", () => {
     process.env.TZ = zone;
     const form = formFromEvent(event("2026-08-14", "2026-08-15", true));
-    expect(formToDraft(moveStart(form, "2026-08-20"))).toMatchObject({ start: "2026-08-20", end: "2026-08-21" });
+    expect(formToDraft(moveStart(form, { date: "2026-08-20" }))).toMatchObject({
+      start: "2026-08-20",
+      end: "2026-08-21",
+    });
   });
 
   it("dates a new event today, not the UTC day", () => {
@@ -109,11 +112,20 @@ it.each([
   expect(form.endDate).toBe(endDate);
   expect(formToDraft(form, stored).end).toBe(stored.end);
   expect(formToDraft({ ...form, endDate: "2026-09-20" }, stored).end.slice(0, 10)).not.toBe(end.slice(0, 10));
-  expect(formToDraft(moveStart(form, "2026-10-31"), stored).end.slice(0, 10)).toBe(
+  expect(formToDraft(moveStart(form, { date: "2026-10-31" }), stored).end.slice(0, 10)).toBe(
     stored.allDay ? "2026-11-03" : "2026-11-01",
   );
 });
 
 it("ends an all-day event without a length on its start day", () => {
   expect(formFromEvent(event("2026-09-10", "2026-09-10", true)).endDate).toBe("2026-09-10");
+});
+
+it.each([
+  [{ startTime: "23:30" }, "2026-09-11", "00:30"],
+  [{ startTime: "00:00" }, "2026-09-10", "01:00"],
+  [{ date: "2026-10-31", startTime: "08:15" }, "2026-10-31", "09:15"],
+])("keeps the duration when the start moves to %o", (next, endDate, endTime) => {
+  const form = formFromEvent(event("2026-09-10T15:00:00", "2026-09-10T16:00:00"));
+  expect(moveStart(form, next)).toMatchObject({ endDate, endTime });
 });

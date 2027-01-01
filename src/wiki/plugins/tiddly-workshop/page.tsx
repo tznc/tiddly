@@ -40,6 +40,7 @@ import {
   buildWorkshopPack,
   extraTitles,
   innerTiddlers,
+  pageTitle,
   slugify,
   widgetName,
   withoutTiddlers,
@@ -47,6 +48,7 @@ import {
 } from "./pack";
 import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
+import { OPEN_PLUGIN_TITLE } from "./shared";
 import { statusLabel, TurnOn } from "./turn-on";
 
 export interface WorkshopStore {
@@ -85,6 +87,8 @@ export interface WorkshopStore {
   hasKit: () => boolean;
   /** The plugin that the user turned on just before the wiki reloaded. It is told once. */
   takeTurnedOn: () => Draft | null;
+  /** The plugin whose page the user came from, to open its code. It is told once. */
+  takeAsked: () => Draft | null;
   pack: (draft: Draft) => ReturnType<typeof buildWorkshopPack>;
   /** Saves the draft and its pack, and asks the app to review the plugin. */
   turnOn: (draft: Draft, pack: ReturnType<typeof buildWorkshopPack>) => Promise<void>;
@@ -288,6 +292,12 @@ export const wikiStore = (
       markTurnedOn(null);
       const draft = listDrafts(wiki).find((candidate) => candidate.slug === slug);
       return draft && running(draft) === packFields(wiki, draft.slug)?.text ? draft : null;
+    },
+    takeAsked: () => {
+      const page = wiki.getTiddler(OPEN_PLUGIN_TITLE)?.fields.text;
+      if (!page) return null;
+      wiki.deleteTiddler(OPEN_PLUGIN_TITLE);
+      return listDrafts(wiki).find(({ slug }) => pageTitle(slug) === page) ?? null;
     },
     pack: (draft) => buildWorkshopPack(draft, packFields(wiki, draft.slug)),
     turnOn: async (draft, pack) => {
@@ -777,6 +787,10 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
     setTurnedOn(draft.slug);
     setOpen(draft);
   }, [loading]);
+  useEffect(() => {
+    const asked = loading ? null : store.takeAsked();
+    if (asked) setOpen(asked);
+  });
   const [, repaint] = useState(0);
   useEffect(() => {
     if (!loading) return;

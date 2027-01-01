@@ -10,6 +10,8 @@ Cite sources from Zotero or library files, format them in a citation style and b
 
 **Plugin**  `$:/plugins/tiddly-app-cite`
 
+Citations is in the desktop app only. On tiddly.app its switch in Settings is disabled, and notes there show the citation syntax as you wrote it.
+
 **Current build** · The citation syntax needs the parser. Keep the original keys when you move notes to a wiki without it.
 
 For setup steps, see [cite sources with Zotero](../../guides/cite-with-zotero.md).
@@ -47,7 +49,7 @@ The first time a note cites a key, Tiddly creates a reference tiddler with the t
 | Field | Value |
 | --- | --- |
 | `cite-key` | The citation key |
-| `cite-csl` | The CSL JSON of the source, used as the saved copy |
+| `cite-csl` | The CSL JSON of the source, used as the saved copy. It leaves out `note`, `annote`, `abstract` and `keyword`, so your private notes are not published. The plugin also removes them from the copies on existing reference tiddlers, even when the source is not available |
 | `cite-entry`, `cite-intext`, `cite-style` | The formatted reference, the in-text citation and the style that made them |
 | `cite-authors`, `cite-year`, `cite-title` | Author, year and title. The offline bibliography sorts by author and year |
 | `cite-doi`, `cite-url` | Present when the source has them |

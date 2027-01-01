@@ -16,3 +16,7 @@ export const NOTICE_MS = 8000;
 export const showNotice = (notice: Notice) => {
   window.dispatchEvent(new CustomEvent<Notice>(NOTICE_EVENT, { detail: notice }));
 };
+
+/** The syncadaptor, which cannot import this, sends it after each save: the notes not on disk, and why. */
+export const UNSAVED_EVENT = "tiddly:unsaved";
+export type Unsaved = [title: string, reason: string][];

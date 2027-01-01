@@ -210,8 +210,6 @@ export interface TauriBridge {
   tw_put_tiddler: (title: string, fields: TwFields) => Promise<TwPutTiddlerResult>;
   tw_delete_tiddler: (title: string) => Promise<void>;
   tw_rename_tiddler: (oldTitle: string, newTitle: string) => Promise<TwPutTiddlerResult>;
-  /** The syncadaptor's notes that are not on disk, with the reason for each. Empty when all are. */
-  report_unsaved: (unsaved: [title: string, reason: string][]) => void;
   semantic_search: (query: string, limit?: number, debug?: boolean) => Promise<SemanticSearchResponse>;
   /** AnkiConnect (shell commands, not syncadaptor ones): review decks kept in Anki. */
   anki_status: () => Promise<AnkiStatus>;
@@ -366,51 +364,16 @@ function ensureWorkflowListener(): void {
 }
 
 const FOLDER_TOAST = "wiki-folder";
-const FOLDER_GONE = /^Cannot (find|read) the wiki folder/;
 
 /** TiddlyWiki's own alerts are not on screen here, so the shell says that the wiki folder is gone. */
 const sayIfFolderIsGone = <T>(call: Promise<T>): Promise<T> =>
   call.catch((error: unknown) => {
     const message = String(error);
-    if (FOLDER_GONE.test(message)) {
+    if (/^Cannot (find|read) the wiki folder/.test(message)) {
       toast.error(message, { id: FOLDER_TOAST, duration: Infinity });
     }
     throw error;
   });
-
-/** The titles and reasons of the last report, so a retry neither redraws nor reopens a closed notice. */
-let told = new Set<string>();
-let notice = 0;
-export const unsavedToast = () => `not-saved-${notice}`;
-
-/** The notice goes. A new one needs an id of its own: with the old id it would go away too. */
-const closeUnsaved = (id: string) => {
-  if (id !== unsavedToast()) return;
-  notice += 1;
-  toast.dismiss(id);
-};
-
-/** The user closed the notice, and it shows again at the next retry. */
-export const forgetUnsaved = () => {
-  notice += 1;
-  told.clear();
-};
-
-const sayUnsaved: TauriBridge["report_unsaved"] = (unsaved) => {
-  const failed = unsaved.filter(([, reason]) => !FOLDER_GONE.test(reason));
-  const news = failed.find(([title, reason]) => !told.has(title) || !told.has(reason));
-  if (news) {
-    const id = unsavedToast();
-    toast.error("Your last changes are not saved", {
-      id,
-      onDismiss: () => closeUnsaved(id),
-      description: `${news[1].replace(/\.?$/, ".")} Keep this window open: Tiddly tries again every few seconds.`,
-      duration: Infinity,
-      closeButton: true,
-    });
-  } else if (!failed.length && told.size) closeUnsaved(unsavedToast());
-  told = new Set(failed.flat());
-};
 
 /** Lets the sync driver schedule a round soon after a local write (see `src/sync/SyncProvider.tsx`). */
 const notifyLocalChange = () => {
@@ -493,7 +456,6 @@ export const bridge: TauriBridge = {
       throw error;
     }
   },
-  report_unsaved: sayUnsaved,
   org_resolve_link: (link) => ipcOrgResolveLink(link),
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
   can_publish: () => supabase !== null && import.meta.env.MODE !== "web",
@@ -622,6 +584,13 @@ export const bridge: TauriBridge = {
     };
   },
 };
+
+// Citations are desktop only. Without these, the editor opens no `[@` menu and draws no citation chips.
+if (import.meta.env.MODE === "web") {
+  const web: Partial<TauriBridge> = bridge;
+  delete web.cite_library;
+  delete web.cite_render;
+}
 
 declare global {
   interface Window {

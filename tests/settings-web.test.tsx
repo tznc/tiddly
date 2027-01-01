@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { previewDisabledPlugins } from "../src/lib/feature-flags";
 import SettingsDialog from "../src/SettingsDialog";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 
@@ -69,6 +70,23 @@ describe("plugin settings on the web", () => {
     expect(dialog.queryByRole("button", { name: "Browse plugins" })).toBeNull();
     expect(dialog.queryByRole("button", { name: "Publish Kanban" })).toBeNull();
     expect(dialog.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows Citations as desktop only: its switch is off and disabled, and no plugin or editor commands load", async () => {
+    localStorage.setItem("tiddly.featurePreview.cite", "true");
+    const dialog = await openSettings();
+    const citations = dialog.getByRole<HTMLButtonElement>("switch", { name: "Citations" });
+    expect(citations.disabled).toBe(true);
+    expect(citations.getAttribute("aria-checked")).toBe("false");
+    expect(within(citations.closest("li")!).getByText("Desktop only")).toBeTruthy();
+    expect(dialog.getAllByText("Desktop only")).toHaveLength(1);
+    expect(dialog.getByRole<HTMLButtonElement>("switch", { name: "Boards" }).disabled).toBe(false);
+    expect(previewDisabledPlugins()).toContain("$:/plugins/tiddly-app-cite");
+    vi.resetModules();
+    const { bridge } = await import("../src/wiki/bridge");
+    expect(bridge.cite_library).toBeUndefined();
+    expect(bridge.cite_render).toBeUndefined();
+    localStorage.clear();
   });
 
   it("says what an approved plugin can do in a browser", async () => {

@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidgetClass } from "../lib/tw-widget";
 import { DRAFT_PREFIX, packTitleOf } from "./drafts";
 import { takeDeleted, turnedOnSlug, WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
-import { WORKSHOP_VIEW_TITLE } from "./shared";
+import { OPEN_PLUGIN_TITLE, WORKSHOP_VIEW_TITLE } from "./shared";
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
@@ -40,7 +40,9 @@ class WorkshopWidget extends Widget {
 
   refresh(changes: Record<string, boolean>) {
     // The list follows drafts and plugins that arrive by sync or import.
-    if (Object.keys(changes).some((title) => title.startsWith(DRAFT_PREFIX) || title.startsWith(packTitleOf("")))) {
+    const matters = (title: string) =>
+      title === OPEN_PLUGIN_TITLE || title.startsWith(DRAFT_PREFIX) || title.startsWith(packTitleOf(""));
+    if (Object.keys(changes).some(matters)) {
       this.paint();
     }
     return false;

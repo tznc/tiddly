@@ -23,7 +23,13 @@ import {
 } from "./lib/api";
 import { importFiles, readTiddlers } from "./file-import";
 import ImportDialog from "./ImportDialog";
-import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
+import {
+  isFeatureAvailable,
+  isFeatureEnabled,
+  PREVIEW_FEATURES,
+  type PreviewFeatureId,
+  setFeatureEnabled,
+} from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import { PluginScanStatus } from "./PluginScan";
 import PublishPluginDialog from "./PublishPluginDialog";
@@ -519,6 +525,7 @@ interface PluginRowItemProps {
 
 const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPublish }: PluginRowItemProps) => {
   const id = useId();
+  const desktopOnly = row.preview !== undefined && !isFeatureAvailable(row.preview);
   return (
     <li>
       <Card size="sm" className="h-full">
@@ -530,6 +537,11 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
             {row.preview && (
               <Badge variant="secondary" className="ml-2">
                 Preview
+              </Badge>
+            )}
+            {desktopOnly && (
+              <Badge variant="outline" className="ml-2">
+                Desktop only
               </Badge>
             )}
             <p className="text-xs text-muted-foreground">{row.description}</p>
@@ -587,7 +599,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
                 id={id}
                 size="sm"
                 checked={enabled}
-                disabled={busy}
+                disabled={busy || desktopOnly}
                 onCheckedChange={(checked) => onToggle(row.title, checked)}
               />
             )}

@@ -1,13 +1,13 @@
 /**
  * Keeps `@key` reference tiddlers in step with the library: after a note that cites a key is
  * saved, when the window regains focus (the library file may have changed) and when the citation
- * style changes. Needs the Tauri bridge; does nothing in a published wiki.
+ * style changes. Syncing needs the Tauri bridge, so a published wiki never syncs.
  * Built to `$:/plugins/tiddly-app-cite/startup.js` (module-type: startup).
  */
 import { onShellMessage } from "../lib/messages";
 import { citeBridge } from "./bridge";
 import { STYLE_CONFIG } from "./config";
-import { citedKeys, REFERENCE_TAG, type ReferenceWiki, syncReferences } from "./references";
+import { citedKeys, REFERENCE_TAG, type ReferenceWiki, stripPrivateFields, syncReferences } from "./references";
 
 interface TwTiddler {
   getFieldStrings(): Record<string, string>;
@@ -57,6 +57,8 @@ exports.startup = () => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   wiki.addEventListener("change", (changes) => {
     if (changes[STYLE_CONFIG]) refreshAll();
+    // Here, not on a timer: the syncer loads notes after boot, and older copies can hold private fields.
+    stripPrivateFields(Object.keys(changes), referenceWiki);
     for (const [title, change] of Object.entries(changes)) {
       if (!change.deleted && !title.startsWith("$:/") && !title.startsWith("@")) changed.add(title);
     }

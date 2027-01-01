@@ -178,6 +178,21 @@ describe("changes made just before the wiki changes", () => {
     return event.defaultPrevented;
   };
 
+  it("take back Close anyway once they are saved after all", async () => {
+    const { session } = await openWithSubwiki();
+    const put = vi
+      .spyOn(session.iframeWin.__TW_TAURI_BRIDGE__!, "tw_put_tiddler")
+      .mockRejectedValue(new Error("disk full"));
+    setCommandHandler("stay_in_window", () => {});
+    addNote(session);
+    await act(async () => emitEvent("leave-window", "close"));
+    await screen.findByRole("button", { name: "Close anyway" }, { timeout: 4000 });
+    put.mockRestore();
+    const source = session.iframeWin as unknown as Window;
+    act(() => void window.dispatchEvent(new MessageEvent("message", { source, data: { type: "tiddly:all-saved" } })));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close anyway" })).toBeNull());
+  });
+
   it("asks before a close or reload drops typed Org source", async () => {
     const { session } = await openWithSubwiki();
     const answers: string[] = [];

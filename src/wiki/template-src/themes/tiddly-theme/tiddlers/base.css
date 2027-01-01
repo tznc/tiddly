@@ -143,7 +143,7 @@ a {
   opacity: 0;
 }
 
-.tiddly-trash-table tr:is(:hover, :focus-within) input[type="checkbox"],
+.tiddly-trash-table tr:is(:hover, :focus-within) .tiddly-trash-check,
 .tiddly-trash-table input[type="checkbox"]:checked {
   opacity: 1;
 }
