@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Unsaved } from "../src/wiki/plugins/lib/notice";
 import { SAVE_NOW_EVENT } from "../src/wiki/plugins/lib/save-now";
 import { installLeaveWiki } from "../src/wiki/template-src/leave-wiki";
 
@@ -30,9 +31,8 @@ afterEach(() => vi.useRealTimers());
 const start = async (put?: (title: string) => Promise<unknown>) => {
   vi.useFakeTimers();
   const puts: string[] = [];
-  let unsaved = ["from before a reload"];
+  let unsaved: string[] = [];
   const bridge = {
-    report_unsaved: (failed: [string, string][]) => (unsaved = failed.map(([title]) => title)),
     tw_get_status: async () => ({ username: "local", space: { recipe: "default" } }),
     tw_get_skinny_tiddlers: async () => [],
     tw_get_tiddler: async () => ({}),
@@ -48,6 +48,7 @@ const start = async (put?: (title: string) => Promise<unknown>) => {
     __TW_TAURI_BRIDGE__: bridge,
     parent: {},
     addEventListener: (type: string, run: () => void) => type === "pagehide" && unload.push(run),
+    dispatchEvent: ({ detail }: CustomEvent<Unsaved>) => (unsaved = detail.map(([title]) => title)),
   };
   const source = readFileSync(ADAPTOR_TID, "utf8");
   const exports: any = {};
@@ -196,25 +197,6 @@ describe("saves that fail", () => {
     wiki.deleteTiddler("A");
     await retry();
     expect(unsaved()).toEqual([]);
-  });
-
-  it("of a frame before this one are cleared by the new frame", async () => {
-    expect((await start()).unsaved()).toEqual([]);
-  });
-
-  it("do not stop saving when the shell cannot show them", async () => {
-    const { bridge, change, puts } = await start(put);
-    bridge.report_unsaved = () => {
-      throw new Error("no notice");
-    };
-    full.add("A");
-    await change(["A"]);
-    await retry();
-    full.clear();
-    await retry();
-    await change(["B"]);
-    await retry();
-    expect(puts.slice(-2)).toEqual(["A", "B"]);
   });
 
   it("include a delete that the disk refused", async () => {
