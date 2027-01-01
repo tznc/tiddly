@@ -30,6 +30,9 @@ pub fn init_schema(conn: &Connection) -> StoreResult<()> {
             device_id TEXT NOT NULL,
             last_hlc TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS sync_backfilled (
+            wiki_root TEXT PRIMARY KEY
+        );
         ",
     )
     .map_err(|e| e.to_string())
@@ -63,7 +66,7 @@ pub fn wiki_root_for_remote(
 }
 
 /// Links a local wiki to a remote one and queues every synced tiddler for
-/// upload. Returns the number queued.
+/// upload, all or nothing. Returns the number queued.
 pub fn link_wiki(
     conn: &Connection,
     wiki_root: &str,
@@ -71,19 +74,60 @@ pub fn link_wiki(
     tiddlers: &[(String, TwFields)],
     wall_ms: u64,
 ) -> StoreResult<usize> {
-    conn.execute(
-        "INSERT INTO sync_links (wiki_root, remote_wiki_id) VALUES (?1, ?2)
-         ON CONFLICT (wiki_root) DO UPDATE SET remote_wiki_id = excluded.remote_wiki_id",
-        params![wiki_root, remote_wiki_id.to_string()],
-    )
-    .map_err(|e| e.to_string())?;
-    let mut queued = 0;
-    for (title, fields) in tiddlers {
-        if record_save(conn, wiki_root, title, None, fields, wall_ms)? {
-            queued += 1;
+    store::atomic(conn, |conn| {
+        conn.execute(
+            "INSERT INTO sync_links (wiki_root, remote_wiki_id) VALUES (?1, ?2)
+             ON CONFLICT (wiki_root) DO UPDATE SET remote_wiki_id = excluded.remote_wiki_id",
+            params![wiki_root, remote_wiki_id.to_string()],
+        )
+        .map_err(|e| e.to_string())?;
+        mark_backfilled(conn, wiki_root)?;
+        let mut queued = 0;
+        for (title, fields) in tiddlers {
+            if record_save(conn, wiki_root, title, None, fields, wall_ms)? {
+                queued += 1;
+            }
         }
-    }
-    Ok(queued)
+        Ok(queued)
+    })
+}
+
+/// Whether an older version linked this folder, so notes may never have been queued.
+pub fn needs_backfill(conn: &Connection, wiki_root: &str) -> StoreResult<bool> {
+    conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM sync_backfilled WHERE wiki_root = ?1)",
+        params![wiki_root],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn mark_backfilled(conn: &Connection, wiki_root: &str) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO sync_backfilled (wiki_root) VALUES (?1)",
+        params![wiki_root],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Queues, once, every synced note that has no field clock. Call it only after
+/// a full pull, so that notes deleted elsewhere have a clock. The changes carry
+/// the oldest clock: any edit or delete from another device beats them.
+pub fn backfill(
+    conn: &Connection,
+    wiki_root: &str,
+    tiddlers: &[(String, TwFields)],
+) -> StoreResult<()> {
+    store::atomic(conn, |conn| {
+        let clocked = store::clocked_titles(conn, wiki_root)?;
+        for (title, fields) in tiddlers {
+            if !clocked.contains(title) {
+                record_save_in(conn, wiki_root, title, None, fields, None)?;
+            }
+        }
+        mark_backfilled(conn, wiki_root)
+    })
 }
 
 /// Queues the fields a local save changed. Returns whether anything was
@@ -99,7 +143,7 @@ pub fn record_save(
     wall_ms: u64,
 ) -> StoreResult<bool> {
     store::atomic(conn, |conn| {
-        record_save_in(conn, wiki_root, title, old, new, wall_ms)
+        record_save_in(conn, wiki_root, title, old, new, Some(wall_ms))
     })
 }
 
@@ -109,7 +153,7 @@ fn record_save_in(
     title: &str,
     old: Option<&TwFields>,
     new: &TwFields,
-    wall_ms: u64,
+    wall_ms: Option<u64>,
 ) -> StoreResult<bool> {
     if !is_synced(title, new) || linked_wiki(conn, wiki_root)?.is_none() {
         return Ok(false);
@@ -131,7 +175,15 @@ fn record_save_in(
     if fields.is_empty() && new_text.is_none() {
         return Ok(false);
     }
-    let hlc = next_hlc(conn, wall_ms)?;
+    // No time means the oldest clock, for a backfill.
+    let hlc = match wall_ms {
+        Some(wall_ms) => next_hlc(conn, wall_ms)?,
+        None => Hlc {
+            wall_ms: 0,
+            counter: 0,
+            device: device_id(conn)?,
+        },
+    };
     let text = match new_text {
         Some(value) => {
             text::local_edit(conn, wiki_root, title, value.as_deref().unwrap_or(""), hlc)?

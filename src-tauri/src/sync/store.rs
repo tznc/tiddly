@@ -11,7 +11,7 @@
 //! The `.tid` files stay the source of truth. This module only decides which
 //! field updates win; the caller writes them to disk.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -353,6 +353,17 @@ pub fn trash_clocks(conn: &Connection, wiki_root: &str) -> StoreResult<BTreeMap<
         .into_iter()
         .filter_map(|(name, hlc)| Some((name.strip_prefix(TRASH_ENTRY)?.to_string(), hlc)))
         .collect())
+}
+
+/// Titles that have a clock: saved here, or received from another device.
+pub fn clocked_titles(conn: &Connection, wiki_root: &str) -> StoreResult<BTreeSet<String>> {
+    let mut stmt = conn
+        .prepare("SELECT DISTINCT title FROM sync_field_clocks WHERE wiki_root = ?1")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
 fn field_clocks(

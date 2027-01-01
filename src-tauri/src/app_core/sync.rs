@@ -263,14 +263,7 @@ impl AppCore {
     ) -> AppResult<usize> {
         let conn = self.connection()?;
         let store = self.wiki_store_for_invocation(webview_label)?;
-        let tiddlers: Vec<(String, TwFields)> = store
-            .get_skinny_tiddlers()
-            .into_iter()
-            .filter_map(|skinny| {
-                let title = skinny.get("title")?.clone();
-                store.get_tiddler(&title).ok().map(|fields| (title, fields))
-            })
-            .collect();
+        let tiddlers = every_tiddler(store);
         let wiki_root = store.wiki_root().display().to_string();
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         local::link_wiki(&conn, &wiki_root, wiki_id, &tiddlers, wall_ms)
@@ -293,6 +286,17 @@ impl AppCore {
         };
         run_round(&mut local_side, remote, crypto, SYNC_BATCH_SIZE)
     }
+}
+
+fn every_tiddler(store: &WikiStore) -> Vec<(String, TwFields)> {
+    store
+        .get_skinny_tiddlers()
+        .into_iter()
+        .filter_map(|skinny| {
+            let title = skinny.get("title")?.clone();
+            store.get_tiddler(&title).ok().map(|fields| (title, fields))
+        })
+        .collect()
 }
 
 /// The local steps of a round against the wiki open in one window. Remote
@@ -341,6 +345,9 @@ impl CoreLocal<'_> {
 }
 
 impl LocalSide for CoreLocal<'_> {
+    fn pulled_all(&mut self) -> Result<(), SyncError> {
+        self.with(|wiki| wiki.pulled_all())
+    }
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(&self.core.connection()?)?)
     }
@@ -374,6 +381,14 @@ pub(crate) struct WikiLocal<'a> {
 }
 
 impl LocalSide for WikiLocal<'_> {
+    fn pulled_all(&mut self) -> Result<(), SyncError> {
+        if local::needs_backfill(self.conn, &self.wiki_root)? {
+            let tiddlers = every_tiddler(self.store);
+            local::backfill(self.conn, &self.wiki_root, &tiddlers)?;
+        }
+        Ok(())
+    }
+
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(self.conn)?)
     }
@@ -1239,6 +1254,93 @@ mod round_tests {
             "by the account that signed them"
         );
     }
+    #[test]
+    fn a_link_cut_short_queues_nothing_and_the_next_one_queues_every_note() {
+        let (_temp, mut core, root, crypto) = setup();
+        let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+        for title in ["A", "B", "C"] {
+            let fields = crate::app_core::btree_map([("text", "body")]);
+            store.save_tiddler(title, fields).unwrap();
+        }
+        let conn = core.connection().unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON sync_outbox
+             WHEN (SELECT COUNT(*) FROM sync_outbox) >= 2
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+        assert!(core.link_wiki_for_window(LABEL, crypto.wiki_id).is_err());
+        assert_eq!(local::linked_wiki(&conn, &root).unwrap(), None);
+        assert_eq!(store::outbox_len(&conn, &root).unwrap(), 0);
+
+        conn.execute_batch("DROP TRIGGER full").unwrap();
+        let queued = core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        assert_eq!(queued, 6);
+    }
+
+    #[test]
+    fn a_folder_linked_without_all_its_notes_queues_them_once_after_a_pull() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "Newer", "from phone");
+        local::record_delete(&phone, "/phone", "Gone", &TwFields::new(), 5).unwrap();
+        sync_wiki(&phone, "/phone", &remote, &crypto, 50, &mut |_| Ok(())).unwrap();
+        let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+        for title in ["Gone", "Newer", "Missed", "Also On Phone"] {
+            let fields = crate::app_core::btree_map([("text", "stale")]);
+            store.save_tiddler(title, fields).unwrap();
+        }
+        // What an older version left when it stopped right after the link.
+        let conn = core.connection().unwrap();
+        conn.execute(
+            "INSERT INTO sync_links (wiki_root, remote_wiki_id) VALUES (?1, ?2)",
+            [&root, &crypto.wiki_id.to_string()],
+        )
+        .unwrap();
+
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        other_device_saves(&phone, &remote, &crypto, "Also On Phone", "phone wins");
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 0);
+
+        let fresh = other_device(crypto.wiki_id);
+        let mut notes = std::collections::BTreeMap::new();
+        sync_wiki(&fresh, "/phone", &remote, &crypto, 50, &mut |change| {
+            let current = notes.get(&change.title);
+            match local::merge_remote(&fresh, "/phone", change, current)? {
+                Merge::Write(fields) => drop(notes.insert(change.title.clone(), fields)),
+                Merge::Delete => drop(notes.remove(&change.title)),
+                Merge::Unchanged => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert!(!notes.contains_key("Gone"));
+        assert_eq!(notes["Newer"]["text"], "from phone");
+        assert_eq!(notes["Missed"]["text"], "stale");
+        assert_eq!(notes["Also On Phone"]["text"], "phone wins");
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert!(store.get_tiddler("Gone").is_err());
+        assert_eq!(store.get_tiddler("Newer").unwrap()["text"], "from phone");
+        assert_eq!(
+            store.get_tiddler("Also On Phone").unwrap()["text"],
+            "phone wins"
+        );
+    }
+
+    #[test]
+    fn a_joined_folder_uploads_nothing_of_its_own() {
+        let (_temp, mut core, _root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        for _ in 0..2 {
+            let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+            assert_eq!(report.pushed, 0);
+        }
+    }
+
     #[test]
     fn external_tid_edits_reach_other_devices() {
         let (_temp, mut core, root, crypto) = setup();

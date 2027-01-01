@@ -267,6 +267,10 @@ pub trait LocalSide {
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError>;
     /// Records a row that cannot be opened and moves the cursor past it.
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
+    /// Called when a member who may write has pulled every row.
+    fn pulled_all(&mut self) -> Result<(), SyncError> {
+        Ok(())
+    }
 }
 
 pub struct PushBatch {
@@ -362,6 +366,9 @@ pub fn run_round(
         local.apply(&opened)?;
         report.pulled += opened.len();
         if rows.len() < limit {
+            if !report.view_only {
+                local.pulled_all()?;
+            }
             return Ok(report);
         }
         limit = (limit * 2).min(batch_size);

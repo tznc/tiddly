@@ -505,6 +505,9 @@ impl HostLocal<'_> {
 }
 
 impl LocalSide for HostLocal<'_> {
+    fn pulled_all(&mut self) -> Result<(), SyncError> {
+        self.with(|c| c.pulled_all())
+    }
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         self.with(|c| c.device_id())
     }
