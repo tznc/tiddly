@@ -1218,6 +1218,7 @@ fn members_see_each_other_and_invitees_see_their_invites() {
         .accept_invite(invite_id)
         .unwrap();
     // The invited person sees the number the owner sees, before being added.
+    let mine = phone.session.remote().unwrap().fetch_my_invites().unwrap();
     assert_eq!(mine[0].invited_by, Some(owner.id));
     assert_eq!(
         phone.session.safety_number(&phone.secrets, owner.id),
