@@ -39,6 +39,9 @@ type: text/css
 .tiddly-inbox-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .tiddly-inbox-chip { padding: 0 7px; border-radius: 4px; background: var(--muted); font-size: 10.5px; }
 
+/* The editor's room to type in, which a short note here would show as empty space. */
+.tiddly-inbox-note .tiddly-note-body .ProseMirror { min-height: 0; padding-bottom: 0; }
+
 .tiddly-inbox-open {
   margin-left: auto; padding: 4px 12px; border: 1px solid var(--input); border-radius: 6px;
   background: var(--background); font: inherit; font-size: 12.5px; color: var(--foreground); cursor: pointer;
