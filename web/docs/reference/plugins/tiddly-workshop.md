@@ -81,6 +81,8 @@ A web link does not open there: the console shows its address. When the plugin i
 
 Select **Turn on**. It is available once the plugin runs in the preview. It is not available for a plugin that stops with an error there. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again. If you select **Not now** on an update, Tiddly keeps the version that you approved before.
 
+The page of a plugin has no note menu. Its only button, **Edit in Workshop**, opens the plugin here.
+
 **Delete** removes the draft and its plugin, with anything you saved over the plugin's page. If the plugin is running, the wiki restarts, and notes that use its tag show "Undefined widget". A plugin that was not made in the workshop can have the same tag as a draft. The workshop does not replace it, and **Delete** then removes only the draft.
 
 An imported or synced plugin can contain tiddlers that the editor does not show. The workshop lists them. Select **Remove it** or **Keep it** before you turn the plugin on.
