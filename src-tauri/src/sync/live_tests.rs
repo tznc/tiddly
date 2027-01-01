@@ -996,7 +996,7 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
 
     // Confirming the new number trusts it; its devices must still be certified by it.
     // The number that was on the screen before the swap verifies nothing.
-    let shown = laptop
+    let (shown, _) = laptop
         .session
         .confirm_identity(&laptop.secrets, friend.id, &before)
         .unwrap()
@@ -1088,13 +1088,18 @@ fn invite(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role
         .invite_member(wiki, &user.email, role)
         .unwrap();
     device.session.remote().unwrap().accept_invite(id).unwrap();
+    assert_eq!(device.crypto(wiki).err(), Some(SyncError::Unauthorized));
+    confirm(owner, wiki, user.id, role);
+}
+
+/// The owner compares the safety number and adds that one account.
+fn confirm(owner: &mut Device, wiki: Uuid, user: Uuid, role: &str) {
+    let shown = owner.session.safety_number(&owner.secrets, user).unwrap();
     assert_eq!(
         owner
             .session
-            .add_accepted_members(&owner.secrets, wiki)
-            .unwrap()
-            .added,
-        1
+            .add_accepted_member(&owner.secrets, wiki, user, role, &shown),
+        Ok(None)
     );
 }
 
@@ -1121,13 +1126,11 @@ fn an_invite_needs_acceptance_and_counts_toward_the_limit() {
     );
     assert!(refused.is_err(), "the eleventh invite is refused");
     let mut laptop = laptop;
-    assert_eq!(
+    assert!(
         laptop
             .session
-            .add_accepted_members(&laptop.secrets, wiki)
-            .unwrap()
-            .added,
-        0,
+            .add_accepted_member(&laptop.secrets, wiki, friend.id, "editor", "")
+            .is_err(),
         "nobody accepted yet"
     );
 }
@@ -1207,10 +1210,7 @@ fn members_see_each_other_and_invitees_see_their_invites() {
         .unwrap()
         .accept_invite(invite_id)
         .unwrap();
-    laptop
-        .session
-        .add_accepted_members(&laptop.secrets, wiki)
-        .unwrap();
+    confirm(&mut laptop, wiki, friend.id, "viewer");
     let members = phone
         .session
         .remote()
@@ -1253,10 +1253,7 @@ fn members_open_each_others_presence_and_a_removed_member_cannot_post() {
         .unwrap()
         .accept_invite(invite)
         .unwrap();
-    laptop
-        .session
-        .add_accepted_members(&laptop.secrets, wiki)
-        .unwrap();
+    confirm(&mut laptop, wiki, friend.id, "editor");
     let now = 1_800_000_000_000;
 
     let from_owner = {

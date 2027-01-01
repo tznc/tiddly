@@ -27,12 +27,12 @@ it("captures the share dialog for the wiki owner", async () => {
   Object.assign(bridge, {
     collab_members: async () => members,
     collab_wiki_invites: async () => invites,
-    collab_add_accepted: async () => 0,
+    collab_add_accepted: async () => null,
     collab_invite: async (email: string, role: "editor" | "viewer") => {
       invites = [...invites, { id: `i-${invites.length + 1}`, email, role, accepted: false }];
       return "ok";
     },
-    sync_safety_number: async () => "05219 71734 28561 90372 66104 38259 81427 50936 12748 33590 47216 08813",
+    sync_safety_number: async () => ["05219 71734 28561 90372 66104 38259 81427 50936 12748 33590 47216 08813", false],
   });
 
   await iframeQueries.findByRole("button", { name: "Share" });
@@ -127,7 +127,7 @@ it("captures an invite in the invitee's Sync panel", async () => {
   await captureDocument(document, {
     name: "collab-share-05-invitee-accepted",
     expectations: [
-      "The invite row now says it was accepted and the wiki appears once olive@example.com's app shares it; no Accept button.",
+      "The invite row now says it was accepted and the wiki appears once olive@example.com adds you; no Accept button.",
     ],
   });
 }, 60000);

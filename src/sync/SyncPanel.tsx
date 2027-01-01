@@ -34,7 +34,7 @@ export interface SyncPanelActions {
   unlinkDevice: (id: string) => Promise<void>;
   /** Invites to other people's wikis, addressed to this account. */
   listInvites: () => Promise<CollabMyInvite[]>;
-  /** Accepts an invite; the owner's app then shares the wiki. */
+  /** Accepts an invite; the owner then adds this account. */
   acceptInvite: (id: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
@@ -444,7 +444,7 @@ const Invites = ({ busy, run, actions }: StepProps) => {
           <li key={invite.id} className="flex items-center justify-between gap-2 px-3 py-2">
             <span>
               {invite.accepted
-                ? `Accepted. The wiki appears here once ${invite.invitedByEmail}'s app shares it.`
+                ? `Accepted. The wiki appears here once ${invite.invitedByEmail} adds you.`
                 : `${invite.invitedByEmail} invited you to ${invite.role === "viewer" ? "view" : "edit"} a wiki.`}
             </span>
             {!invite.accepted && (

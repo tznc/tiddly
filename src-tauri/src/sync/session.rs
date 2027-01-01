@@ -987,9 +987,9 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
         shown: &str,
-    ) -> Result<Option<String>, SyncError> {
+    ) -> Result<Option<(String, bool)>, SyncError> {
         let (theirs, number) = self.identity_with_number(secrets, user_id)?;
-        if number != shown {
+        if number.0 != shown {
             return Ok(Some(number));
         }
         self.pin(secrets, user_id, theirs)?;
@@ -1003,16 +1003,25 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
     ) -> Result<String, SyncError> {
+        Ok(self.safety_check(secrets, user_id)?.0)
+    }
+
+    /// The safety number, and whether another identity was trusted before.
+    pub fn safety_check(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<(String, bool), SyncError> {
         Ok(self.identity_with_number(secrets, user_id)?.1)
     }
 
-    /// The identity the server shows for `user_id` now, and the safety number
-    /// it gives.
+    /// The identity the server shows for `user_id` now, its safety number, and
+    /// whether another identity was trusted before: all from one fetch.
     fn identity_with_number(
         &mut self,
         secrets: &dyn SecretStore,
         user_id: Uuid,
-    ) -> Result<([u8; KEY_LEN], String), SyncError> {
+    ) -> Result<([u8; KEY_LEN], (String, bool)), SyncError> {
         let keys = self.local_keys(secrets)?;
         let me = self.user_id()?;
         let theirs = self
@@ -1020,7 +1029,8 @@ impl SyncSession {
             .fetch_identity(user_id)?
             .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
         let number = safety_number((me, &keys.identity.public()), (user_id, &theirs));
-        Ok((theirs, number))
+        let pin = self.pins(secrets)?.remove(&user_id);
+        Ok((theirs, (number, pin.is_some_and(|pin| pin != theirs))))
     }
 
     /// Checks the key log: it only grew since the head this device last
@@ -1097,32 +1107,49 @@ impl SyncSession {
         }
     }
 
-    /// Owner: adds every member who accepted an invite to `wiki_id`, with
-    /// the wiki key wrapped to each device their identity certified. Their
-    /// identity is remembered on first use (see [`Self::trusted_identity`]).
-    /// An invitee whose identity changed is left out until the owner confirms
-    /// it; the others are still added.
-    pub fn add_accepted_members(
+    /// Owner: adds the one account that accepted an invite to `wiki_id` as `role`,
+    /// pins its identity and wraps the wiki key to its devices. If the identity
+    /// no longer gives `shown`, nothing changes and the new number is returned.
+    pub fn add_accepted_member(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
-    ) -> Result<SharedKey, SyncError> {
+        user_id: Uuid,
+        role: &str,
+        shown: &str,
+    ) -> Result<Option<(String, bool)>, SyncError> {
+        match self.try_add_accepted(secrets, wiki_id, user_id, role, shown) {
+            Err(SyncError::StaleKey) => {
+                self.forget_wiki_key(wiki_id);
+                self.try_add_accepted(secrets, wiki_id, user_id, role, shown)
+            }
+            done => done,
+        }
+    }
+
+    fn try_add_accepted(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        user_id: Uuid,
+        role: &str,
+        shown: &str,
+    ) -> Result<Option<(String, bool)>, SyncError> {
         let remote = self.remote()?;
         let accepted = remote.fetch_accepted_invites(wiki_id)?;
-        let mut shared = SharedKey::default();
-        if accepted.is_empty() {
-            return Ok(shared);
-        }
-        let crypto = self.wiki_crypto(secrets, wiki_id)?;
-        for (user_id, role) in &accepted {
-            let identity = match self.trusted_identity(secrets, *user_id) {
-                Err(SyncError::IdentityChanged(user)) => {
-                    shared.changed.push(user);
-                    continue;
-                }
-                identity => identity?,
-            };
-            let devices = remote.fetch_devices(*user_id)?;
+        if let Some((_, now)) = accepted.iter().find(|(by, _)| *by == user_id) {
+            if now != role || !matches!(role, "editor" | "viewer") {
+                return Err(SyncError::Local(
+                    "The role on this invite changed. Check it and try again.".into(),
+                ));
+            }
+            let (identity, number) = self.identity_with_number(secrets, user_id)?;
+            if number.0 != shown {
+                return Ok(Some(number));
+            }
+            let crypto = self.wiki_crypto(secrets, wiki_id)?;
+            self.pin(secrets, user_id, identity)?;
+            let devices = remote.fetch_devices(user_id)?;
             let mut wraps = Vec::with_capacity(devices.len());
             for cert in &devices {
                 cert.verify(&identity).map_err(|e| {
@@ -1142,21 +1169,15 @@ impl SyncSession {
                 );
             }
             let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-            remote.add_member(wiki_id, *user_id, role, crypto.key_version, &ids, &wraps)?;
-            shared.added += 1;
+            remote.add_member(wiki_id, user_id, role, crypto.key_version, &ids, &wraps)?;
+            // The new member's devices sign changes too.
+            self.forget_wiki_key(wiki_id);
+            return Ok(None);
         }
-        // The new members' devices sign changes too.
-        self.forget_wiki_key(wiki_id);
-        Ok(shared)
+        Err(SyncError::Local(
+            "This person has no accepted invite to this wiki.".into(),
+        ))
     }
-}
-
-/// What [`SyncSession::add_accepted_members`] did.
-#[derive(Debug, Default, serde::Serialize)]
-pub struct SharedKey {
-    pub added: usize,
-    /// Invitees left out because their safety number changed.
-    pub changed: Vec<Uuid>,
 }
 
 /// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is

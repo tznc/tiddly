@@ -12,7 +12,7 @@ use crate::confirm::one_line;
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
 use crate::sync::identity::LinkCode;
-use crate::sync::session::{Auth, DeviceInfo, SharedKey};
+use crate::sync::session::{Auth, DeviceInfo};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, presence, store};
 use crate::{window_label_from_invoke, AppHost};
@@ -193,12 +193,15 @@ pub fn sync_unlink_device(id: Uuid, state: State<'_, AppHost>) -> CommandResult<
         .map_err(SyncCommandError::from)?)
 }
 
-/// The safety number to compare with another account.
+/// The safety number to compare with another account, and whether it changed.
 #[tauri::command]
-pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<String> {
+pub fn sync_safety_number(
+    user_id: Uuid,
+    state: State<'_, AppHost>,
+) -> CommandResult<(String, bool)> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .safety_number(&state.secrets, user_id)
+        .safety_check(&state.secrets, user_id)
         .map_err(SyncCommandError::from)?)
 }
 
@@ -211,7 +214,7 @@ pub fn sync_confirm_identity(
     number: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
-) -> CommandResult<Option<String>> {
+) -> CommandResult<Option<(String, bool)>> {
     let label = window_label_from_invoke(window_label);
     confirm_identity(&state, &label, user_id, &number)
 }
@@ -221,18 +224,18 @@ fn confirm_identity(
     label: &str,
     user_id: Uuid,
     number: &str,
-) -> CommandResult<Option<String>> {
+) -> CommandResult<Option<(String, bool)>> {
     let now = lock(&state.sync)?
-        .safety_number(&state.secrets, user_id)
+        .safety_check(&state.secrets, user_id)
         .map_err(SyncCommandError::from)?;
-    if now != number {
+    if now.0 != number {
         return Ok(Some(now));
     }
     let user = account(state)?;
     let person = person_name(state, label, user_id);
     state.confirm.require(
         &format!(
-            "Mark {person} as verified?\n\nSafety number: {now}\n\n\
+            "Mark {person} as verified?\n\nSafety number: {number}\n\n\
              Continue only if you compared this number with them."
         ),
         "Mark as verified",
@@ -242,7 +245,7 @@ fn confirm_identity(
         return Err(SyncCommandError::from(CHANGED.to_string()).into());
     }
     Ok(session
-        .confirm_identity(&state.secrets, user_id, &now)
+        .confirm_identity(&state.secrets, user_id, number)
         .map_err(SyncCommandError::from)?)
 }
 
@@ -421,17 +424,20 @@ pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResul
         .map_err(SyncCommandError::from)?)
 }
 
-/// Owner: adds everyone who accepted an invite to the open wiki, wrapping
-/// the key to their devices. Reports who was left out.
+/// Owner: adds one account that accepted an invite to the open wiki, if it
+/// still has the safety number the owner saw. Returns the new number if not.
 #[tauri::command]
 pub fn collab_add_accepted(
+    user_id: Uuid,
+    role: String,
+    number: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
-) -> CommandResult<SharedKey> {
+) -> CommandResult<Option<(String, bool)>> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
     Ok(session
-        .add_accepted_members(&state.secrets, wiki_id)
+        .add_accepted_member(&state.secrets, wiki_id, user_id, &role, &number)
         .map_err(SyncCommandError::from)?)
 }
 
@@ -458,7 +464,7 @@ pub fn collab_my_invites(state: State<'_, AppHost>) -> CommandResult<Vec<MyInvit
         .map_err(SyncCommandError::from)?)
 }
 
-/// Accepts an invite; the owner's app then shares the wiki key.
+/// Accepts an invite; the owner then adds this account.
 #[tauri::command]
 pub fn collab_accept_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
     Ok(lock(&state.sync)?
@@ -768,7 +774,7 @@ mod tests {
 
         // A number the server no longer gives is not worth a question.
         let them = Uuid::from_u128(2);
-        let number = confirm_identity(&host, LABEL, them, "0").unwrap().unwrap();
+        let (number, _) = confirm_identity(&host, LABEL, them, "0").unwrap().unwrap();
         assert_eq!(asked.lock().unwrap().len(), 2);
         assert!(declined(confirm_identity(&host, LABEL, them, &number)));
         assert!(last().contains(&number) && last().contains(&them.to_string()));
