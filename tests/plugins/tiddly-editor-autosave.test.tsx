@@ -130,7 +130,7 @@ describe("Words typed just before the note is left", () => {
   });
 
   it("are kept in a copy when the note of an editor in another note is deleted", async () => {
-    const { $tw, iframeWin, iframeBody } = await typeInNote("first");
+    const { $tw, iframeWin, iframeBody, dom } = await typeInNote("first");
     $tw.wiki.addTiddler({ title: "Host", text: '<$tiddly-editor tiddler="Note"/>' });
     openNote(iframeWin, "Host");
     const inner = await waitFor(() => {
@@ -138,10 +138,12 @@ describe("Words typed just before the note is left", () => {
       expect(found?.textContent).toBe("a first");
       return found!;
     });
+    await waitFor(() => expect(dom.isConnected).toBe(false));
+    await waitFor(() => expect(inner.textContent).toBe("a first"));
     inner.editor.commands.focus("end");
     inner.editor.commands.insertContent(" typed");
     $tw.wiki.deleteTiddler("Note");
-    await waitFor(() => expect($tw.wiki.getTiddler("Note (unsaved copy)")?.fields.text).toContain("typed"), {
+    await waitFor(() => expect($tw.wiki.getTiddler("Note (unsaved copy)")?.fields.text).toBe("a first typed"), {
       timeout: 5000,
     });
     expect(inner.isConnected).toBe(true);
