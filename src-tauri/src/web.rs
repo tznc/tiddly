@@ -319,6 +319,8 @@ impl WebCore {
             row.get::<_, i64>(0)
         })
         .map_err(|e| format!("saved sync database: {e}"))?;
+        // An older version saved it without the newer tables.
+        local::init_schema(&db)?;
         self.db = db;
         Ok(())
     }

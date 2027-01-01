@@ -620,6 +620,12 @@ impl HostLocal<'_> {
 }
 
 impl LocalSide for HostLocal<'_> {
+    fn needs_backfill(&mut self) -> Result<bool, SyncError> {
+        self.with(|c| c.needs_backfill())
+    }
+    fn pulled_all(&mut self, first_writer: Uuid) -> Result<(), SyncError> {
+        self.with(|c| c.pulled_all(first_writer))
+    }
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         self.with(|c| c.device_id())
     }

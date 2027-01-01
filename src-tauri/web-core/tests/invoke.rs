@@ -523,6 +523,24 @@ fn exports_and_reloads_the_sync_database() {
 }
 
 #[test]
+fn links_a_wiki_whose_saved_database_lacks_a_newer_table() {
+    use tiddly_web_core::sync::local::link_wiki;
+    let mut core = WebCore::new().unwrap();
+    let load = |saved: &[u8]| {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.deserialize_read_exact(rusqlite::MAIN_DB, saved, saved.len(), false)
+            .unwrap();
+        db
+    };
+    let older = load(&core.export_db().unwrap());
+    older.execute_batch("DROP TABLE sync_backfilled").unwrap();
+    core.import_db(&older.serialize(rusqlite::MAIN_DB).unwrap())
+        .unwrap();
+    let db = load(&core.export_db().unwrap());
+    link_wiki(&db, "/wiki", uuid::Uuid::nil(), &[], 0).unwrap();
+}
+
+#[test]
 fn welcomes_the_user_to_a_wiki_in_this_browser() {
     let mut core = WebCore::new().unwrap();
     let welcome = call(
