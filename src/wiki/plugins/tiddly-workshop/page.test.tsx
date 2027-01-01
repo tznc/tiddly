@@ -452,6 +452,21 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(screen.getByRole("button", { name: "Turn on" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("does not say that a plugin is on while the UI kit it needs is off", async () => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const pack = buildWorkshopPack(draft);
+    wiki.addTiddler(draftFields(draft));
+    wiki.addTiddler(pack);
+    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-ui", text: "yes" });
+    render(<WorkshopPage store={wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [pack] }, () => {})} />);
+    expect(row("Diary").getByText("Needs UI kit")).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Edit Diary" }));
+    expect(screen.getByText(/The UI kit is off/)).toBeTruthy();
+    expect(screen.queryByText("On")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Turn on|Update/ })).toBeNull();
+  });
+
   it("takes what a deleted plugin added out of the wiki at once", async () => {
     const { wiki, draft, store } = await open((own, made) => own.addTiddler(buildWorkshopPack(made)));
     const calls: unknown[] = [];
