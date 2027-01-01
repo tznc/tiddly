@@ -209,16 +209,6 @@ The 90% target, the steps, the limit and the FSRS weights have no setting. The w
 
 ## Internals
 
-### From note to review
-
-1. `parseCards` in `cards.ts` reads the cards from each note that is not a system tiddler or a draft. A deck's filter narrows the notes.
-2. `buildReview` in `deck.ts` joins each card to its saved state by card ID. A card without a state is new.
-3. `dueQueue` in `srs-core.ts` orders the due cards and applies the limit on new cards.
-4. `gradeCard` in `srs-core.ts` passes the state and your grade to `ts-fsrs`.
-5. `saveReview` in `wiki-cards.ts` writes the card's ID to the note if it is new, then the state and the log.
-
-The plugin keeps no stored list of cards. The notes are the source, so an edit to a note changes its cards at once.
-
 ### Stored data
 
 | Tiddler | Content |
