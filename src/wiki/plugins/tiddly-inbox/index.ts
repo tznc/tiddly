@@ -725,6 +725,13 @@ function wakeLater(manager: InboxManager, container: HTMLElement, snoozed: strin
   );
 }
 
+/** Each save gives a note a new `modified` date, which the list does not show. */
+function looksSame(now: unknown, drawn: unknown): boolean {
+  if (now === drawn) return true;
+  const note = now as { isEqual?(other: unknown, exclude: string[]): boolean } | undefined;
+  return Boolean(drawn && note?.isEqual?.(drawn, ["modified"]));
+}
+
 InboxManagerWidget.prototype.renderList = function (this: InboxManager, container: HTMLElement) {
   const wiki = this.wiki;
   const storyTitle = "$:/StoryList";
@@ -752,7 +759,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     ...shown.map((title) => wiki.getTiddler(title)),
     ...dates,
   ];
-  if (drawn.length === this.drawn?.length && drawn.every((value, i) => value === this.drawn![i])) return false;
+  if (drawn.length === this.drawn?.length && drawn.every((value, i) => looksSame(value, this.drawn![i]))) return false;
   this.drawn = drawn;
 
   // Taking a note out of the page, even for a moment, loses the reader's place in it.
