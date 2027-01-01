@@ -52,7 +52,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-srs", name: "Flashcards", description: "Spaced-repetition review and cloze cards." },
   { slug: "tiddly-tag-editor", name: "Tag editor", description: "Inline tag editing." },
   { slug: "tiddly-trash", name: "Trash", description: "Move tiddlers to trash and restore them." },
-  { slug: "tiddly-tree", name: "Trees", description: "Tree view of tiddler hierarchies." },
+  { slug: "tiddly-tree", name: "Trees", description: "Plan a long text as cards that branch out column by column." },
   { slug: "tiddly-ui", name: "UI kit", description: "React components for building plugin interfaces." },
   { slug: "tiddly-workflows", name: "Workflows", description: "Scheduled and on-save workflows." },
   { slug: "tiddly-workshop", name: "Workshop", description: "Write, preview and debug your own plugins in JSX." },

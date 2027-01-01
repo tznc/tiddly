@@ -487,7 +487,7 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     // Without Trash there is no way back, so one card is asked about too.
     const ask = count > 0 || !hasTrash();
     if (ask) {
-      const nested = `this card and its ${count} nested card${count === 1 ? "" : "s"}`;
+      const nested = `this card and its ${count} child card${count === 1 ? "" : "s"}`;
       const cards = count === 0 ? "this card" : nested;
       const ok = await confirmInWiki(
         hasTrash()
@@ -684,7 +684,8 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
         className="@container flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px]"
       >
         {columns.length === 0 ? (
-          <div className="flex w-full items-center justify-center">
+          <div className="flex w-full flex-col items-center justify-center gap-3 text-center text-[13px] text-muted-foreground">
+            <p>Write your main points as cards. A card's child cards show in the next column.</p>
             {/* The press leaves the cursor in the title box: saving the name there would draw the board again. */}
             <Button
               type="button"

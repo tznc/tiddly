@@ -102,6 +102,7 @@ describe("Board: the named note is not a tree", () => {
     trees.add("Root");
     view.rerender(<Board rootTitle="Root" />);
     expect(screen.getByRole("button", { name: "+ Add first card" })).toBeTruthy();
+    expect(screen.getByText(/^Write your main points as cards\./)).toBeTruthy();
   });
 
   it("keeps the editor and saves its text when the tree goes away mid-edit", async () => {
@@ -1035,7 +1036,7 @@ describe("Board: deleting cards", () => {
     store.set("Deep", new FakeTiddler(deep));
     await remove(user, "Beta");
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain("Delete this card and its 1 nested card?");
+    expect(dialog.textContent).toContain("Delete this card and its 1 child card?");
     await user.click(within(dialog).getByRole("button", { name: "Delete cards" }));
     await waitFor(() => expect([...store.keys()]).toEqual(["Root/Card 1", "Root/Card 1a"]));
   });
@@ -1054,7 +1055,7 @@ describe("Board: deleting cards", () => {
       draft("Root/Card 1a", "typed in the nested card");
       await remove(user, "Alpha");
       const dialog = await screen.findByRole("alertdialog");
-      expect(dialog.textContent).toMatch(/this card and its 1 nested card( to Trash)?\?/);
+      expect(dialog.textContent).toMatch(/this card and its 1 child card( to Trash)?\?/);
       await user.click(within(dialog).getByRole("button", { name: trash ? "Move to Trash" : "Delete cards" }));
       await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
       const left = [...store.keys()].filter((title) => title !== TRASH_STORE_TITLE);
