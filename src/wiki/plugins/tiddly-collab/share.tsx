@@ -18,6 +18,7 @@ import { NativeSelect, NativeSelectOption } from "../components/ui/native-select
 import type { CollabMember, CollabRole, CollabSharedKey, CollabWikiInvite } from "../../../lib/api";
 
 type CollabBridge = {
+  can_share?: boolean;
   collab_members: () => Promise<CollabMember[]>;
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
@@ -79,7 +80,14 @@ export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): R
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-xl">
-          {open && <ShareDialogBody onOpen={openTiddler} onSetUpSync={setUpSync} />}
+          {window.__TW_TAURI_BRIDGE__?.can_share === false ? (
+            <DialogHeader>
+              <DialogTitle>Share this wiki</DialogTitle>
+              <DialogDescription>Sharing is available in the desktop app.</DialogDescription>
+            </DialogHeader>
+          ) : (
+            open && <ShareDialogBody onOpen={openTiddler} onSetUpSync={setUpSync} />
+          )}
         </DialogContent>
       </Dialog>
     </>

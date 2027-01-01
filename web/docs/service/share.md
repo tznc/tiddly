@@ -4,6 +4,8 @@ description: Invite a TiddlyWiki editor or viewer, accept membership, verify saf
 
 # Share a private wiki
 
+You share a wiki in the desktop app. On tiddly.app you can work in a wiki that is already shared: other members see you there, and you see them.
+
 Start with a [synced wiki](./sync.md). Share grants access to the collection. If only a subset should be visible, prepare a separate wiki first.
 
 | Role | What the person can do |
