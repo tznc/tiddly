@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AgendaEntry } from "../tiddly-org/agenda-core";
 import type { ReminderV1 } from "../tiddly-reminders/reminders-core";
 import type { CalendarEvent } from "./calendar-core";
-import { groupAgendaByDay, reminderCalendarItems } from "./calendar-reminders";
+import { groupAgendaByDay, isPast, reminderCalendarItems } from "./calendar-reminders";
 
 const MONDAY_AUG_10_NOON_LOCAL = new Date(2026, 7, 10, 12, 0);
 const local = (d: number, h: number, m = 0) => new Date(2026, 7, d, h, m).toISOString();
@@ -157,5 +157,41 @@ describe("groupAgendaByDay", () => {
     expect(groups).toHaveLength(1);
     const labels = groups[0].entries.map((e) => (e.type === "event" ? e.event.title : e.item.text));
     expect(labels).toEqual(["Late", "Holiday", "Report", "Early", "Standup", "Noon"]);
+  });
+
+  it("lists an event that started earlier and still runs under today", () => {
+    const allDay = (title: string, start: string, end: string) => event({ title, start, end, allDay: true });
+    const groups = groupAgendaByDay(
+      [
+        allDay("Conference", "2026-08-09", "2026-08-12"),
+        allDay("Over", "2026-08-08", "2026-08-10"),
+        allDay("Later", "2026-08-11", "2026-08-13"),
+        event({ title: "Night shift", start: "2026-08-09T22:00:00", end: "2026-08-10T06:00:00" }),
+      ],
+      [],
+      "2026-08-10",
+    );
+    expect(groups.map((g) => [g.dayKey, g.entries.map((e) => e.type === "event" && e.event.title)])).toEqual([
+      ["2026-08-08", ["Over"]],
+      ["2026-08-10", ["Conference", "Night shift"]],
+      ["2026-08-11", ["Later"]],
+    ]);
+  });
+
+  it("keeps a recurring event under its start day", () => {
+    const groups = groupAgendaByDay(
+      [event({ title: "Standup", start: "2026-08-03T09:00:00", end: "2026-08-03T09:15:00", rrule: "FREQ=WEEKLY" })],
+      [],
+      "2026-08-10",
+    );
+    expect(groups.map((g) => g.dayKey)).toEqual(["2026-08-03"]);
+  });
+
+  it("does not run an evening that ends at midnight into the next day", () => {
+    const party = event({ title: "Party", start: "2026-08-09T20:00:00", end: "2026-08-10T00:00:00" });
+    expect(isPast(party, "2026-08-10")).toBe(true);
+    expect(groupAgendaByDay([party], [], "2026-08-10").map((g) => g.dayKey)).toEqual(["2026-08-09"]);
+    const instant = event({ start: "2026-08-10T00:00:00", end: "2026-08-10T00:00:00" });
+    expect(isPast(instant, "2026-08-10")).toBe(false);
   });
 });

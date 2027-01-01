@@ -172,6 +172,22 @@ describe("formatEventTimeRange", () => {
       "9 AM – 10:30 AM",
     );
   });
+
+  it("names the last day of an event that spans days", () => {
+    const allDay = (end: string) => formatEventTimeRange(makeEvent({ allDay: true, start: "2026-12-28", end }));
+    expect(allDay("2026-12-29")).toBe("All day");
+    expect(allDay("2026-12-30")).toBe("All day, until Dec 29");
+    expect(formatEventTimeRange(makeEvent({ start: "2026-12-28T10:00:00", end: "2026-12-29T17:00:00" }))).toBe(
+      "10 AM – 5 PM, until Dec 29",
+    );
+  });
+
+  it("counts a midnight end as the previous day", () => {
+    const range = (end: string) => formatEventTimeRange(makeEvent({ start: "2026-12-28T20:00:00", end }));
+    expect(range("2026-12-29T00:00:00")).toBe("8 PM \u2013 12 AM");
+    expect(range("2026-12-30T00:00:00")).toBe("8 PM \u2013 12 AM, until Dec 29");
+    expect(range("2026-12-29T00:30:00")).toBe("8 PM \u2013 12:30 AM, until Dec 29");
+  });
 });
 
 describe("colorForSource", () => {

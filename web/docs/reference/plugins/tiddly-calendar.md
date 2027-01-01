@@ -14,7 +14,7 @@ Add calendar tabs and query event tiddlers by their calendar fields.
 
 [Add a Calendar tab and sidebar link](../../authoring/extend-views.md) with a downloadable example pack.
 
-The Events tab lists events from today onwards, including earlier ones that still run. A recurring event stays listed unless its rule ended before today. **Show past events** lists the rest.
+The Events tab lists events from today onwards. An earlier event that still runs is under **Today**. A recurring event stays under its start day, and stays listed unless its rule ended before today. **Show past events** lists the rest. An event that spans days also shows its last day, such as **All day, until Dec 29**.
 
 ## calendar-views
 
