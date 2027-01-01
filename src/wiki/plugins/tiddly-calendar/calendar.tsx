@@ -231,6 +231,7 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
 interface EventDialogProps {
   open: boolean;
   form: EventFormState;
+  openedForm: EventFormState;
   isEditing: boolean;
   error: string | null;
   onChange: (form: EventFormState) => void;
@@ -242,6 +243,7 @@ interface EventDialogProps {
 function EventDialog({
   open,
   form,
+  openedForm,
   isEditing,
   error,
   onChange,
@@ -251,7 +253,12 @@ function EventDialog({
 }: EventDialogProps): ReactElement {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onInteractOutside={(event) => {
+          if (JSON.stringify(form) !== JSON.stringify(openedForm)) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
         </DialogHeader>
@@ -604,7 +611,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [form, setForm] = useState<EventFormState>(blankForm());
-  /** The form as the Edit dialog opened it, to tell the user's changes from those made meanwhile. */
+  /** The form as the dialog opened it, to tell the user's changes from those made meanwhile. */
   const [openedForm, setOpenedForm] = useState(form);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
@@ -678,25 +685,21 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     setRefreshToken((token) => token + 1);
   };
 
-  const openCreateDialog = () => {
-    setEditingTitle(null);
-    setForm(blankForm());
+  const openDialog = (title: string | null, next: EventFormState) => {
+    setEditingTitle(title);
+    setForm(next);
+    setOpenedForm(next);
     setSaveError(null);
     setDialogOpen(true);
   };
+
+  const openCreateDialog = () => openDialog(null, blankForm());
 
   useEffect(() => {
     if (wiki.takeNewRequest()) openCreateDialog();
   }, [wiki, refreshToken]);
 
-  const openEditDialog = (event: CalendarEvent) => {
-    setEditingTitle(event.title);
-    const opened = formFromEvent(event);
-    setForm(opened);
-    setOpenedForm(opened);
-    setSaveError(null);
-    setDialogOpen(true);
-  };
+  const openEditDialog = (event: CalendarEvent) => openDialog(event.title, formFromEvent(event));
 
   const closeDialog = () => setDialogOpen(false);
 
@@ -908,6 +911,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
       <EventDialog
         open={dialogOpen}
         form={form}
+        openedForm={openedForm}
         isEditing={editingTitle !== null}
         error={saveError}
         onChange={setForm}
