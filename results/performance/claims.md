@@ -39,7 +39,7 @@ Finding ids are area plus position in `results.json`.
 | graph-hover | hunt7 | tiddly-graph/graph-chart.tsx | #1464 |
 | drawing-idle | hunt8 | src/build/vite-plugin-tiddlywiki.ts | #1470 |
 | search-cache | hunt9 | src-tauri/src/rag.rs | #1475 |
-| drawing-saves | hunt10 | src-tauri/src/history.rs | built on claude/perf-drawing-history, waits for the owner |
+| drawing-saves | hunt10 | src-tauri/src/history.rs | #1517 |
 | reminders | views16 | tiddly-reminders/reminders-ui.tsx | #1476 |
 | journal | views17 | tiddly-journal | done by #1451 |
 | open-notes | refresh8 type10 | toolbar and view templates | not built |

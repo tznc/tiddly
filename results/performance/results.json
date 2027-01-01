@@ -1100,6 +1100,11 @@
       "confirmed": true,
       "review": "#1496: two tests that failed at random on main; the app does not change",
       "state": "merged"
+    },
+    "drawing-history": {
+      "confirmed": true,
+      "review": "passed after one fix (#1517); the owner chose to keep up to three older versions of a drawing",
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
