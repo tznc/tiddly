@@ -1,9 +1,11 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { Editor as TiptapEditor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BrowserEvent } from "../../../lib/api";
-import type { FakeTiddler } from "../tiddly-canvas/test-wiki";
+import Editor from "../tiddly-editor/Editor";
+import { FakeTiddler } from "../tiddly-canvas/test-wiki";
 import { BROWSER_STATE_TITLE, openBrowser, readBrowser } from "./browser-state";
 import type { ToPage } from "./messages";
 import { notesCiting } from "./notes";
@@ -545,4 +547,87 @@ it("says where pages open when there is no app", () => {
   openBrowser(PAGE);
   render(<BrowserPane script="" state={readBrowser()!} wikiVersion={0} onOpenNote={onOpenNote} />);
   expect(screen.getByText("Web pages open only in the Tiddly app.")).toBeTruthy();
+});
+
+it("keeps what was just typed in the note when a clip is added to it", async () => {
+  const fields = { title: "Trip", type: "text/x-markdown", text: "Start" };
+  store.set("Trip", new FakeTiddler(fields));
+  Object.assign((globalThis as unknown as { $tw: object }).$tw, {
+    Wiki: { parsers: {} },
+    utils: { isLinkExternal: () => false, decodeURIComponentSafe: decodeURIComponent },
+  });
+  const { container } = render(<Editor tiddler={{ fields }} tiddlerTitle="Trip" />);
+  const { editor } = container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor };
+  store.set("$:/StoryList", new FakeTiddler({ title: "$:/StoryList", list: ["Trip"] }));
+  openPage();
+  await userEvent.click(button("Clip"));
+  act(() => void editor.commands.insertContentAt(editor.state.doc.content.size - 1, " typed"));
+  expect(textOf("Trip")).toBe("Start");
+  say({ type: "clip", rect: { x: 0, y: 0, width: 9, height: 9, viewWidth: 300 }, place: null });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Clip added to Trip"));
+  act(() => void editor.emit("outsideChange", undefined));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(textOf("Trip")).toContain("Start typed\n\n{{A page clip.png}}");
+});
+
+describe("a renamed note", () => {
+  const list = (titles: string[]) =>
+    store.set("$:/StoryList", new FakeTiddler({ title: "$:/StoryList", list: titles }));
+  const chosen = () => (screen.getByRole("combobox", { name: "Add to note" }) as HTMLSelectElement).value;
+  const rename = (from: string, to: string, hook = "th-renaming-tiddler") => {
+    const old = store.get(from)!;
+    const draft = hook === "th-saving-tiddler" ? new FakeTiddler(old, { "draft.of": from }) : old;
+    const { hooks } = (globalThis as unknown as { $tw: { hooks: { invokeHook: (...args: unknown[]) => unknown } } })
+      .$tw;
+    act(() => {
+      const next = hooks.invokeHook(hook, new FakeTiddler(old, { title: to }), draft) as FakeTiddler;
+      store.set(to, next);
+      store.delete(from);
+      list((store.get("$:/StoryList")!.fields.list as string[]).map((title) => (title === from ? to : title)));
+    });
+  };
+  const start = () => {
+    for (const title of ["Alpha", "Beta", "Gamma"]) store.set(title, new FakeTiddler({ title, text: "" }));
+    list(["Alpha", "Beta"]);
+    return openPage();
+  };
+  const pick = (title: string) => userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to note" }), title);
+
+  it.each(["th-renaming-tiddler", "th-saving-tiddler"])("stays chosen (%s)", async (hook) => {
+    const { rerender } = start();
+    await pick("Beta");
+    rename("Beta", "Delta", hook);
+    rerender(pane());
+    expect(chosen()).toBe("Delta");
+    say({ type: "selection", place: PLACE });
+    await userEvent.click(button("Quote"));
+    expect(textOf("Delta")).toContain("two words");
+    expect(textOf("Alpha")).toBe("");
+  });
+
+  it("stays the offered one when nothing was chosen", () => {
+    const { rerender } = start();
+    expect(chosen()).toBe("Alpha");
+    rename("Alpha", "Zulu");
+    list(["Beta", "Zulu"]);
+    rerender(pane());
+    expect(chosen()).toBe("Zulu");
+  });
+
+  it("leaves the choice alone when another note is renamed", async () => {
+    const { rerender } = start();
+    await pick("Beta");
+    rename("Alpha", "Delta");
+    rerender(pane());
+    expect(chosen()).toBe("Beta");
+  });
+
+  it.each(["deleted", "closed"])("is not guessed for a note that is %s while another opens", async (how) => {
+    const { rerender } = start();
+    await pick("Beta");
+    if (how === "deleted") store.delete("Beta");
+    list(["Alpha", "Gamma"]);
+    rerender(pane());
+    expect(chosen()).toBe("Alpha");
+  });
 });
