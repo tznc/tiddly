@@ -5,6 +5,26 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # Keep in step with the `diff` step, which covers main and the merge queue.
+    paths:
+      - "LemmaScript-files.txt"
+      - "lakefile.lean"
+      - "lake-manifest.json"
+      - "lean-toolchain"
+      - "**/*.lean"
+      - "src/wiki/plugins/tiddly-srs/srs-core.ts"
+      - "src/wiki/plugins/tiddly-history/diff.ts"
+      - "src/wiki/plugins/tiddly-pdf/snapshot-gc.ts"
+      - "src/wiki/plugins/tiddly-trash/trash-core.ts"
+      - "src/wiki/plugins/tiddly-org/outline.ts"
+      - "src/wiki/plugins/tiddly-bullets/bullets-core.ts"
+      - "src/wiki/plugins/tiddly-calendar/calendar-core.ts"
+      - "src/wiki/plugins/tiddly-zettelkasten/zettel-core.ts"
+      - "src/wiki/plugins/tiddly-tree/tree-core.ts"
+      - "src/wiki/plugins/tiddly-board/move-lines.ts"
+      - "src/wiki/plugins/shared-tags.ts"
+      - ".github/workflows/lemmascript.yml"
+      - "scripts/ci/changed.sh"
   merge_group:
 
 permissions:

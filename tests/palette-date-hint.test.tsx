@@ -36,7 +36,9 @@ it.each(["Schedule…", "Set deadline…"])(
     tw.wiki.addTiddler({ title: "Rent", text: "x" });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Rent" });
     act(() => void iframeWin.dispatchEvent(new (iframeWin as typeof window).Event("tiddly-ui-cmdk-open")));
-    const palette = within(await iframeQueries.findByRole("dialog", { name: "Command Menu" }));
+    const dialog = await iframeQueries.findByRole("dialog", { name: "Command Menu" });
+    await waitFor(() => expect(dialog.style.pointerEvents).toBe("auto"));
+    const palette = within(dialog);
     await user.type(palette.getByRole("combobox"), command.replace("…", ""));
     await user.click(await palette.findByRole("option", { name: command }));
 

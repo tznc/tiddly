@@ -7,14 +7,17 @@ vi.mock("@tauri-apps/plugin-deep-link", () => ({
   onOpenUrl: vi.fn(async () => () => {}),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("../src/sync/auth", () => ({ supabase: {} }));
+const { rpc, link } = vi.hoisted(() => ({
+  rpc: vi.fn(async () => ({ error: null as object | null })),
+  link: { signedIn: false, linkedWikiId: null as string | null },
+}));
+vi.mock("../src/sync/auth", () => ({ supabase: { rpc } }));
 vi.mock("../src/sync/SyncProvider", () => ({
   useSync: () => ({
     state: {
       status: {
-        signedIn: false,
+        ...link,
         keysReady: false,
-        linkedWikiId: null,
         pending: 0,
         nextRoundAt: null,
         queuePosition: null,
@@ -50,6 +53,22 @@ describe("SyncPanelHost", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await askForPanel(frame("TiddlyWiki"));
     expect(await screen.findByRole("dialog", { name: "Sync" })).toBeTruthy();
+  });
+
+  it("gives the account the new name of a synced wiki, and of no other", async () => {
+    const rename = () =>
+      act(async () => {
+        const data = { type: "tiddly:wiki-renamed", name: "Garden" };
+        window.dispatchEvent(new MessageEvent("message", { data, source: window }));
+      });
+    const view = render(<SyncPanelHost />);
+    await rename();
+    expect(rpc).not.toHaveBeenCalled();
+    Object.assign(link, { signedIn: true, linkedWikiId: "w1" });
+    view.rerender(<SyncPanelHost />);
+    await rename();
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("set_wiki_name", { p_wiki_id: "w1", p_name: "Garden" });
+    Object.assign(link, { signedIn: false, linkedWikiId: null });
   });
 
   it("is named after the button that opens it on the web", async () => {

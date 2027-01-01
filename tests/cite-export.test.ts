@@ -19,6 +19,8 @@ const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources},
 const MARKDOWN =
   "Spacing works [@smith2024], see @lee2020. Mail a@b.org, ask @nobody, code `[@lee2020]`.\n\n<<bibliography>>";
 const FOOTNOTES = "One.[^1] Two.^[See @smith2024 for more.] Three.^[@smith2024]\n\n[^1]: Body.\n\n    Also [@lee2020].";
+const TABLE = "| a | b |\n| - | - |\n| x [@lee2020] | <ul><li>y [@smith2024]</li></ul> {{Md cell}} |";
+const OWN_LIST = 'Own [@lee2020].\n\n<<bibliography "[all[current]]">>';
 const WIKITEXT = "Spacing works [@smith2024].\n\n<<bibliography>>\n\nAfter the list.";
 
 const wordsOf = (element: Element) => (element.textContent ?? "").replace(/\s+/g, " ");
@@ -88,6 +90,9 @@ describe("export with citations", () => {
       type: "text/x-markdown",
       text: FOOTNOTES,
     } as unknown as TwFields);
+    await twPutTiddler("Md own", { type: "text/x-markdown", text: OWN_LIST } as unknown as TwFields);
+    await twPutTiddler("Md cell", { text: "z @lee2020" } as unknown as TwFields);
+    await twPutTiddler("Md table", { type: "text/x-markdown", text: TABLE } as unknown as TwFields);
     render(createElement(App));
     const session = await wiki.open();
     const setStyle = (text: string) =>
@@ -111,6 +116,17 @@ describe("export with citations", () => {
       }
       if (title === "Wt paper") expect(markdown).toContain("::: {#refs .references}\n:::\n\nAfter the list.");
     }
+
+    const table = await exportNote(session, "Md table");
+    expect(table.html.querySelector("table")?.textContent).toMatch(
+      /x \(Lee, 2020\)\s*y \(Smith, 2024\)\s*z Lee \(2020\)/,
+    );
+    expect(table.html.querySelectorAll("#refs .csl-entry")).toHaveLength(2);
+    expect(table.markdown).toContain("[@lee2020]");
+    expect(table.markdown).toContain("[@smith2024]");
+
+    const own = await exportNote(session, "Md own");
+    expect(own.html.querySelectorAll("#refs .csl-entry")).toHaveLength(1);
 
     setStyle("ieee");
     const { html, text, markdown } = await exportNote(session, "Md notes");

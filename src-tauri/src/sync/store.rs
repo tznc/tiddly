@@ -21,9 +21,8 @@ use super::{text, trash};
 pub type StoreResult<T> = Result<T, String>;
 
 const TOMBSTONE: &str = "";
-/// Clock of the last whole-value `text` write (binary tiddlers). A text
-/// CRDT update older than it is dropped: merging it would overwrite the
-/// newer whole value with the old text history.
+/// Clock of the last whole-value `text` write (binary tiddlers). It shows
+/// until a text history has a newer edit.
 const WHOLE_TEXT: &str = "\u{1}text";
 /// Before the id of a Trash entry, which has a clock like a field (`sync::trash`).
 pub const TRASH_ENTRY: &str = "\u{1}trash ";
@@ -160,24 +159,23 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
             }
             if won.contains_key("text") {
                 set_clock(tx, wiki_root, &change.title, WHOLE_TEXT, change.hlc)?;
-                text::remove(tx, wiki_root, &change.title)?;
             }
-            // Text edits merge whatever their order, so only a newer delete
-            // stops one. The clock keeps the newest edit, for later deletes.
+            // Text edits merge whatever their order. The clock keeps the
+            // newest edit, for later deletes and whole values.
             if let Some(update) = text_update {
-                if tombstone
-                    .max(whole_text)
-                    .is_none_or(|clock| change.hlc > clock)
+                let floor = if won.contains_key("text") {
+                    Some(change.hlc)
+                } else {
+                    tombstone.max(whole_text)
+                };
+                let newest = clocks
+                    .get("text")
+                    .map_or(change.hlc, |c| change.hlc.max(*c));
+                set_clock(tx, wiki_root, &change.title, "text", newest)?;
+                if let Some(merged) =
+                    text::apply_remote(tx, wiki_root, &change.title, update, change.hlc, floor)?
                 {
-                    let newest = clocks
-                        .get("text")
-                        .map_or(change.hlc, |c| change.hlc.max(*c));
-                    set_clock(tx, wiki_root, &change.title, "text", newest)?;
-                    if let Some(merged) =
-                        text::apply_remote(tx, wiki_root, &change.title, update, change.hlc)?
-                    {
-                        won.insert("text".into(), Some(merged));
-                    }
+                    won.insert("text".into(), Some(merged));
                 }
             }
             if won.is_empty() {
@@ -201,7 +199,6 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
                     .map(|name| ((*name).clone(), None))
                     .collect();
                 if removed.len() == fields.len() {
-                    text::remove(tx, wiki_root, &change.title)?;
                     Applied::Delete
                 } else if removed.is_empty() {
                     Applied::Nothing
@@ -353,6 +350,13 @@ pub fn trash_clocks(conn: &Connection, wiki_root: &str) -> StoreResult<BTreeMap<
         .into_iter()
         .filter_map(|(name, hlc)| Some((name.strip_prefix(TRASH_ENTRY)?.to_string(), hlc)))
         .collect())
+}
+
+/// The last delete or whole-value write of the tiddler's text. Text histories
+/// show only when they have a newer edit.
+pub fn text_floor(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<Hlc>> {
+    let clocks = field_clocks(conn, wiki_root, title)?;
+    Ok(clocks.get(TOMBSTONE).max(clocks.get(WHOLE_TEXT)).copied())
 }
 
 fn field_clocks(

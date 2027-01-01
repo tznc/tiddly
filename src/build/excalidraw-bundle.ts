@@ -8,7 +8,8 @@ import type { Plugin } from "esbuild";
  * inside the single wiki HTML file:
  * - fonts become data URLs (no asset server, no CDN);
  * - optional heavy features are stubbed: mermaid import (~3 MB), font-subsetting wasm (~1.8 MB,
- *   Excalidraw then embeds whole fonts in exports), and non-English locales (~2 MB).
+ *   Excalidraw then embeds whole fonts in exports), and non-English locales (~2 MB);
+ * - the frame loop for other people's laser pointers is stopped.
  */
 
 const FONT_PATH = /(["'])\.\/fonts\/([A-Za-z]+)\/([\w.-]+\.woff2)\1/g;
@@ -48,6 +49,17 @@ export const STUBS = {
   locale: "export default {};",
 };
 
+const LASER_LOOP = "onFrame(){this.updateCollabTrails()}";
+
+/**
+ * An open editor asks for a frame for ever to draw the laser pointers of other people. The app has none, so the
+ * first frame is the last. The user's own laser pointer has a loop of its own.
+ */
+export const stopIdleLaserLoop = (source: string): string => {
+  if (!source.includes(LASER_LOOP)) throw new Error("tiddly: the laser pointer loop of Excalidraw was not found");
+  return source.replace(LASER_LOOP, "onFrame(){this.updateCollabTrails();return true}");
+};
+
 export const excalidrawBundlePlugin = (): Plugin => ({
   name: "tiddly-excalidraw",
   setup(build) {
@@ -80,7 +92,8 @@ export const excalidrawBundlePlugin = (): Plugin => ({
       const source = inlineExcalidrawFonts(readFileSync(args.path, "utf8"), (rel) =>
         readFileSync(path.join(fontsDir, rel)),
       );
-      return { contents: source, loader: args.path.endsWith(".css") ? "text" : "js" };
+      const contents = path.basename(args.path) === "index.js" ? stopIdleLaserLoop(source) : source;
+      return { contents, loader: args.path.endsWith(".css") ? "text" : "js" };
     });
   },
 });
