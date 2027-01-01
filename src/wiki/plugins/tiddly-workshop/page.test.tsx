@@ -286,6 +286,19 @@ describe("WorkshopPage with work from elsewhere", () => {
     expect(saved().description).toBe("From window A!");
   });
 
+  it("opens the plugin that its page asks for, and once only", async () => {
+    const ask = (wiki: ReturnType<typeof wikiOf>["wiki"]) =>
+      wiki.addTiddler({ title: "$:/temp/tiddly-workshop/open", text: "$:/plugins/user/diary/page" });
+    const { wiki, user, paint } = await open(ask);
+    const back = () => user.click(screen.getByRole("button", { name: "All plugins" }));
+    expect(screen.getByLabelText("Plugin preview")).toBeTruthy();
+    await back();
+    expect(screen.queryByLabelText("Plugin preview")).toBeNull();
+    ask(wiki);
+    paint();
+    expect(screen.getByLabelText("Plugin preview")).toBeTruthy();
+  });
+
   it("asks which version to keep when both windows changed it", async () => {
     const { wiki, user, draft, saved, edit, pause, paint } = await open();
     for (const [button, kept] of [
