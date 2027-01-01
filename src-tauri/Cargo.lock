@@ -6451,6 +6451,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
  "regex-lite",
+ "rfd",
  "rmcp",
  "rusqlite",
  "rustix",

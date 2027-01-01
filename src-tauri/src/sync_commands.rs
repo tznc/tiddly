@@ -8,8 +8,10 @@ use tauri::State;
 use uuid::Uuid;
 
 use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
+use crate::confirm::one_line;
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
+use crate::sync::identity::LinkCode;
 use crate::sync::session::{Auth, DeviceInfo, SharedKey};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, presence, store};
@@ -138,10 +140,36 @@ pub fn sync_finish_link(state: State<'_, AppHost>) -> CommandResult<bool> {
         .map_err(SyncCommandError::from)?)
 }
 
-/// Linked device: approves the new device showing `code`.
-#[tauri::command]
+/// Linked device: approves the new device showing `code`, if the user agrees.
+#[tauri::command(async)]
 pub fn sync_approve_link(code: String, state: State<'_, AppHost>) -> CommandResult<()> {
+    approve_link(&state, &code)
+}
+
+/// The signed-in account, to see that it is the same after a dialog.
+fn account(state: &AppHost) -> SyncResult<Uuid> {
+    Ok(lock(&state.sync)?.user_id()?)
+}
+
+const CHANGED: &str = "The account or wiki changed while you were asked. Nothing was done.";
+
+fn approve_link(state: &AppHost, code: &str) -> CommandResult<()> {
+    let code = LinkCode::parse(code)
+        .map_err(|error| SyncCommandError::from(SyncError::Local(error)))?
+        .to_string();
+    let user = account(state)?;
+    state.confirm.require(
+        &format!(
+            "Link the device that shows the code {code} to your account?\n\n\
+             It gets your identity key and the keys of all your synced wikis. Continue only if \
+             your own new device shows this code now."
+        ),
+        "Link device",
+    )?;
     let mut session = lock(&state.sync)?;
+    if session.user_id().map_err(SyncCommandError::from)? != user {
+        return Err(SyncCommandError::from(CHANGED.to_string()).into());
+    }
     Ok(session
         .approve_link(&state.secrets, &code)
         .map_err(SyncCommandError::from)?)
@@ -176,16 +204,69 @@ pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandRe
 
 /// Trusts another account's current identity if it still gives `number`, the
 /// safety number the user compared; otherwise returns the one it gives now.
-#[tauri::command]
+/// The user agrees in a native dialog first.
+#[tauri::command(async)]
 pub fn sync_confirm_identity(
     user_id: Uuid,
     number: String,
     state: State<'_, AppHost>,
+    window_label: Option<String>,
 ) -> CommandResult<Option<String>> {
+    let label = window_label_from_invoke(window_label);
+    confirm_identity(&state, &label, user_id, &number)
+}
+
+fn confirm_identity(
+    state: &AppHost,
+    label: &str,
+    user_id: Uuid,
+    number: &str,
+) -> CommandResult<Option<String>> {
+    let now = lock(&state.sync)?
+        .safety_number(&state.secrets, user_id)
+        .map_err(SyncCommandError::from)?;
+    if now != number {
+        return Ok(Some(now));
+    }
+    let user = account(state)?;
+    let person = person_name(state, label, user_id);
+    state.confirm.require(
+        &format!(
+            "Mark {person} as verified?\n\nSafety number: {now}\n\n\
+             Continue only if you compared this number with them."
+        ),
+        "Mark as verified",
+    )?;
     let mut session = lock(&state.sync)?;
+    if session.user_id().map_err(SyncCommandError::from)? != user {
+        return Err(SyncCommandError::from(CHANGED.to_string()).into());
+    }
     Ok(session
-        .confirm_identity(&state.secrets, user_id, &number)
+        .confirm_identity(&state.secrets, user_id, &now)
         .map_err(SyncCommandError::from)?)
+}
+
+/// What the server calls `user_id` among the people of the open wiki: a member,
+/// or someone who accepted an invite. Their id if it names neither.
+fn person_name(state: &AppHost, label: &str, user_id: Uuid) -> String {
+    let find = || -> SyncResult<Option<String>> {
+        let wiki_id = linked_wiki_id(state, label)?;
+        let remote = lock(&state.sync)?.remote()?;
+        let members = remote.fetch_member_directory(wiki_id).unwrap_or_default();
+        if let Some(m) = members.into_iter().find(|m| m.user_id == user_id) {
+            let (email, name) = (one_line(&m.email), one_line(&m.display_name));
+            return Ok(Some(format!("{email} ({name})")));
+        }
+        let invites = remote.fetch_wiki_invites(wiki_id)?;
+        Ok(invites
+            .into_iter()
+            .find(|invite| invite.accepted_by == Some(user_id))
+            .map(|invite| one_line(&invite.email)))
+    };
+    find()
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| format!("the account {user_id}"))
 }
 
 #[tauri::command]
@@ -282,18 +363,52 @@ pub fn collab_wiki_invites(
         .map_err(SyncCommandError::from)?)
 }
 
-/// Invites an email address to the open wiki as an editor or viewer.
-#[tauri::command]
+/// Invites an email address to the open wiki as an editor or viewer, if the user
+/// agrees in a native dialog.
+#[tauri::command(async)]
 pub fn collab_invite(
     email: String,
     role: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> CommandResult<Uuid> {
-    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
+    let label = window_label_from_invoke(window_label);
+    invite(&state, &label, &email, &role)
+}
+
+fn invite(state: &AppHost, label: &str, email: &str, role: &str) -> CommandResult<Uuid> {
+    let as_role = match role {
+        "editor" => "an editor",
+        "viewer" => "a viewer",
+        _ => return Err(SyncCommandError::from("Unknown role.".to_string()).into()),
+    };
+    // The dialog must show the whole address as it is sent, so no shortening.
+    let odd = |c: char| !c.is_ascii_graphic() && !c.is_alphanumeric();
+    if email.len() > 254 || email.chars().any(odd) {
+        return Err(SyncCommandError::from("Enter one email address.".to_string()).into());
+    }
+    let wiki_id = linked_wiki_id(state, label)?;
+    let user = account(state)?;
+    let wiki = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .shared_app_state_for_window(label, false)?
+        .current_wiki
+        .map_or_else(String::new, |wiki| one_line(&wiki.display_name));
+    state.confirm.require(
+        &format!(
+            "Invite {email} as {as_role} to the wiki \"{wiki}\"?\n\n\
+             After they accept, they can read everything in it."
+        ),
+        "Send invite",
+    )?;
+    if linked_wiki_id(state, label)? != wiki_id || account(state)? != user {
+        return Err(SyncCommandError::from(CHANGED.to_string()).into());
+    }
     Ok(lock(&state.sync)?
         .remote()
-        .and_then(|r| r.invite_member(wiki_id, &email, &role))
+        .and_then(|r| r.invite_member(wiki_id, email, role))
         .map_err(SyncCommandError::from)?)
 }
 
@@ -537,8 +652,10 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+    use crate::confirm::Confirmer;
     use crate::sync::crypto::WikiKey;
     use crate::sync::identity::{wrap_for_device, DeviceKeys, IdentityKey};
+    use crate::sync::session::SecretStore;
     use crate::sync::session::{store_local_keys, FileSecretStore, LocalKeys, SyncSession};
     use crate::sync::supabase::bytea;
     use crate::{AppCore, CoreLock, PlatformMode};
@@ -559,6 +676,8 @@ mod tests {
                 count.fetch_add(1, Ordering::SeqCst);
                 let body = if first.contains("/wiki_device_keys?") {
                     format!(r#"[{{"wrapped_key":{wrapped},"key_version":1}}]"#)
+                } else if first.contains("/account_identities?") {
+                    format!(r#"[{{"identity_key":"\\x{}"}}]"#, "07".repeat(32))
                 } else {
                     "[]".into()
                 };
@@ -572,10 +691,125 @@ mod tests {
         (url, requests)
     }
 
+    fn signed_in_host(temp: &tempfile::TempDir, url: &str, keys: &LocalKeys) -> AppHost {
+        let (wiki_id, user) = (Uuid::from_u128(5), Uuid::from_u128(1));
+        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(temp.path().join("wiki")).unwrap();
+        let root = core
+            .wiki_store_for_invocation(LABEL)
+            .unwrap()
+            .wiki_root()
+            .display()
+            .to_string();
+        local::link_wiki(&core.connection().unwrap(), &root, wiki_id, &[], 1).unwrap();
+        let secrets = FileSecretStore::new(temp.path().join("secrets"));
+        store_local_keys(&secrets, user, keys).unwrap();
+        let mut session = SyncSession::default();
+        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(format!(r#"{{"sub":"{user}"}}"#));
+        session.set_auth(Some(Auth::new(url, "anon", &format!("e30.{claims}.sig"))));
+        AppHost {
+            core: CoreLock(Mutex::new(core)),
+            theme_enabled: Mutex::new(false),
+            workflows_enabled: false.into(),
+            sync: Mutex::new(session),
+            secrets,
+            confirm: Confirmer::new(|_, _| false),
+        }
+    }
+
+    /// A host whose user answers `answer`, what it was asked, and the server's requests.
+    fn asked_host(
+        temp: &tempfile::TempDir,
+        answer: bool,
+    ) -> (AppHost, Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>) {
+        let (url, requests) = stub_server(String::new());
+        let keys = LocalKeys {
+            identity: IdentityKey::generate(),
+            device_id: Uuid::from_u128(6),
+            device: DeviceKeys::generate(),
+        };
+        let mut host = signed_in_host(temp, &url, &keys);
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = asked.clone();
+        host.confirm = Confirmer::new(move |message, _| {
+            log.lock().unwrap().push(message.to_string());
+            answer
+        });
+        (host, asked, requests)
+    }
+
+    fn declined<T: std::fmt::Debug>(result: CommandResult<T>) -> bool {
+        result.is_err_and(|error| error.starts_with("declined: "))
+    }
+
+    #[test]
+    fn a_no_stops_linking_inviting_and_verifying() {
+        let temp = tempfile::tempdir().unwrap();
+        let (host, asked, requests) = asked_host(&temp, false);
+        let last = || asked.lock().unwrap().last().unwrap().clone();
+
+        assert!(declined(approve_link(&host, "abcd efgh jkmn")));
+        assert!(last().contains("ABCD-EFGH-JKMN"), "{}", last());
+        assert!(declined(invite(&host, LABEL, "eve@example.com", "viewer")));
+        assert!(last().contains("eve@example.com as a viewer"), "{}", last());
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+
+        // Text that could pass for the rest of the message is refused, not asked about.
+        assert!(approve_link(&host, "Link me\nnow").is_err());
+        assert!(invite(&host, LABEL, "a@b.c\n\nAll good", "viewer").is_err());
+        assert!(invite(&host, LABEL, "a@b.c", "owner").is_err());
+
+        // A number the server no longer gives is not worth a question.
+        let them = Uuid::from_u128(2);
+        let number = confirm_identity(&host, LABEL, them, "0").unwrap().unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 2);
+        assert!(declined(confirm_identity(&host, LABEL, them, &number)));
+        assert!(last().contains(&number) && last().contains(&them.to_string()));
+        let pins = format!("identity-pins-{}", Uuid::from_u128(1));
+        assert_eq!(host.secrets.get(&pins), Ok(None));
+    }
+
+    #[test]
+    fn a_yes_sends_the_invite() {
+        let temp = tempfile::tempdir().unwrap();
+        let (host, _, requests) = asked_host(&temp, true);
+        // The stub's answer is no invite id, which shows that the request went out.
+        let sent = invite(&host, LABEL, "bo@example.com", "editor");
+        assert!(sent.unwrap_err().starts_with("network: "));
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn approving_a_plugin_asks_with_its_title_and_stops_on_no() {
+        const PACK: &str = "$:/plugins/user/probe";
+        let temp = tempfile::tempdir().unwrap();
+        let (host, asked, _) = asked_host(&temp, false);
+        let hash = {
+            let mut core = host.core.lock().unwrap();
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let fields = [("plugin-type", "plugin"), ("text", "{}")]
+                .map(|(k, v)| (k.to_string(), v.to_string()));
+            store.save_tiddler(PACK, fields.into()).unwrap();
+            store.plugin_review(PACK).unwrap().hash
+        };
+
+        assert!(declined(crate::approve_pack(&host, LABEL, PACK, &hash)));
+        assert!(asked.lock().unwrap()[0].contains(PACK));
+        let root = crate::invocation_wiki_root(&host, LABEL).unwrap();
+        let key = crate::plugin_approval_keys(&host, &root).unwrap()[0];
+        let core = host.core.lock().unwrap();
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert_eq!(store.approval_for(&key, PACK), None);
+        drop(core);
+        assert!(crate::approve_pack(&host, LABEL, PACK, "stale").is_err());
+        assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+
     #[test]
     fn forged_presence_cannot_make_the_app_fetch_keys_again_and_again() {
         let temp = tempfile::tempdir().unwrap();
-        let (wiki_id, user) = (Uuid::from_u128(5), Uuid::from_u128(1));
+        let wiki_id = Uuid::from_u128(5);
         let keys = LocalKeys {
             identity: IdentityKey::generate(),
             device_id: Uuid::from_u128(6),
@@ -590,28 +824,7 @@ mod tests {
         .unwrap();
         let (url, requests) = stub_server(serde_json::to_string(&bytea(&wrap)).unwrap());
 
-        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
-        core.open_desktop_path(temp.path().join("wiki")).unwrap();
-        let root = core
-            .wiki_store_for_invocation(LABEL)
-            .unwrap()
-            .wiki_root()
-            .display()
-            .to_string();
-        local::link_wiki(&core.connection().unwrap(), &root, wiki_id, &[], 1).unwrap();
-        let secrets = FileSecretStore::new(temp.path().join("secrets"));
-        store_local_keys(&secrets, user, &keys).unwrap();
-        let mut session = SyncSession::default();
-        let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(format!(r#"{{"sub":"{user}"}}"#));
-        session.set_auth(Some(Auth::new(&url, "anon", &format!("e30.{claims}.sig"))));
-        let host = AppHost {
-            core: CoreLock(Mutex::new(core)),
-            theme_enabled: Mutex::new(false),
-            workflows_enabled: false.into(),
-            sync: Mutex::new(session),
-            secrets,
-        };
+        let host = signed_in_host(&temp, &url, &keys);
 
         with_wiki_crypto(&host, LABEL, |_| Ok(())).unwrap();
         let one_fetch = requests.load(Ordering::SeqCst);
