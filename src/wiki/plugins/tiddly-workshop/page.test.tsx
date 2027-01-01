@@ -186,6 +186,23 @@ describe("WorkshopPage with work from elsewhere", () => {
   };
   const description = () => screen.getByLabelText<HTMLInputElement>("Description");
 
+  it("gives the preview the network only when the user allows it, and not for code from elsewhere", async () => {
+    const { wiki, user, draft, edit, paint } = await open();
+    await edit();
+    const search = () => new URL(screen.getByLabelText<HTMLIFrameElement>("Plugin preview").src).search;
+    const network = () => screen.getByRole("switch", { name: "Allow network" });
+    expect(search()).toBe("?workshop=1");
+    await user.click(network());
+    expect(search()).toBe("?workshop=1&network=1");
+    await user.click(network());
+    expect(search()).toBe("?workshop=1");
+    await user.click(network());
+    act(() => wiki.addTiddler(draftFields({ ...draft, source: "export default () => <p>Theirs</p>;" })));
+    paint();
+    await waitFor(() => expect(search()).toBe("?workshop=1"));
+    expect(network().getAttribute("aria-checked")).toBe("false");
+  });
+
   it("follows what another window saves, and does not save over it", async () => {
     const { wiki, user, draft, saved, edit, pause, paint } = await open();
     await edit();
