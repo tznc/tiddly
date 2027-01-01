@@ -195,6 +195,7 @@ export const wikiStore = (
     }
     return read;
   };
+  const hasKit = () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-ui")?.fields.text !== "yes";
   const foreign = ({ slug }: Draft) => foreignName(packFields(wiki, slug));
   /** The widget stays registered until a restart, which must not come before the deletion is saved. */
   const restart = async () => {
@@ -277,10 +278,11 @@ export const wikiStore = (
     },
     status: (draft) => {
       const disabled = wiki.getTiddler(`$:/config/Plugins/Disabled/${packTitleOf(draft.slug)}`)?.fields.text === "yes";
-      return draftStatus(draft, packFields(wiki, draft.slug), running(draft), disabled);
+      const status = draftStatus(draft, packFields(wiki, draft.slug), running(draft), disabled);
+      return status === "on" && !hasKit() ? "kit" : status;
     },
     isOn: (draft) => running(draft) !== undefined,
-    hasKit: () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-ui")?.fields.text !== "yes",
+    hasKit,
     takeTurnedOn: () => {
       const slug = turnedOnSlug(shell.__TIDDLY_BOOT_PLUGINS__);
       markTurnedOn(null);
@@ -305,6 +307,9 @@ export const wikiStore = (
 /** Quiet time after the last change before a draft is saved. */
 export const SAVE_DELAY_MS = 500;
 
+/** Time between two saves. Each one writes the plugin's files too: this keeps it to about 1 MB a second. */
+const saveGap = ({ assets }: Draft) => assets.reduce((sum, { text }) => sum + text.length, 0) / 1000;
+
 const TABS = [
   ["code", "Code"],
   ["files", "Files"],
@@ -325,8 +330,10 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
   const unsaved = useRef<Draft | null>(null);
   const seen = useRef(store.saved(initial.slug));
   const latest = useRef(draft);
+  const savedAt = useRef(-Infinity);
   const save = (next: Draft) => {
     store.save(next);
+    savedAt.current = Date.now();
     seen.current = store.saved(next.slug);
     unsaved.current = null;
   };
@@ -361,7 +368,8 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
   // Every render: the page renders again when a draft changes in the wiki.
   useEffect(() => void follow());
   useEffect(() => {
-    const timer = window.setTimeout(() => flush.current(), SAVE_DELAY_MS);
+    const wait = Math.max(SAVE_DELAY_MS, savedAt.current + saveGap(draft) - Date.now());
+    const timer = window.setTimeout(() => flush.current(), wait);
     return () => window.clearTimeout(timer);
   }, [draft]);
   /** The unsaved draft that is already kept as a second one, so that leaving twice keeps it once. */
@@ -501,7 +509,7 @@ const Workspace = ({
       ? blockedReason(preview, store.hasKit())
       : `“${foreign}” is another plugin with the tag <$${widgetName(draft.slug)}/>. It stays as it is.`;
   // A plugin that is on was approved with what it holds, and one made elsewhere stays as it is.
-  const extras = foreign !== null || store.status(draft) === "on" ? [] : store.extras(draft);
+  const extras = foreign !== null || ["on", "kit"].includes(store.status(draft)) ? [] : store.extras(draft);
   const [, setChoice] = useState(0);
   const choose = (choice: (draft: Draft) => void) => {
     choice(draft);
