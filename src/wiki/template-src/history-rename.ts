@@ -16,10 +16,14 @@ const GIVE_UP_MS = 30_000;
 /** One move after another, so a note that is renamed twice takes its versions both times. */
 let moves: Promise<void> = Promise.resolve();
 export const historyMoved = (): Promise<void> => moves;
+let unmoved = 0;
+/** The moves that `historyMoved` still waits for. */
+export const movesLeft = (): number => unmoved;
 
 export const installHistoryRename = (win: Window, $tw: Tw): void => {
   const move = (from: unknown, to: unknown) => {
     if (typeof from !== "string" || typeof to !== "string" || from === to || !$tw.wiki.tiddlerExists(from)) return;
+    unmoved++;
     moves = moves
       .then(async () => {
         // Deleting the old title writes one more version of it, so the move comes after.
@@ -35,7 +39,8 @@ export const installHistoryRename = (win: Window, $tw: Tw): void => {
         await (win as Bridged).__TW_TAURI_BRIDGE__?.history_rename?.(from, to);
       })
       // The web app keeps no history, and answers that it has no such command.
-      .catch((error) => console.warn("[tiddly] history_rename failed", { from, to, error }));
+      .catch((error) => console.warn("[tiddly] history_rename failed", { from, to, error }))
+      .finally(() => unmoved--);
   };
   $tw.hooks.addHook("th-renaming-tiddler", (next, old) => {
     move(old.fields.title, next.fields.title);

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "../capture.ts";
 import { tidFiles } from "../disk.ts";
-import { button, shell, wiki } from "../dom.ts";
+import { button, wiki } from "../dom.ts";
 import { openNewWiki, wikiReady } from "../flows.ts";
 import { launch, stop, type App, type Running, handle } from "../harness.ts";
 import { appWindows, quit, reload } from "../native.ts";
@@ -48,14 +48,14 @@ test("a failed save keeps the window open until the user closes it anyway", asyn
   );
   await addNote("Late");
   await quit(app.pid);
-  await expect.poll(() => app.page.evaluate<string>("document.body.innerText")).toContain("disk full");
+  await expect.poll(() => wiki(app.page).eval<string>("return doc.body.innerText")).toContain("Not saved: disk full.");
   await new Promise((resolve) => setTimeout(resolve, 6000));
   await capture(app.page, "closing-01-save-failed", [
-    "A message says that the last changes are not saved and names the reason, 'disk full'.",
+    "One line at the bottom centre says 'Not saved: disk full.'",
     "It offers 'Close anyway' and 'Cancel'.",
   ]);
   expect(appWindows(app.pid)).toHaveLength(1);
-  const click = shell(app.page).click(button("Close anyway"));
+  const click = wiki(app.page).click(button("Close anyway"));
   click.catch(() => {});
   await waitForExit(8000);
 });

@@ -129,8 +129,8 @@ describe("changes made just before the wiki changes", () => {
     const put = vi.spyOn(bridge, "tw_put_tiddler").mockRejectedValue(new Error("disk full"));
     addNote(session);
     await act(async () => emitEvent("leave-window", "close"));
-    const closeAnyway = await screen.findByRole("button", { name: "Close anyway" });
-    expect(closeAnyway.closest("[data-sonner-toast]")?.textContent).toContain("disk full");
+    const closeAnyway = await session.iframeQueries.findByRole("button", { name: "Close anyway" });
+    expect(closeAnyway.closest("[role=status]")?.textContent).toMatch(/^Not saved: disk full\.Cancel/);
     expect(answers).toEqual(["stay"]);
     await session.user.click(closeAnyway);
     expect(answers.splice(0)).toEqual(["stay", "leave close, saved false"]);
@@ -186,11 +186,10 @@ describe("changes made just before the wiki changes", () => {
     setCommandHandler("stay_in_window", () => {});
     addNote(session);
     await act(async () => emitEvent("leave-window", "close"));
-    await screen.findByRole("button", { name: "Close anyway" }, { timeout: 4000 });
+    const closeAnyway = () => session.iframeQueries.queryByRole("button", { name: "Close anyway" });
+    await waitFor(() => expect(closeAnyway()).toBeTruthy(), { timeout: 4000 });
     put.mockRestore();
-    const source = session.iframeWin as unknown as Window;
-    act(() => void window.dispatchEvent(new MessageEvent("message", { source, data: { type: "tiddly:all-saved" } })));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Close anyway" })).toBeNull());
+    await waitFor(() => expect(closeAnyway()).toBeNull(), { timeout: 15_000 });
   });
 
   it("asks before a close or reload drops typed Org source", async () => {

@@ -3203,6 +3203,8 @@ pub fn run() {
         #[cfg(desktop)]
         leaving::stay_in_window,
         #[cfg(desktop)]
+        leaving::still_saving,
+        #[cfg(desktop)]
         note_window::open_note_window,
         zoom::ui_zoom,
         zoom::set_ui_zoom,

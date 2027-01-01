@@ -98,6 +98,8 @@ export const leaveWindow = (asked: Leave) => tauriInvoke<void>("leave_window", {
 
 export const stayInWindow = () => tauriInvoke<void>("stay_in_window");
 
+export const stillSaving = () => tauriInvoke<void>("still_saving");
+
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
 export const listMobileWikis = () => tauriInvoke<WikiSummary[]>("list_mobile_wikis");

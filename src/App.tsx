@@ -22,6 +22,7 @@ import {
   pickFolder,
   type SharedAppState,
   stayInWindow,
+  stillSaving,
   WikiSummary,
 } from "./lib/api";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
@@ -90,7 +91,6 @@ function App() {
     () =>
       onWikiMessage(({ type, title, id }) => {
         if (type === "tiddly:close-window") void saveAndLeave("close");
-        if (type === "tiddly:all-saved") toast.dismiss("leave-window");
         // A cloud wiki picked in Settings > Account. On the web, BrowserWikisHost opens it.
         if (type === "tiddly:open-wiki" && typeof id === "string" && import.meta.env.MODE !== "web") {
           void openWiki({ id, isSynced: true, hash: "" });
@@ -118,19 +118,24 @@ function App() {
     try {
       // Rust closes the window after 5 seconds, unless the page says that it stays.
       const beforeAsk = () => {
-        setRecentPickerWikis(null); // It would cover the question, which the wiki draws.
+        // An open dialog would cover the question, which the wiki draws.
+        setRecentPickerWikis(null);
+        if (document.querySelector("[role=dialog], [role=alertdialog]"))
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         void stayInWindow();
       };
-      await leaveWiki(iframeRef.current, () => leaveWindow(leave), { beforeAsk });
+      await leaveWiki(iframeRef.current, () => leaveWindow(leave), {
+        beforeAsk,
+        whileSaving: () => void stillSaving(),
+        anyway: {
+          label: leave === "close" ? "Close anyway" : "Reload anyway",
+          run: () => void leaveWindow(leave),
+        },
+      });
     } catch (reason) {
       if (choseToStay(reason)) return;
       void stayInWindow();
-      toast.error(String(reason).replace(/^Error: /, ""), {
-        id: "leave-window",
-        duration: Number.POSITIVE_INFINITY,
-        action: { label: leave === "close" ? "Close anyway" : "Reload anyway", onClick: () => void leaveWindow(leave) },
-        cancel: { label: "Cancel", onClick: () => {} },
-      });
+      toast.error(String(reason).replace(/^Error: /, ""));
     }
   }
 
