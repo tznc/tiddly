@@ -116,6 +116,29 @@ mark {
   content: none;
 }
 
+/* The phone menu shows the same two buttons, full width. The sign-in menu's border goes around its
+   row, which also holds the arrow that opens it. */
+.menu__link.navbar-download,
+.menu__list-item > .menu__link.navbar-sign-in,
+.menu__list-item-collapsible:has(> .navbar-sign-in) {
+  margin-top: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-sm);
+}
+
+.menu__link.navbar-sign-in {
+  color: var(--color-ink);
+}
+
+.menu__link.navbar-download,
+.menu__link.navbar-download:hover {
+  margin-bottom: 8px;
+  border-color: transparent;
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  font-weight: var(--weight-strong);
+}
+
 /* Sign-in options are buttons among the menu's links. */
 button.dropdown__link,
 button.menu__link {
