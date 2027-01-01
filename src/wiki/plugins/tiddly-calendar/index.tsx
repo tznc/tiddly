@@ -13,7 +13,8 @@ import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { CALENDAR_VIEW_REQUESTED_EVENT, CalendarPage, type CalendarWikiAdapter, timeZone } from "./calendar";
-import { CALENDAR_EVENT_TAG, CALENDAR_VIEW_TITLE, formatDayKeyLocal } from "./calendar-core";
+import { CALENDAR_EVENT_TAG, CALENDAR_VIEW_TITLE, formatDayKeyLocal, parseCalendarEvent } from "./calendar-core";
+import { EventNote } from "./event-note";
 import { takeNewRequest } from "../lib/note-types";
 import type { TwRequire } from "../lib/tw-widget";
 import { anchorTag } from "../anchors";
@@ -82,6 +83,9 @@ const Widget = require("$:/core/modules/widgets/widget.js").widget;
 const CALENDAR_CHANGED_EVENT = "tiddly-calendar:changed";
 /** The Event kind in the New… menu sets this tiddler. */
 const NEW_EVENT_TITLE = "$:/temp/tiddly-calendar/new";
+/** An event note's Edit button names its event in this tiddler. */
+const EDIT_EVENT_TITLE = "$:/temp/tiddly-calendar/edit";
+const REQUEST_TITLES = [NEW_EVENT_TITLE, EDIT_EVENT_TITLE];
 /** Plugins (also the reminders), settings and the tags that order the tabs. */
 const SYSTEM_PREFIXES = ["$:/plugins/", "$:/config/", "$:/tags/"];
 
@@ -89,7 +93,7 @@ const clockNow = () => `${formatDayKeyLocal(new Date())} ${timeZone()}`;
 
 /** Whether a change to `title` can change what the page shows. */
 function affectsPage(self: WidgetInstance, title: string): boolean {
-  if (title === NEW_EVENT_TITLE || self.__shown.has(title)) return true;
+  if (REQUEST_TITLES.includes(title) || self.__shown.has(title)) return true;
   if (SYSTEM_PREFIXES.some((prefix) => title.startsWith(prefix))) return true;
   const fields = self.wiki.getTiddler(title)?.fields;
   if (!fields || fields["draft.of"]) return false;
@@ -123,6 +127,11 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
       self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     },
     takeNewRequest: () => takeNewRequest(wiki, NEW_EVENT_TITLE),
+    takeEditRequest: () => {
+      const title = wiki.getTiddler(EDIT_EVENT_TITLE)?.fields.text;
+      wiki.deleteTiddler(EDIT_EVENT_TITLE);
+      return typeof title === "string" ? title : null;
+    },
     listViews: () =>
       shown(wiki.filterTiddlers(VIEWS_FILTER, self)).map((title) => {
         const caption = wiki.getTiddler(title)?.fields.caption;
@@ -187,7 +196,7 @@ CalendarPageWidget.prototype.execute = function () {};
 
 CalendarPageWidget.prototype.refresh = function (this: CalendarPageInstance, changedTiddlers: Record<string, boolean>) {
   const changed = Object.keys(changedTiddlers).filter(
-    (title) => title === NEW_EVENT_TITLE || (!title.startsWith("$:/temp/") && !title.startsWith("$:/state/")),
+    (title) => REQUEST_TITLES.includes(title) || (!title.startsWith("$:/temp/") && !title.startsWith("$:/state/")),
   );
   const clock = clockNow();
   // After midnight the day names and what is overdue change with the next write of any kind.
@@ -206,7 +215,58 @@ CalendarPageWidget.prototype.onDestroy = function (this: CalendarPageInstance) {
   this.__calendarRoot = null;
 };
 
+interface CalendarEventInstance extends WidgetInstance {
+  getVariable(name: string): string;
+  __eventTitle: string;
+  __eventRoot?: Root | null;
+}
+
+function CalendarEventWidget(this: CalendarEventInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+CalendarEventWidget.prototype = new Widget(undefined, undefined);
+
+CalendarEventWidget.prototype.render = function (
+  this: CalendarEventInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  this.execute();
+  const container = document.createElement("div");
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
+  this.__eventRoot = createRoot(container);
+  this.refresh!({ [this.__eventTitle]: true });
+};
+
+CalendarEventWidget.prototype.execute = function (this: CalendarEventInstance) {
+  this.__eventTitle = this.getVariable("currentTiddler");
+};
+
+CalendarEventWidget.prototype.refresh = function (
+  this: CalendarEventInstance,
+  changedTiddlers: Record<string, boolean>,
+) {
+  const title = this.__eventTitle;
+  if (!changedTiddlers[title]) return false;
+  const event = parseCalendarEvent(title, this.wiki.getTiddler(title)?.fields ?? {});
+  const edit = () => {
+    this.wiki.addTiddler(new $tw.Tiddler({ title: EDIT_EVENT_TITLE, text: title }));
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: CALENDAR_VIEW_TITLE });
+  };
+  this.__eventRoot?.render(event && React.createElement(EventNote, { event, onEdit: edit }));
+  return false;
+};
+
+CalendarEventWidget.prototype.onDestroy = function (this: CalendarEventInstance) {
+  this.__eventRoot?.unmount();
+  this.__eventRoot = null;
+};
+
 if (typeof $tw !== "undefined" && $tw.browser) {
+  exports["tiddly-calendar-event"] = CalendarEventWidget;
   exports["tiddly-calendar-page"] = CalendarPageWidget;
   $tw.hooks?.addHook("th-navigating", openViewInCalendar);
 }

@@ -35,14 +35,14 @@ describe("calendar Edit event dialog", () => {
     testWiki = undefined;
   });
 
-  const openEvent = async () => {
+  const openEvent = async (story: string = CALENDAR_VIEW_TITLE, button = "Team sync") => {
     render(<App />);
     testWiki = new TestWiki();
     const session = await testWiki.open();
     const wiki = (session.iframeWin as unknown as { $tw: { wiki: Wiki } }).$tw.wiki;
     wiki.addTiddler(EVENT);
-    wiki.addTiddler({ title: "$:/StoryList", list: [CALENDAR_VIEW_TITLE] });
-    await session.user.click(await session.iframeQueries.findByRole("button", { name: "Team sync" }));
+    wiki.addTiddler({ title: "$:/StoryList", list: [story] });
+    await session.user.click(await session.iframeQueries.findByRole("button", { name: button }));
     const field = async (label: string) =>
       (await session.iframeQueries.findByLabelText(label, { selector: "input, textarea" })) as HTMLInputElement;
     const save = async () => session.user.click(session.iframeQueries.getByRole("button", { name: "Save" }));
@@ -84,6 +84,20 @@ describe("calendar Edit event dialog", () => {
     await waitFor(() => expect(wiki.getTiddler("Wikitext note")!.fields.text).toBe("See [[Planning]]."));
     expect(wiki.getTiddler("Markdown note")!.fields.text).toBe("See [notes](#Planning).");
     expect(wiki.getTiddler("Wikitext note")!.fields.tags).toEqual(["Team sync"]);
+  });
+
+  it("keeps the tags, repeat and note type on a save from the note's Edit event button", async () => {
+    const { wiki, field, save, user } = await openEvent(EVENT.title, "Edit event");
+    await user.clear(await field("Location"));
+    await user.type(await field("Location"), "Room 2");
+    await save();
+
+    await waitFor(() => expect(wiki.getTiddler("Team sync")!.fields["calendar-location"]).toBe("Room 2"));
+    const { tags, modified, modifier, ...fields } = wiki.getTiddler("Team sync")!.fields;
+    const { tags: _, ...expected } = { ...EVENT, "calendar-location": "Room 2" };
+    expect([modified, modifier]).not.toContain(undefined);
+    expect(tags).toEqual(["CalendarEvent", "work"]);
+    expect(fields).toEqual(expected);
   });
 
   it("clears a location that the user empties", async () => {

@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
 import { anchorTag } from "../../src/wiki/plugins/anchors";
+import { parseCalendarEvent } from "../../src/wiki/plugins/tiddly-calendar/calendar-core";
+import { EventNote } from "../../src/wiki/plugins/tiddly-calendar/event-note";
 import { TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("calendar views anchor", () => {
@@ -560,4 +562,63 @@ describe("calendar event names", () => {
     expect(fields("Plain note")).toMatchObject({ text: "Keep me", tags: ["work"] });
     expect(fields("Standup")).toBeUndefined();
   }, 30000);
+});
+
+describe("calendar event opened as a note", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("says when and where it is, and edits that event in the calendar's dialog", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Dentist", {
+      tags: "CalendarEvent",
+      "calendar-start": "2030-01-01T10:00:00",
+      "calendar-end": "2030-01-01T11:00:00",
+      "calendar-location": "Harbour Clinic",
+      "calendar-source": "Personal",
+      text: "Bring the card",
+    });
+    await waitForTiddlerSynced(iframeWin, "Dentist");
+
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+    await user.click(await iframeQueries.findByText("Dentist"));
+    await iframeQueries.findByText("Tue, Jan 1, 2030 · 10 AM – 11 AM · Harbour Clinic · Personal");
+
+    await user.click(await iframeQueries.findByText("Edit event", { selector: "button" }));
+    const location = await iframeQueries.findByDisplayValue("Harbour Clinic");
+    expect(iframeDoc.querySelector<HTMLInputElement>("#cal-title")?.value).toBe("Dentist");
+    await user.clear(location);
+    await user.type(location, "Town Clinic");
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+
+    await iframeQueries.findByText("Town Clinic");
+    expect(iframeDoc.querySelector("#cal-title")).toBeNull();
+  }, 30000);
+});
+
+describe("calendar event note line", () => {
+  it.each([
+    ["2030-01-01", "2030-01-02", "yes", "", "Tue, Jan 1, 2030 · All day"],
+    ["2030-01-01", "2030-01-04", "yes", "", "Tue, Jan 1, 2030 – Thu, Jan 3, 2030 · All day"],
+    ["2030-01-01T22:00:00", "2030-01-03T02:00:00", "no", "", "Tue, Jan 1, 2030, 10 PM – Thu, Jan 3, 2030, 2 AM"],
+    ["2030-01-01T22:00:00", "2030-01-02T00:00:00", "no", "", "Tue, Jan 1, 2030 · 10 PM – 12 AM"],
+    ["2030-01-01T22:00:00", "2030-01-03T00:00:00", "no", "", "Tue, Jan 1, 2030, 10 PM – Thu, Jan 3, 2030, 12 AM"],
+    ["2030-01-01", "2030-01-04", "yes", "FREQ=WEEKLY", "Tue, Jan 1, 2030 – Thu, Jan 3, 2030 · All day · Repeats"],
+  ])("says when an event from %s to %s is (all day: %s, rule: %s)", (start, end, allDay, rrule, line) => {
+    const event = parseCalendarEvent("Trip", {
+      "calendar-start": start,
+      "calendar-end": end,
+      "calendar-all-day": allDay,
+      "calendar-rrule": rrule,
+    })!;
+    const view = render(<EventNote event={event} onEdit={() => {}} />);
+    expect(view.container.querySelector('[data-tiddly-part="calendar:note"] > div')?.textContent).toBe(line);
+    view.unmount();
+  });
 });

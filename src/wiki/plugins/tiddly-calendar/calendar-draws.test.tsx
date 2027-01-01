@@ -34,6 +34,7 @@ const wiki = {
   listViews: () => [],
   takeRequestedView: () => null,
   takeNewRequest: () => false,
+  takeEditRequest: () => null,
   remindersEnabled: () => true,
   readReminders: () => structuredClone(reminders),
   writeReminders: vi.fn(),

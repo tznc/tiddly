@@ -57,6 +57,8 @@ export interface CalendarWikiAdapter {
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
   takeNewRequest(): boolean;
+  /** The event whose note asked to edit it, once. */
+  takeEditRequest(): string | null;
   /** Tiddlers tagged for the `calendar-views` anchor, shown as tabs after Events. */
   listViews(): { title: string; caption: string }[];
   /** The view whose link opened the page, once. */
@@ -687,6 +689,9 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   useEffect(() => {
     if (wiki.takeNewRequest()) openCreateDialog();
+    const title = wiki.takeEditRequest();
+    const event = title ? parseCalendarEvent(title, wiki.getFields(title) ?? {}) : null;
+    if (event) openEditDialog(event);
   }, [wiki, refreshToken]);
 
   const openEditDialog = (event: CalendarEvent) => {
