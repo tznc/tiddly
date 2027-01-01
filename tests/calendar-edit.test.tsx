@@ -35,12 +35,12 @@ describe("calendar Edit event dialog", () => {
     testWiki = undefined;
   });
 
-  const openEvent = async () => {
+  const openEvent = async (stored: Record<string, unknown> = {}) => {
     render(<App />);
     testWiki = new TestWiki();
     const session = await testWiki.open();
     const wiki = (session.iframeWin as unknown as { $tw: { wiki: Wiki } }).$tw.wiki;
-    wiki.addTiddler(EVENT);
+    wiki.addTiddler({ ...EVENT, ...stored });
     wiki.addTiddler({ title: "$:/StoryList", list: [CALENDAR_VIEW_TITLE] });
     await session.user.click(await session.iframeQueries.findByRole("button", { name: "Team sync" }));
     const field = async (label: string) =>
@@ -126,5 +126,37 @@ describe("calendar Edit event dialog", () => {
     expect((await iframeQueries.findByRole("alert")).textContent).toContain("deleted");
     expect((await field("Location")).value).toBe("Room 1 annex");
     expect(wiki.getTiddler("Team sync")).toBeUndefined();
+  });
+
+  it("saves an event across the autumn clock change when its times are untouched", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const times = { "calendar-start": "2026-11-01T05:30:00Z", "calendar-end": "2026-11-01T06:00:00Z" };
+      const { wiki, field, save, user, iframeQueries } = await openEvent(times);
+      await user.type(await field("Location"), " annex");
+      expect(iframeQueries.queryByRole("alert")?.textContent).toBeUndefined();
+      await save();
+
+      await waitFor(() => expect(wiki.getTiddler("Team sync")!.fields["calendar-location"]).toBe("Room 1 annex"));
+      expect(wiki.getTiddler("Team sync")!.fields).toMatchObject(times);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it("does not save an end time that lands before a start a teammate moved", async () => {
+    const { wiki, field, save, user, iframeQueries } = await openEvent();
+    await user.clear(await field("End time"));
+    await user.type(await field("End time"), "23:59");
+    await user.click(iframeQueries.getByRole("button", { name: /^Ends/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /August 16, 2026/ }));
+    const theirs = { "calendar-start": "2026-08-20T09:00:00", "calendar-end": "2026-08-20T10:00:00" };
+    wiki.addTiddler({ ...EVENT, ...theirs });
+    await save();
+
+    expect((await iframeQueries.findByRole("alert")).textContent).toBe("End must be after start");
+    expect(wiki.getTiddler("Team sync")!.fields).toMatchObject(theirs);
   });
 });
