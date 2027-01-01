@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(31);
+select plan(29);
 
 -- a1 owns the wikis and pays; a2 is invited as an editor; a3 is a stranger. One device each.
 insert into auth.users (id, email, email_confirmed_at)
@@ -54,8 +54,7 @@ select results_eq('select version, signed_by, members, signature from public.wik
 select results_eq('select key_version, signed_by, signature from public.wiki_key_signatures',
   $$ values (1, pg_temp.u(1), pg_temp.b(1, 64)) $$, 'its first key signature is stored');
 
-select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor', pg_temp.b(3, 64));
-select is((select signature from public.wiki_invites), pg_temp.b(3, 64), 'an invite keeps its signature');
+select public.invite_wiki_member((select signed from t), 'u2@signed.test', 'editor');
 
 select pg_temp.act_as(pg_temp.u(2));
 select public.accept_wiki_invite(id) from public.my_wiki_invites();
@@ -77,8 +76,6 @@ select lives_ok($$ select public.sign_wiki_members((select signed from t), 3, '\
 select pg_temp.act_as(pg_temp.u(2));
 select throws_ok($$ select public.sign_wiki_members((select signed from t), 4, '\x04', pg_temp.b(5, 64)) $$,
   '42501', 'only owners can sign the member list', 'an editor cannot store a list');
-select throws_ok($$ select public.invite_signed_wiki_member((select signed from t), 'u3@signed.test', 'editor',
-    pg_temp.b(3, 64)) $$, '42501', 'only owners can invite', 'an editor cannot store an invite');
 select throws_ok($$ select public.add_signed_wiki_member((select signed from t), pg_temp.u(3), 'editor', 1,
     array[pg_temp.dev(3)], array['\x13'::bytea], 4, '\x04', pg_temp.b(5, 64)) $$, '42501', null, 'an editor cannot add a member');
 select throws_ok($$ select public.remove_signed_wiki_member((select signed from t), pg_temp.u(1), 2, 0,

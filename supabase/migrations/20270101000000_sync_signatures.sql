@@ -1,4 +1,4 @@
--- Signed member lists, wiki keys and invites, so the server cannot choose a
+-- Signed member lists and wiki keys, so the server cannot choose a
 -- key or add a hidden member.
 --
 -- Clients sign with the account's identity key and verify; the server only
@@ -23,8 +23,6 @@ create table public.wiki_key_signatures (
   signature bytea not null check (octet_length(signature) = 64),
   primary key (wiki_id, key_version)
 );
-
-alter table public.wiki_invites add column signature bytea check (octet_length(signature) = 64);
 
 alter table public.wiki_member_lists enable row level security;
 alter table public.wiki_key_signatures enable row level security;
@@ -153,20 +151,6 @@ begin
 end;
 $$;
 
-create function public.invite_signed_wiki_member(p_wiki_id uuid, p_email text, p_role text, p_signature bytea)
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_id uuid := public.invite_wiki_member(p_wiki_id, p_email, p_role);
-begin
-  update public.wiki_invites set signature = p_signature where id = v_id;
-  return v_id;
-end;
-$$;
-
 -- A key that follows a signed one must be signed too.
 create function public.require_key_signature()
 returns trigger
@@ -215,8 +199,8 @@ create constraint trigger signed_list_on_member
 revoke execute on function public.require_key_signature, public.require_member_list
   from public, anon, authenticated;
 revoke execute on function public.sign_wiki_members, public.create_signed_wiki,
-  public.rotate_signed_wiki_key, public.add_signed_wiki_member, public.remove_signed_wiki_member,
-  public.invite_signed_wiki_member from public, anon;
+  public.rotate_signed_wiki_key, public.add_signed_wiki_member, public.remove_signed_wiki_member
+  from public, anon;
 grant execute on function public.sign_wiki_members, public.create_signed_wiki,
-  public.rotate_signed_wiki_key, public.add_signed_wiki_member, public.remove_signed_wiki_member,
-  public.invite_signed_wiki_member to authenticated;
+  public.rotate_signed_wiki_key, public.add_signed_wiki_member, public.remove_signed_wiki_member
+  to authenticated;
