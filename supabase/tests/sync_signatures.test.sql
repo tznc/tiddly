@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(31);
 
 -- a1 owns the wikis and pays; a2 is invited as an editor; a3 is a stranger. One device each.
 insert into auth.users (id, email, email_confirmed_at)
@@ -54,12 +54,8 @@ select results_eq('select version, signed_by, members, signature from public.wik
 select results_eq('select key_version, signed_by, signature from public.wiki_key_signatures',
   $$ values (1, pg_temp.u(1), pg_temp.b(1, 64)) $$, 'its first key signature is stored');
 
-select throws_ok($$ select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor',
-    null, pg_temp.b(3, 64)) $$, '23514', null, 'a signed invite needs a nonce');
-select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor',
-  pg_temp.b(10, 16), pg_temp.b(3, 64));
-select results_eq('select nonce, signature from public.wiki_invites',
-  $$ values (pg_temp.b(10, 16), pg_temp.b(3, 64)) $$, 'an invite keeps its nonce and signature');
+select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor', pg_temp.b(3, 64));
+select is((select signature from public.wiki_invites), pg_temp.b(3, 64), 'an invite keeps its signature');
 
 select pg_temp.act_as(pg_temp.u(2));
 select public.accept_wiki_invite(id) from public.my_wiki_invites();
@@ -82,7 +78,12 @@ select pg_temp.act_as(pg_temp.u(2));
 select throws_ok($$ select public.sign_wiki_members((select signed from t), 4, '\x04', pg_temp.b(5, 64)) $$,
   '42501', 'only owners can sign the member list', 'an editor cannot store a list');
 select throws_ok($$ select public.invite_signed_wiki_member((select signed from t), 'u3@signed.test', 'editor',
-    pg_temp.b(10, 16), pg_temp.b(3, 64)) $$, '42501', 'only owners can invite', 'an editor cannot store an invite');
+    pg_temp.b(3, 64)) $$, '42501', 'only owners can invite', 'an editor cannot store an invite');
+select throws_ok($$ select public.add_signed_wiki_member((select signed from t), pg_temp.u(3), 'editor', 1,
+    array[pg_temp.dev(3)], array['\x13'::bytea], 4, '\x04', pg_temp.b(5, 64)) $$, '42501', null, 'an editor cannot add a member');
+select throws_ok($$ select public.remove_signed_wiki_member((select signed from t), pg_temp.u(1), 2, 0,
+    array[pg_temp.dev(2)], array['\x22'::bytea], '\x99', pg_temp.b(5, 64), 4, '\x04', pg_temp.b(5, 64)) $$,
+  '42501', null, 'an editor cannot remove the owner');
 select is((select count(*) from public.wiki_member_lists) + (select count(*) from public.wiki_key_signatures),
   2::bigint, 'a member reads both tables');
 select public.rotate_signed_wiki_key((select signed from t), 2, 0, array[pg_temp.dev(1), pg_temp.dev(2)],
@@ -108,8 +109,10 @@ select throws_ok($$ select public.rotate_wiki_key((select signed from t), 3, 0, 
 select public.remove_signed_wiki_member((select signed from t), pg_temp.u(2), 3, 0, array[pg_temp.dev(1)],
   array['\x31'::bytea], '\x99', pg_temp.b(7, 64), 4, '\x04', pg_temp.b(8, 64));
 select lives_ok('select pg_temp.commit()', 'a signed removal passes the checks');
-select is(array[(select version from public.wiki_member_lists), (select max(key_version) from public.wiki_key_signatures)],
-  array[4, 3], 'the removal stores the list and the key signature');
+select results_eq('select version, signed_by, members, signature from public.wiki_member_lists',
+  $$ values (4, pg_temp.u(1), '\x04'::bytea, pg_temp.b(8, 64)) $$, 'the removal stores the new list');
+select results_eq('select signed_by, signature from public.wiki_key_signatures where key_version = 3',
+  $$ values (pg_temp.u(1), pg_temp.b(7, 64)) $$, 'the removal stores the key signature');
 
 select public.invite_wiki_member((select signed from t), 'u2@signed.test', 'editor');
 select pg_temp.act_as(pg_temp.u(2));
