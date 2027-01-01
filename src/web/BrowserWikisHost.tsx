@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -15,7 +15,9 @@ import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
 import { webDeleteWiki } from "../lib/api";
-import { leaveWiki } from "../lib/leave-wiki";
+import { choseToStay, leaveWiki } from "../lib/leave-wiki";
+import { supabase } from "../sync/auth";
+import { useSync } from "../sync/SyncProvider";
 import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import {
   addBrowserWiki,
@@ -25,11 +27,11 @@ import {
   removeBrowserWiki,
   renameBrowserWiki,
 } from "./browser-wikis";
-import { UNSAVED } from "./open-wiki";
+import { type AccountWiki, accountWikis, UNSAVED } from "./open-wiki";
 import { idbStorage } from "./wiki-storage";
 
-/** Web only: gives the wiki switcher in the iframe this browser's wikis
- * (`tiddly:wiki-list`, on `tiddly:request-wikis`), opens the one it picks
+/** Web only: gives the wiki switcher in the iframe the wikis of this browser
+ * and of the signed-in account (`tiddly:wiki-list`, on `tiddly:request-wikis`), opens the one it picks
  * (`tiddly:open-wiki`), asks for a name on New wiki… (`tiddly:new-wiki`),
  * keeps the open wiki's name on the list (`tiddly:wiki-title`), and deletes
  * the open wiki once confirmed (`tiddly:delete-wiki`). */
@@ -48,21 +50,45 @@ export const BrowserWikisHost = ({
   /** Opens a wiki once the open one has saved its last changes. */
   const leaveFor = (url: () => string) =>
     leaveWiki(frame.current, async () => go(url())).catch((reason: unknown) => {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
+      if (!choseToStay(reason)) toast.error(reason instanceof Error ? reason.message : String(reason));
     });
+
+  const signedIn = !!useSync()?.state.status?.signedIn;
+  const account = useRef<AccountWiki[]>([]);
+  const sendWikis = async () => {
+    const here = await listedWikis(localStorage, idbStorage, activeId);
+    const wikis = [...here, ...account.current.map(({ id, name }) => ({ id, name, account: true }))];
+    frame.current?.contentWindow?.postMessage({ type: "tiddly:wiki-list", activeId, wikis }, "*");
+  };
+
+  useEffect(() => {
+    if (!signedIn || !supabase) return;
+    let live = true;
+    const show = (wikis: AccountWiki[]) => {
+      account.current = wikis;
+      void sendWikis();
+    };
+    accountWikis(supabase).then(
+      (wikis) => live && show(wikis),
+      (error: unknown) => console.error("[tiddly] could not list the account's wikis", error),
+    );
+    return () => {
+      live = false;
+      show([]);
+    };
+  }, [signedIn, activeId]);
 
   useEffect(() => {
     return onWikiMessage(({ type, title, id }) => {
       if (type === "tiddly:request-wikis") {
-        void listedWikis(localStorage, idbStorage, activeId).then((wikis) =>
-          frame.current?.contentWindow?.postMessage({ type: "tiddly:wiki-list", activeId, wikis }, "*"),
-        );
+        void sendWikis();
       } else if (type === "tiddly:wiki-title") {
         renameBrowserWiki(localStorage, activeId, String(title));
       } else if (type === "tiddly:open-wiki") {
-        // Only a wiki on this browser's list: the id becomes an address.
+        // Only a wiki on the list: the id becomes an address.
         const wiki = browserWikis(localStorage).find((w) => w.id === id);
-        if (wiki) void leaveFor(() => browserWikiUrl(wiki.id));
+        const url = wiki ? browserWikiUrl(wiki.id) : account.current.find((w) => w.id === id)?.url;
+        if (url) void leaveFor(() => url);
       } else if (type === "tiddly:new-wiki") {
         setName("");
         setOpen(true);
@@ -85,6 +111,8 @@ export const BrowserWikisHost = ({
       await webDeleteWiki();
       removeBrowserWiki(localStorage, activeId);
       const [next] = await listedWikis(localStorage, idbStorage, "");
+      // Its unsaved edits go with it, so leaving must not ask about them.
+      Object.assign(frame.current?.contentWindow ?? {}, { __TIDDLY_WIKI_DELETED__: true });
       go(browserWikiUrl(next?.id ?? UNSAVED), true);
     } catch (error) {
       console.error("[tiddly] could not delete the wiki", error);

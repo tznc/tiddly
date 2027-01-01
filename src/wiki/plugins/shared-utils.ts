@@ -3,6 +3,9 @@ import { TRASH_STORE_TITLE } from "./tiddly-trash/trash-core";
 /** Holds the title of the note that New note opened, until its title takes the cursor. */
 export const NAME_NOTE_TITLE = "$:/temp/tiddly-editor/name-note";
 
+/** Names the note whose "Add tag" field takes the cursor when the note is next drawn. */
+export const TAG_NOTE_TITLE = "$:/temp/tiddly-editor/tag-note";
+
 /** True for system titles, the trash store, and other tiddlers that must not be user-trashed. */
 export function isProtectedTitle(title: string | undefined | null): boolean {
   if (!title || typeof title !== "string") return true;
@@ -11,11 +14,15 @@ export function isProtectedTitle(title: string | undefined | null): boolean {
   return false;
 }
 
-/** Sort key for created/modified (TW compact string); use `localeCompare` for ordering. */
+/** `$tw` keeps dates as Date objects, whose String() starts with the weekday name, so turn them into digits. */
+export function dateKey(value: unknown): string {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString().replace(/\D/g, "");
+  return String(value ?? "").trim();
+}
+
+/** Sort key for the last change (TW compact string); use `localeCompare` for ordering. */
 export function createdOrModifiedKey(fields: { created?: unknown; modified?: unknown }): string {
-  const created = String(fields.created ?? "").trim();
-  const modified = String(fields.modified ?? "").trim();
-  return created || modified;
+  return dateKey(fields.modified) || dateKey(fields.created);
 }
 
 /**

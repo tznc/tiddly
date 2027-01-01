@@ -5,7 +5,7 @@
 import type { CiteItem } from "../../bridge";
 
 /** A citation key: starts with a letter, digit or `_`; internal punctuation allowed, as in Pandoc. */
-const KEY = String.raw`[A-Za-z0-9_](?:[\w:.#$%&+?<>~/-]*\w)?`;
+export const KEY = String.raw`[A-Za-z0-9_](?:[\w:.#$%&+?<>~/-]*\w)?`;
 
 const PART = new RegExp(String.raw`^(.*?)(-?)@(${KEY})(.*)$`, "s");
 
@@ -46,6 +46,8 @@ export const citationItems = (match: RegExpExecArray): CiteItem[] | null =>
   match[1] !== undefined ? parseCitationGroup(match[1]) : [{ key: match[2], authorInText: true }];
 
 export const findCitations = (text: string): FoundCitation[] => {
+  // Most text cites nothing, and every citation has an "@".
+  if (!text.includes("@")) return [];
   const found: FoundCitation[] = [];
   for (const match of text.matchAll(new RegExp(CITATION_PATTERN.source, "g"))) {
     const items = citationItems(match);

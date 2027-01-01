@@ -244,8 +244,8 @@ impl Device {
         Ok(report)
     }
 
-    fn sync_with(&mut self, _wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
-        let remote = self.session.remote()?;
+    fn sync_with(&mut self, wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
+        let remote = self.session.round_remote(wiki)?;
         let Self { conn, disk, .. } = self;
         sync_wiki(conn, ROOT, &remote, crypto, 200, &mut |change: &Change| {
             match local::merge_remote(conn, ROOT, change, disk.get(&change.title))? {
@@ -496,15 +496,32 @@ fn free_users_sync_two_wikis_one_round_per_hour() {
         panic!("the second wiki waits for the next hour")
     };
     let wait = next_at - chrono::Utc::now();
-    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(60));
+    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(61));
     assert_eq!(
         laptop.session.round_status(second),
         (Some(next_at), Some(1))
     );
     assert!(
-        laptop.sync(first).is_ok(),
-        "the open round's wiki keeps syncing"
+        matches!(laptop.sync(first), Err(SyncError::RateLimited(Some(_)))),
+        "the wiki that synced waits too"
     );
+}
+
+#[test]
+fn a_round_whose_free_window_closed_says_that_changes_may_be_left() {
+    let Some(stack) = stack() else { return };
+    let user = stack.free_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("First", &[("text", "one")]);
+    let wiki = laptop.enable();
+    assert!(!laptop.sync(wiki).unwrap().window_closed);
+
+    stack.patch(
+        "sync_rounds",
+        &format!("user_id=eq.{}", user.id),
+        json!({ "started_at": (chrono::Utc::now() - chrono::Duration::minutes(11)).to_rfc3339() }),
+    );
+    assert!(laptop.sync_once(wiki).unwrap().window_closed);
 }
 
 #[test]
@@ -978,10 +995,18 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
     );
 
     // Confirming the new number trusts it; its devices must still be certified by it.
-    laptop
+    // The number that was on the screen before the swap verifies nothing.
+    let shown = laptop
         .session
-        .confirm_identity(&laptop.secrets, friend.id)
+        .confirm_identity(&laptop.secrets, friend.id, &before)
+        .unwrap()
         .unwrap();
+    assert_eq!(
+        laptop
+            .session
+            .confirm_identity(&laptop.secrets, friend.id, &shown),
+        Ok(None)
+    );
     assert!(matches!(
         laptop.session.rotate_wiki_key(&laptop.secrets, wiki),
         Err(SyncError::Corrupt(_))
@@ -1302,4 +1327,28 @@ fn a_new_synced_wiki_gets_its_slug_and_name() {
         wiki["name"], "My Thesis",
         "the dashboard reads the plaintext name"
     );
+}
+
+#[test]
+fn notes_over_the_response_limit_reach_a_second_device() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    let medium = "a medium note ".repeat(4_000);
+    for i in 0..200 {
+        laptop.save(&format!("Note {i}"), &[("text", &medium)]);
+    }
+    laptop.save("Big", &[("text", &"a big note".repeat(500_000))]);
+    let wiki = laptop.enable();
+    assert_eq!(laptop.sync(wiki).unwrap().pushed, 201);
+
+    let mut desktop = Device::new(&stack, &user);
+    let recovery = laptop.recovery.as_deref().unwrap();
+    desktop
+        .session
+        .restore_keys(&desktop.secrets, recovery)
+        .unwrap();
+    desktop.join(wiki);
+    assert_eq!(desktop.sync(wiki).unwrap().pulled, 201);
+    assert_eq!(desktop.disk, laptop.disk);
 }

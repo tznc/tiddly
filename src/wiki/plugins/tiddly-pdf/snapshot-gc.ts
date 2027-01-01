@@ -38,17 +38,25 @@ export const snapshotsToDelete = (input: {
   prevTrashRefs: Set<string>;
 }): string[] => unreferenced(input.snapshots, input.deleted, input.liveRefs, input.trashRefs, input.prevTrashRefs);
 
-/** `pdf-snapshot` values in the trash plugin's store (`$:/TiddlyTrash`). */
-export const snapshotRefsInTrash = (storeText: string): Set<string> => {
+type Fields = Record<string, unknown>;
+
+/**
+ * `pdf-snapshot` values in the trash plugin's store (`$:/TiddlyTrash`): those of the notes, and of the
+ * cards and unsaved drafts that went with them. Null when the store cannot be read.
+ */
+export const snapshotRefsInTrash = (storeText: string): Set<string> | null => {
+  if (!storeText.trim()) return new Set();
   try {
-    const items =
-      (JSON.parse(storeText) as { items?: Record<string, { fields?: Record<string, unknown> }> }).items ?? {};
+    const { items } = JSON.parse(storeText) as {
+      items: Record<string, { fields?: Fields; cards?: Fields[]; draft?: Fields }>;
+    };
     return new Set(
       Object.values(items)
-        .map((item) => item.fields?.["pdf-snapshot"])
+        .flatMap(({ fields, cards = [], draft }) => [fields, ...cards, draft])
+        .map((fields) => fields?.["pdf-snapshot"])
         .filter((ref): ref is string => typeof ref === "string" && ref !== ""),
     );
   } catch {
-    return new Set();
+    return null;
   }
 };

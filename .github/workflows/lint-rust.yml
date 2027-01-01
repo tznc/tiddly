@@ -1,0 +1,72 @@
+name: lint-rust
+
+on:
+  # Keep the paths in step with the `diff` step, which covers main and the merge queue.
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - ".github/workflows/lint-rust.yml"
+      - "scripts/ci/changed.sh"
+      - "scripts/ci/apt-install.sh"
+  merge_group:
+  # A PR can restore a cache saved on main, but not one saved by another PR.
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  rust:
+    name: lint / rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # A step, not a job of its own, which would wait for a runner too.
+      - name: Check for Rust changes
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          echo "rust=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)src-tauri/**' \
+            .github/workflows/lint-rust.yml scripts/ci/changed.sh scripts/ci/apt-install.sh)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        if: steps.diff.outputs.rust == 'true'
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      # Tauri's build dependencies.
+      - run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf
+        if: steps.diff.outputs.rust == 'true'
+        timeout-minutes: 20
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.diff.outputs.rust == 'true'
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --all --check
+        if: steps.diff.outputs.rust == 'true'
+        working-directory: src-tauri
+      - run: cargo clippy -p tiddly --locked --all-targets --all-features -- -D warnings
+        if: steps.diff.outputs.rust == 'true'
+        working-directory: src-tauri
+      - run: cargo clippy -p tiddly-web-core --locked -- -D warnings
+        if: steps.diff.outputs.rust == 'true'
+        working-directory: src-tauri
+      - run: cargo test -p tiddly --locked --lib --tests
+        if: steps.diff.outputs.rust == 'true'
+        working-directory: src-tauri

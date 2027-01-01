@@ -16,6 +16,10 @@ describe("countCheckboxes", () => {
     expect(countCheckboxes(text)).toEqual({ done: 2, total: 5 });
   });
 
+  it("counts a box after Org's list counter", () => {
+    expect(countCheckboxes("5. [@5] [X] a\n- [@start:c] [ ] b\n- [@2] words")).toEqual({ done: 1, total: 2 });
+  });
+
   it("ignores boxes that are not list items or sit in code fences", () => {
     const text = "Not a box: [ ] here\n```\n- [x] code\n```\n- [x] real";
     expect(countCheckboxes(text)).toEqual({ done: 1, total: 1 });

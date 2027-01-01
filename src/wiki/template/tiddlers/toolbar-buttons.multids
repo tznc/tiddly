@@ -8,7 +8,6 @@ plugins/tiddly-docs/ui/ButtonPreview: hide
 plugins/tiddly-history/ui/ButtonHistory: hide
 plugins/tiddly-inbox/ui/ButtonMarkDone: hide
 plugins/tiddly-inbox/ui/ButtonSnooze: hide
-plugins/tiddly-org/ui/ButtonEditSource: hide
 plugins/tiddly-org/ui/ButtonTodo: hide
 plugins/tiddly-pdf/ui/ButtonOpenBeside: hide
 plugins/tiddly-reminders/ui/ButtonRemind: hide

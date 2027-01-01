@@ -1,6 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import type { ResolvedPos } from "@tiptap/pm/model";
-import { AllSelection, type EditorState, TextSelection } from "@tiptap/pm/state";
+import { AllSelection, type EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import {
   Bold,
   Italic,
@@ -21,16 +21,19 @@ import {
   Undo2,
   Redo2,
   ChevronDown,
+  Ellipsis,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useIsPhone } from "../hooks/use-mobile";
 import { chain } from "./Editor";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor } from "./insert-dialog";
@@ -173,21 +176,17 @@ type ToolbarMenuProps = ToolbarProps & { onHold: (held: boolean) => void };
 function ToolbarMenu({
   editor,
   onHold,
-  value,
   label,
   title,
   className,
   face,
-  choices,
-  onChoose,
+  children,
 }: ToolbarMenuProps & {
-  value: string;
   label: string;
   title: string;
   className: string;
   face: React.ReactNode;
-  choices: { value: string; icon?: ToolbarButtonDef["icon"] }[];
-  onChoose: (value: string) => void;
+  children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -220,7 +219,6 @@ function ToolbarMenu({
         className={`flex h-(--icon-button) shrink-0 items-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 data-[state=open]:bg-foreground/8 ${className}`}
       >
         {face}
-        <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         collisionPadding={8}
@@ -237,40 +235,67 @@ function ToolbarMenu({
           onHold(false);
         }}
       >
-        <DropdownMenuRadioGroup value={value} onValueChange={onChoose}>
-          {choices.map(({ value: choice, icon: Icon }) => (
-            <DropdownMenuRadioItem key={choice} value={choice}>
-              {Icon && <Icon />}
-              {choice}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
+        {children}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function TextStyleMenu(props: ToolbarMenuProps) {
+function Choices({
+  value,
+  choices,
+  onChoose,
+}: {
+  value: string;
+  choices: { value: string; icon?: ToolbarButtonDef["icon"] }[];
+  onChoose: (value: string) => void;
+}) {
+  return (
+    <DropdownMenuRadioGroup value={value} onValueChange={onChoose}>
+      {choices.map(({ value: choice, icon: Icon }) => (
+        <DropdownMenuRadioItem key={choice} value={choice}>
+          {Icon && <Icon />}
+          {choice}
+        </DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  );
+}
+
+/** The style in fewer letters, for the narrow button of a phone. */
+const shortStyle = (style: string) =>
+  style.replace("Normal text", "Text").replace("Heading ", "H").replace("Code block", "Code");
+
+function TextStyleMenu({ phone, ...props }: ToolbarMenuProps & { phone: boolean }) {
   const { editor } = props;
   const style = textStyle(editor);
   return (
     <ToolbarMenu
       {...props}
-      value={style}
       label={`Text style: ${style}`}
       title="Text style"
-      className="w-32 justify-between gap-1 px-2 text-sm whitespace-nowrap"
-      face={style}
-      choices={TEXT_STYLE_CHOICES.map((value) => ({ value }))}
-      onChoose={(choice) => {
-        // For the style a block already has, setNode lifts it out of its list or quote.
-        if (choice === style) return;
-        const level = TEXT_STYLE_CHOICES.indexOf(choice);
-        selectTextOnly(editor);
-        if (level === 0) chain(editor).setParagraph().run();
-        else chain(editor).setHeading({ level }).run();
-      }}
-    />
+      // On a phone, a wider button would push Bold under More.
+      className={`${phone ? "w-20" : "w-32"} justify-between gap-1 px-2 text-sm whitespace-nowrap`}
+      face={
+        <>
+          {phone ? shortStyle(style) : style}
+          <ChevronDown aria-hidden />
+        </>
+      }
+    >
+      <Choices
+        value={style}
+        choices={TEXT_STYLE_CHOICES.map((value) => ({ value }))}
+        onChoose={(choice) => {
+          // For the style a block already has, setNode lifts it out of its list or quote.
+          if (choice === style) return;
+          const level = TEXT_STYLE_CHOICES.indexOf(choice);
+          selectTextOnly(editor);
+          if (level === 0) chain(editor).setParagraph().run();
+          else chain(editor).setHeading({ level }).run();
+        }}
+      />
+    </ToolbarMenu>
   );
 }
 
@@ -310,75 +335,179 @@ function ListMenu(props: ToolbarMenuProps) {
   return (
     <ToolbarMenu
       {...props}
-      value={type}
       label={`List: ${type}`}
       title={`List: ${type}`}
       className={`justify-center gap-0.5 px-1.5 ${current ? "bg-foreground/8" : ""}`}
-      face={<Icon aria-hidden />}
-      choices={LIST_CHOICES}
-      // Each command also switches its own list off, so choosing the current one does that.
-      onChoose={(choice) => {
-        selectTextOnly(editor);
-        LIST_CHOICES.find(({ value }) => value === choice)?.toggle(editor);
-      }}
-    />
+      face={
+        <>
+          <Icon aria-hidden />
+          <ChevronDown aria-hidden />
+        </>
+      }
+    >
+      <Choices
+        value={type}
+        choices={LIST_CHOICES}
+        // Each command also switches its own list off, so choosing the current one does that.
+        onChoose={(choice) => {
+          selectTextOnly(editor);
+          LIST_CHOICES.find(({ value }) => value === choice)?.toggle(editor);
+        }}
+      />
+    </ToolbarMenu>
   );
+}
+
+/** A phone has no room for the insert commands: they wait here, pinned to the end of the row, which still scrolls. */
+function MoreMenu({ buttons, ...props }: ToolbarMenuProps & { buttons: ToolbarButtonDef[] }) {
+  const { editor } = props;
+  return (
+    // The negative margins cover the padding of the bar, and lay this border on the one of the group before.
+    <div className="sticky -right-2 -mr-2 -ml-[5px] flex shrink-0 self-stretch border-l border-border bg-card pr-2">
+      <ToolbarMenu
+        {...props}
+        label="More"
+        title="More"
+        className="w-(--icon-button) justify-center self-center"
+        face={<Ellipsis aria-hidden />}
+      >
+        {buttons.map(({ id, label, icon: Icon, run }) => (
+          <DropdownMenuItem
+            key={id}
+            className="min-h-[44px]"
+            disabled={id === "table" && editor.isActive("table")}
+            onSelect={() => {
+              selectTextOnly(editor);
+              run(editor);
+            }}
+          >
+            <Icon />
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </ToolbarMenu>
+    </div>
+  );
+}
+
+/**
+ * The stuck toolbar lies over the top of the story. While the caret is there, it must let the pointer through, or the
+ * second click of a double-click would press a button.
+ */
+function useCoversCaret(editor: TiptapEditor, bar: React.RefObject<HTMLDivElement | null>): boolean {
+  const [covers, setCovers] = useState(false);
+  useEffect(() => {
+    // The caret follows a press too late: a quick click would let go over the toolbar and be lost.
+    let pressed: number | undefined;
+    const caret = () => {
+      if (pressed !== undefined) return { top: pressed, bottom: pressed };
+      if (!editor.isFocused) return undefined;
+      const { selection } = editor.state;
+      return selection instanceof NodeSelection
+        ? (editor.view.nodeDOM(selection.from) as Element).getBoundingClientRect()
+        : editor.view.coordsAtPos(selection.head);
+    };
+    const check = () => {
+      const toolbar = bar.current;
+      if (!toolbar) return;
+      // The sticky box, not the toolbar: the toolbar moves while it slides in.
+      // offsetTop: above the box in a note, below it on the Journal page.
+      const top = toolbar.parentElement!.getBoundingClientRect().top + toolbar.offsetTop;
+      const at = caret();
+      setCovers(!!at && at.top < top + toolbar.offsetHeight + 4 && at.bottom > top);
+    };
+    const press = (event: MouseEvent) => {
+      pressed = event.clientY;
+      check();
+    };
+    const release = () => {
+      pressed = undefined;
+    };
+    const dom = editor.view.dom;
+    dom.addEventListener("mousedown", press, true);
+    window.addEventListener("mouseup", release, true);
+    window.addEventListener("scroll", check, true);
+    editor.on("focus", check).on("blur", check).on("selectionUpdate", check);
+    return () => {
+      dom.removeEventListener("mousedown", press, true);
+      window.removeEventListener("mouseup", release, true);
+      window.removeEventListener("scroll", check, true);
+      editor.off("focus", check).off("blur", check).off("selectionUpdate", check);
+    };
+  }, [editor, bar]);
+  return covers;
 }
 
 export function Toolbar({ editor }: ToolbarProps) {
   // A toolbar menu is portaled out of the editor, so focus within cannot keep the toolbar open for it.
   const [held, setHeld] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
+  const covers = useCoversCaret(editor, bar);
+  const phone = useIsPhone();
+  // The last group holds the insert commands.
+  const inserts = TOOLBAR_GROUPS[TOOLBAR_GROUPS.length - 1];
   // Floats in the editor's top margin, which is sized to hold it (Editor.tsx): in the flow, it would push the text down
   // between the two clicks of a double-click. Without the focus it stays laid out but invisible, so it can fade and slide
   // out too. `visibility` waits for the end of the way out and flips at once on the way in, or the button that Alt+F10
   // focuses could not take the focus yet.
   // No scrollbar: it would make a narrow toolbar taller than that margin.
+  // In a long note the box around it sticks one toolbar height below the top of the story, so the toolbar stays in
+  // view. The box has no height, so it moves no text.
   return (
-    <div
-      role="toolbar"
-      aria-label="Formatting"
-      onMouseDown={(event) => event.preventDefault()}
-      className={`absolute inset-x-0 bottom-full z-10 mb-1 flex items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] ease-[ease] ${
-        held
-          ? "translate-y-0 motion-safe:transition-[opacity,translate] motion-safe:duration-150"
-          : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
-      }`}
-    >
-      <div className="flex items-center border-r border-border pr-2">
-        <TextStyleMenu editor={editor} onHold={setHeld} />
-      </div>
-      {TOOLBAR_GROUPS.map((group, groupIndex) => (
-        <div
-          key={groupIndex}
-          className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0"
-        >
-          {group[0].id === "quote" && <ListMenu editor={editor} onHold={setHeld} />}
-          {hideDrawingWhenUnavailable(group, $tw)
-            // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
-            .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
-            .map(({ id, label, icon: Icon, isActive, run }) => {
-              const active = isActive?.(editor) ?? false;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  title={label}
-                  aria-label={label}
-                  aria-pressed={active}
-                  onClick={() => {
-                    selectTextOnly(editor);
-                    run(editor);
-                  }}
-                  className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
-                    active ? "bg-foreground/8 text-foreground" : ""
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                </button>
-              );
-            })}
+    <div className="sticky top-[calc(var(--icon-button)+18px)] z-10 h-0">
+      <div
+        ref={bar}
+        role="toolbar"
+        aria-label="Formatting"
+        onMouseDown={(event) => event.preventDefault()}
+        className={`absolute inset-x-0 bottom-full mb-1 flex items-center gap-2 max-sm:gap-1 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto [scrollbar-width:none] ease-[ease] ${
+          held
+            ? "translate-y-0 motion-safe:transition-[opacity,translate] motion-safe:duration-150"
+            : covers
+              ? // Not `invisible`: Alt+F10 must still reach it.
+                "pointer-events-none opacity-0 motion-safe:transition-opacity motion-safe:duration-100"
+              : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
+        }`}
+      >
+        <div className="flex items-center border-r border-border pr-2 max-sm:pr-1">
+          <TextStyleMenu editor={editor} onHold={setHeld} phone={phone} />
         </div>
-      ))}
+        {(phone ? TOOLBAR_GROUPS.slice(0, -1) : TOOLBAR_GROUPS).map((group, groupIndex) => (
+          <div
+            key={groupIndex}
+            className="flex items-center gap-0.5 border-r border-border pr-2 max-sm:pr-1 last:border-r-0 last:pr-0"
+          >
+            {group[0].id === "quote" && <ListMenu editor={editor} onHold={setHeld} />}
+            {hideDrawingWhenUnavailable(group, $tw)
+              // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
+              .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
+              .map(({ id, label, icon: Icon, isActive, run }) => {
+                const active = isActive?.(editor) ?? false;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={active}
+                    // A cell holds no table.
+                    disabled={id === "table" && editor.isActive("table")}
+                    onClick={() => {
+                      selectTextOnly(editor);
+                      run(editor);
+                    }}
+                    className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 disabled:opacity-40 ${
+                      active ? "bg-foreground/8 text-foreground" : ""
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </button>
+                );
+              })}
+          </div>
+        ))}
+        {phone && <MoreMenu editor={editor} onHold={setHeld} buttons={hideDrawingWhenUnavailable(inserts, $tw)} />}
+      </div>
     </div>
   );
 }

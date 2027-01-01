@@ -51,6 +51,97 @@ describe("findCodeBlocks", () => {
   });
 });
 
+describe("findCodeBlocks in lists and quotes", () => {
+  it.each([
+    ["a list item", "- first\n\n  ```sh\n  if a; then\n    b\n\n  fi\n  ```", "  "],
+    ["the marker line", "1. ```sh\n   if a; then\n     b\n\n   fi\n   ```", "   "],
+    ["a nested list", "- a\n  - b\n\n    ```sh\n    if a; then\n      b\n\n    fi\n    ```", "    "],
+    ["a quote", "> ```sh\n> if a; then\n>   b\n>\n> fi\n> ```", "> "],
+    ["a quote in a list", "- a\n\n  > ```sh\n  > if a; then\n  >   b\n  >\n  > fi\n  > ```", "  > "],
+    ["a list in a quote", "> - a\n>\n>   ```sh\n>   if a; then\n>     b\n>\n>   fi\n>   ```", ">   "],
+    ["a tab-indented list item", "- a\n\n\t```sh\n\tif a; then\n\t  b\n\n\tfi\n\t```", "\t"],
+    ["a tab-indented nested list", "- a\n\t- b\n\n\t\t```sh\n\t\tif a; then\n\t\t  b\n\n\t\tfi\n\t\t```", "\t\t"],
+    ["a marker line with a tab", "-\t```sh\n\tif a; then\n\t  b\n\n\tfi\n\t```", " \t"],
+  ])("reads a block in %s and writes its results there", (_, text, prefix) => {
+    const [block] = findCodeBlocks(text);
+    expect(block.code).toBe("if a; then\n  b\n\nfi");
+
+    const next = writeResults(text, block, "x\n\n  y\n", "replace");
+    const results = ["```results", "x", "", "  y", "```"].map((line) => (line ? prefix + line : prefix.trimEnd()));
+    expect(next).toBe(`${text}\n${prefix.trimEnd()}\n${results.join("\n")}`);
+    const [ran] = findCodeBlocks(next);
+    expect(ran.results?.text).toBe("x\n\n  y");
+    expect(writeResults(next, ran, "x\n\n  y\n", "replace")).toBe(next);
+  });
+
+  it("counts blocks in lists and quotes in order", () => {
+    const text = "- a\n\n  ```sh\n  one\n  ```\n\n> ```sh\n> two\n> ```\n\n```sh\nthree\n```";
+    expect(findCodeBlocks(text).map((block) => block.code)).toEqual(["one", "two", "three"]);
+  });
+
+  it("closes a tab-indented fence and reads the blocks after it", () => {
+    const text = "- a\n\n\t```sh\n\techo tab\n\t```\n\n```sh\necho top\n```";
+    expect(findCodeBlocks(text).map((block) => block.code)).toEqual(["echo tab", "echo top"]);
+  });
+
+  it("takes two columns of a tab for the list and leaves two in the code", () => {
+    expect(findCodeBlocks("- a\n\n  ```sh\n\tone\n  \ttwo\n  ```")[0].code).toBe("  one\n\ttwo");
+  });
+
+  it.each([["Text\n\n    ```sh\n    rm\n    ```"], ["Text\n\n\t```sh\n\trm\n\t```"]])(
+    "leaves a fence that Markdown shows as text %#",
+    (text) => {
+      expect(findCodeBlocks(text)).toEqual([]);
+    },
+  );
+
+  it("goes on after a fence that its list or quote leaves open", () => {
+    const text = "> ```sh\n> open\n\n- ```sh\n  open\ntext\n\n```sh\nthree\n```";
+    expect(findCodeBlocks(text).map((block) => block.code)).toEqual(["three"]);
+  });
+
+  it.each([
+    ["```sh\na\n```\n\n> ```results\n> x\n> ```"],
+    ["> ```sh\n> a\n> ```\n\n```results\nx\n```"],
+    ["> ```sh\n> a\n> ```\n\n> ```results\n> x\n> ```"],
+    ["- ```sh\n  a\n  ```\n\n```results\nx\n```"],
+  ])("does not attach results of another list or quote %#", (text) => {
+    expect(findCodeBlocks(text)[0].results).toBeUndefined();
+  });
+});
+
+describe("findCodeBlocks agrees with markdown-it on containers", () => {
+  it.each([
+    [
+      "a quote and a fence in a nested item",
+      "1. a\n   - b\n\n     > note\n\n     ```bash\n     echo NESTED\n     ```\n\n```bash\necho TOP\n```\n",
+      ["echo NESTED", "echo TOP"],
+    ],
+    ["a quote in a deeply indented item", "- a\n  - b\n\n    > q\n\n    ```sh\n    nested\n    ```", ["nested"]],
+    ["a quote on the marker line", "- > ```sh\n  > q\n  > ```\n\n```sh\ntop\n```", ["q", "top"]],
+  ])("reads the blocks after %s", (_, text, code) => {
+    expect(findCodeBlocks(text).map((block) => block.code)).toEqual(code);
+  });
+
+  it("keeps the spaces of earlier results in a quote written without a space", () => {
+    const code = ">```sh\n>echo\n>```";
+    const once = writeResults(code, findCodeBlocks(code)[0], "  4 a", "append");
+    const twice = writeResults(once, findCodeBlocks(once)[0], "  4 a", "append");
+    expect(findCodeBlocks(twice)[0].results?.text).toBe("  4 a\n  4 a");
+  });
+
+  it("writes results into a quote on the marker line", () => {
+    const text = "- > ```sh\n  > q\n  > ```";
+    const next = writeResults(text, findCodeBlocks(text)[0], "x", "replace");
+    expect(next).toBe(`${text}\n  >\n  > \`\`\`results\n  > x\n  > \`\`\``);
+    expect(findCodeBlocks(next)[0].results?.text).toBe("x");
+  });
+
+  it.each(["* * *", "- - -", "***", "- item\n\n* * *"])("does not read %j as a list", (rule) => {
+    expect(findCodeBlocks(`${rule}\n\n    \`\`\`sh\n    x\n    \`\`\``)).toEqual([]);
+  });
+});
+
 describe("parseHeaderArgs", () => {
   it("parses results, vars, dir, timeout and name", () => {
     const args = parseHeaderArgs(
@@ -85,8 +176,23 @@ describe("parseHeaderArgs", () => {
     });
   });
 
-  it("rejects :results value and malformed vars", () => {
-    expect(() => parseHeaderArgs(":results value")).toThrow(/value/);
+  it("takes :results value, and the last of two modes", () => {
+    expect(parseHeaderArgs(":results value append").results).toEqual({ mode: "value", insert: "append" });
+    expect(parseHeaderArgs(":results value :results output").results.mode).toBe("output");
+  });
+
+  it("names a session, and :session none turns off one from the file", () => {
+    const session = (raw: string) => parseHeaderArgs(raw).session;
+    expect([":session", ":session a", ":session a :session none", ""].map(session)).toEqual([
+      "default",
+      "a",
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("rejects unknown :results and malformed vars", () => {
+    expect(() => parseHeaderArgs(":results table")).toThrow(/table/);
     expect(() => parseHeaderArgs(":var 1x=2")).toThrow(/var/);
     expect(() => parseHeaderArgs(":var novalue")).toThrow(/var/);
   });

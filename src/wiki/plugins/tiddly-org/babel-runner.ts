@@ -22,7 +22,12 @@ export type BabelRunResponse = {
   stdout: string;
   stderr: string;
   exitCode: number | null;
+  /** For `:results value`, when the code ran to its end. */
+  value?: string | null;
   timedOut: boolean;
+  stopped?: boolean;
+  /** The run ended the session it was in. */
+  sessionEnded?: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -32,6 +37,7 @@ export type ConfirmPrompt = {
   lang: BabelLanguage;
   interpreter: string;
   dir: string;
+  session?: string;
   code: string;
 };
 
@@ -43,14 +49,18 @@ export type RunnerDeps = {
   settings: () => Promise<{ enabled: boolean }>;
   trustCheck: (block: BabelBlockRef) => Promise<{ hash: string; trusted: boolean }>;
   trustGrant: (block: BabelBlockRef) => Promise<unknown>;
-  run: (request: BabelBlockRef & { dir?: string; timeoutMs?: number }) => Promise<BabelRunResponse>;
+  run: (
+    request: BabelBlockRef & { dir?: string; timeoutMs?: number; value?: boolean; session?: string; runId?: string },
+  ) => Promise<BabelRunResponse>;
   confirm: (prompt: ConfirmPrompt) => Promise<"once" | "trust" | "cancel">;
 };
 
 export type RunOutcome =
   | { status: "disabled" }
   | { status: "cancelled" }
+  | { status: "stopped"; sessionEnded?: boolean }
   | { status: "done"; output: string }
+  | { status: "changed"; message: string }
   | { status: "error"; message: string };
 
 /** Interpreter babel_run starts for each process language (mirrors babel.rs). */
@@ -63,21 +73,37 @@ export const INTERPRETERS: Record<Exclude<BabelLanguage, "filter">, string> = {
 
 const joinLines = (a: string, b: string) => (!a || a.endsWith("\n") ? a + b : `${a}\n${b}`);
 
-/** stdout, then stderr, then one line per abnormal end. */
+// Terminal escape sequences: CSI (colours, cursor moves), OSC (links, titles) and charset choices (`tput sgr0`).
+// No two neighbouring parts match the same character, so long output stays linear.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: ESC and BEL are what it looks for.
+const ANSI = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[ -/]+[0-~])/g;
+const plainText = (output: string) => output.replace(ANSI, "");
+
+/** stdout, then stderr, without escape sequences, then one line per abnormal end. */
 export const formatOutput = (response: BabelRunResponse): string => {
-  let out = joinLines(response.stdout, response.stderr);
+  let out = joinLines(plainText(response.stdout), plainText(response.stderr));
   if (response.timedOut) out = joinLines(out, "[timed out]");
   else if (response.exitCode !== 0) out = joinLines(out, `[exit ${response.exitCode}]`);
   if (response.truncated) out = joinLines(out, "[output truncated]");
+  if (response.sessionEnded) out = joinLines(out, "[session ended]");
   return out;
 };
 
+/** What a block gives. Its value only when it did not fail; for a shell, the exit status is the value. */
+const resultOf = (response: BabelRunResponse, lang: BabelLanguage): string =>
+  typeof response.value === "string" && (response.exitCode === 0 || lang === "sh" || lang === "bash")
+    ? response.value
+    : formatOutput(response);
+
+const blocksOf = (deps: RunnerDeps, title: string) =>
+  findCodeBlocks(deps.getText(title) ?? "", deps.getField(title, "type"));
+
 const blockAt = (deps: RunnerDeps, title: string, index: number) =>
-  findCodeBlocks(deps.getText(title) ?? "").find((block) => block.index === index);
+  blocksOf(deps, title).find((block) => block.index === index);
 
 export const runBlock = async (title: string, index: number, deps: RunnerDeps): Promise<RunOutcome> => {
   try {
-    const blocks = findCodeBlocks(deps.getText(title) ?? "");
+    const blocks = blocksOf(deps, title);
     const block = blocks.find((candidate) => candidate.index === index);
     if (!block) return { status: "error", message: "Code block not found" };
     const args = parseHeaderArgs(block.headerArgs);
@@ -103,19 +129,32 @@ export const runBlock = async (title: string, index: number, deps: RunnerDeps): 
           lang: block.lang,
           interpreter: INTERPRETERS[block.lang],
           dir: args.dir ?? "",
+          session: args.session,
           code: ref.code,
         });
         if (choice === "cancel") return { status: "cancelled" };
         if (choice === "trust") await deps.trustGrant(ref);
       }
-      output = formatOutput(await deps.run({ ...ref, dir: args.dir, timeoutMs: args.timeoutMs }));
+      const value = args.results.mode === "value";
+      const response = await deps.run({
+        ...ref,
+        dir: args.dir,
+        timeoutMs: args.timeoutMs,
+        value,
+        session: args.session,
+      });
+      if (response.stopped) return { status: "stopped", sessionEnded: response.sessionEnded };
+      output = resultOf(response, block.lang);
+      // With no results block, the dialog is the only sign of a failure.
+      if (args.results.mode === "silent" && (response.timedOut || response.exitCode !== 0))
+        return { status: "error", message: output };
     }
 
     if (args.results.mode !== "silent") {
       const current = blockAt(deps, title, index);
       if (!current || current.code !== block.code || current.headerArgs !== block.headerArgs) {
         return {
-          status: "error",
+          status: "changed",
           message: "The code block changed while it ran; results were not written.",
         };
       }
