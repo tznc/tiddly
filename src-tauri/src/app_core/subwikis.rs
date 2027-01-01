@@ -105,8 +105,8 @@ fn within(path: &Path, dir: &Path) -> bool {
     lower(path).starts_with(lower(dir)) || path.ancestors().any(|a| same_folder(a, dir))
 }
 
-/// Why the folder `rel` of the main wiki must not be a subwiki, apart from other subwikis.
-fn main_data_problem(main: &Path, rel: &str) -> Option<String> {
+/// Why the path `rel` alone rules it out as a subwiki folder, whatever the folder holds.
+fn path_problem(main: &Path, rel: &str) -> Option<String> {
     let parts: Vec<Component> = Path::new(rel).components().collect();
     if parts.is_empty() {
         return Some("The main wiki folder itself cannot be a subwiki".to_string());
@@ -124,7 +124,6 @@ fn main_data_problem(main: &Path, rel: &str) -> Option<String> {
             return Some("A subwiki folder cannot be a symbolic link or be inside one".to_string());
         }
     }
-    let format = detect_format(main);
     let mut reserved = vec![
         TIDDLERS_DIR,
         "conflicts",
@@ -132,21 +131,19 @@ fn main_data_problem(main: &Path, rel: &str) -> Option<String> {
         "themes",
         "languages",
         "files",
+        "exports",
         ".tiddly/tiddlers",
     ];
-    match format {
-        WikiFormat::Native => {}
-        WikiFormat::ObsidianVault => reserved.push("exports"),
-        WikiFormat::LogseqGraph => reserved.extend([
+    if detect_format(main) == WikiFormat::LogseqGraph {
+        reserved.extend([
             "logseq",
             "pages",
             "journals",
             "assets",
             "whiteboards",
             "draws",
-        ]),
+        ]);
     }
-    let hidden = |name: &std::ffi::OsStr| name.to_string_lossy().starts_with('.');
     if parts.iter().any(|part| hidden(part.as_os_str()))
         || reserved.iter().any(|name| {
             let reserved = main.join(name);
@@ -159,15 +156,31 @@ fn main_data_problem(main: &Path, rel: &str) -> Option<String> {
             "The folder \"{rel}\" holds the main wiki's own files. Choose another folder."
         ));
     }
+    None
+}
+
+fn hidden(name: &std::ffi::OsStr) -> bool {
+    name.to_string_lossy().starts_with('.')
+}
+
+/// Why what the folder `rel` holds rules it out as a subwiki folder.
+fn content_problem(main: &Path, rel: &str) -> Option<String> {
+    let dir = main.join(rel);
     // Every folder of a vault is a folder of notes. Only what a subwiki makes may be in it.
-    if format == WikiFormat::ObsidianVault && dir.exists() {
+    if detect_format(main) == WikiFormat::ObsidianVault && dir.exists() {
         let info = dir.join("tiddlywiki.info");
         let is_wiki = info.is_file();
         let keep = |path: &Path| {
+            // The system makes these files in any folder it shows.
+            let system = ["Thumbs.db", "desktop.ini"]
+                .iter()
+                .any(|name| path.file_name() == Some(name.as_ref()));
             let own = is_wiki
                 && (path == info
                     || path == dir.join(TIDDLERS_DIR)
-                    || path == dir.join("conflicts"));
+                    || path == dir.join("conflicts")
+                    || path == dir.join("exports")
+                    || system);
             !own && !path.file_name().is_some_and(hidden)
         };
         let (files, walked) = StdFs.walk_files(&dir, &keep);
@@ -183,7 +196,7 @@ fn main_data_problem(main: &Path, rel: &str) -> Option<String> {
 /// Why `rel` must not be the folder of the subwiki `id`. A subwiki with such a folder
 /// is only taken off the list: its files stay.
 fn folder_problem(main: &Path, rel: &str, id: &str, subwikis: &[SubwikiRecord]) -> Option<String> {
-    if let Some(problem) = main_data_problem(main, rel) {
+    if let Some(problem) = path_problem(main, rel).or_else(|| content_problem(main, rel)) {
         return Some(problem);
     }
     let dir = main.join(rel);
@@ -191,7 +204,7 @@ fn folder_problem(main: &Path, rel: &str, id: &str, subwikis: &[SubwikiRecord]) 
         let other = main.join(&entry.path);
         entry.id != id
             // A bad entry never has its files deleted, so it must not block the good ones.
-            && main_data_problem(main, &entry.path).is_none()
+            && path_problem(main, &entry.path).is_none()
             && (within(&dir, &other) || within(&other, &dir))
     })?;
     Some(format!(
@@ -686,6 +699,7 @@ mod tests {
             "x/.git",
             "conflicts",
             "plugins/a",
+            "exports",
         ];
         let cases = [
             (&[][..], native),
@@ -699,6 +713,7 @@ mod tests {
                     "logseq",
                     "whiteboards",
                     "draws",
+                    "exports",
                 ][..],
             ),
         ];
@@ -805,6 +820,29 @@ mod tests {
         let path = root.join("Fresh");
         core.subwiki_configure_for_window(LABEL, &sub.id, "New", path)
             .unwrap();
+    }
+
+    #[test]
+    fn a_vault_subwiki_with_exports_and_system_files_moves_and_deletes() {
+        let (_temp, mut core, root) = open(VAULT);
+        let sub = add(&mut core, &root, "Fresh").unwrap();
+        fs::create_dir(root.join("Fresh/exports")).unwrap();
+        for file in ["exports/Note.pdf", "Thumbs.db", "desktop.ini", ".DS_Store"] {
+            fs::write(root.join("Fresh").join(file), "text").unwrap();
+        }
+        core.subwiki_configure_for_window(LABEL, &sub.id, "Sub", "Moved".into())
+            .unwrap();
+        core.subwiki_delete_for_window(LABEL, &sub.id).unwrap();
+        assert!(!root.join("Moved").exists());
+    }
+
+    #[test]
+    fn add_refuses_a_folder_in_a_vault_subwiki_that_holds_files() {
+        let (_temp, mut core, root) = open(VAULT);
+        add(&mut core, &root, "Fresh").unwrap();
+        fs::write(root.join("Fresh/a.png"), "text").unwrap();
+        let error = add(&mut core, &root, "Fresh/inner").unwrap_err();
+        assert!(error.contains("overlaps"), "{error}");
     }
 
     #[test]
