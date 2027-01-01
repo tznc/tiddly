@@ -876,7 +876,7 @@
       "findings": [],
       "confirmed": true,
       "pullRequest": 1462,
-      "review": "pass in rounds 1 and 2 (tree cards); the Board column half is a separate branch, in review",
+      "review": "pass in rounds 1 and 2",
       "numbers": [
         {
           "what": "Reloads right after typing in a tree card that lose words, of 30",
@@ -947,6 +947,25 @@
       ],
       "left": [
         "Not checked in WebKit"
+      ],
+      "state": "draft"
+    },
+    "lost-words-board": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1471,
+      "stackedOn": 1462,
+      "review": "pass in round 3, after a redesign",
+      "numbers": [
+        {
+          "what": "Reloads right after typing in a column description that lose words, of 30",
+          "before": "not measured in this round",
+          "after": "0"
+        }
+      ],
+      "left": [
+        "When a list line becomes a card on a cancelled reload, the editor opens again: keys in the next 0.1 s are lost, the cursor goes to the end and the editor's own undo starts again",
+        "A description saved and then replaced by another writer keeps the other writer's text on close; main wrote the older text back"
       ],
       "state": "draft"
     }

@@ -34,7 +34,7 @@ Finding ids are area plus position in `results.json`.
 | history-diff | views14 | tiddly-history/diff.ts, template-src/draft-merge.ts | #1427 |
 | release-build, then shared-react (stacked) | start5 views2 start8 | src/build/vite-plugin-tiddlywiki.ts | start5 and views2 done by #1362; shared-react #1450 |
 | has-css | found while hunting | src/build/flatten-group-has.ts, input-group.tsx, tiddly-browser, tiddly-inbox styles | #1451 |
-| lost-words | found while hunting | tree cards, board column description | #1462 (tree cards); Board columns in review |
+| lost-words | found while hunting | tree cards, board column description | #1462 (tree cards), #1471 (Board columns) |
 | dialog-open | found while hunting | overlay-styles.tid, dropdown-menu.tsx, Toolbar.tsx, tiddly-trash | #1461; best with #1451 |
 | graph-hover | hunt7 | tiddly-graph/graph-chart.tsx | #1464 |
 | drawing-idle | hunt8 | src/build/vite-plugin-tiddlywiki.ts | #1470 |
