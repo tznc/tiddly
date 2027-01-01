@@ -188,6 +188,35 @@ describe("saving to the app", () => {
     expect(saved.map(({ text }) => JSON.parse(text).description)).toEqual(["Mine"]);
   });
 
+  it("saves a plugin with large files less often, and at once when the app is about to leave", async () => {
+    const { store, draft } = await open();
+    const text = "x".repeat(4_000_000);
+    store.save({ ...draft, assets: [{ name: "big.txt", type: "text/plain", text }] });
+    render(<WorkshopPage store={store} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Diary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const type = (value: string) => fireEvent.change(screen.getByLabelText("Description"), { target: { value } });
+    const saved = () => store.drafts()[0].description;
+    vi.useFakeTimers();
+    try {
+      type("One");
+      act(() => void vi.advanceTimersByTime(SAVE_DELAY_MS));
+      expect(saved()).toBe("One");
+      type("Two");
+      act(() => void vi.advanceTimersByTime(SAVE_DELAY_MS));
+      type("Three");
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(saved()).toBe("One");
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(saved()).toBe("Three");
+      type("Four");
+      window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+      expect(saved()).toBe("Four");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("saves at once when the app is about to leave, and writes nothing after that", async () => {
     const { saved, store, user } = await open();
     render(<WorkshopPage store={store} />);
