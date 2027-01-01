@@ -1,7 +1,7 @@
 //! The web app's stand-in for Tauri's IPC. `WebCore::invoke` takes a Tauri
 //! command name and its JSON arguments, as the shell's `invoke` sends them,
 //! and answers with the same JSON the desktop command returns. The wiki lives
-//! in memory (`MemFs`). Commands that need the desktop (folders, terminal,
+//! in memory (`MemFs`). Commands that need the desktop (folders,
 //! keychain) fail with "not available on the web".
 //!
 //! Only the web core (core.rs) declares this module.

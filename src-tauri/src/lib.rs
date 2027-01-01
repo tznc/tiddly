@@ -68,13 +68,11 @@ mod zotero;
 use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
-mod terminal;
 mod workflows;
 
 pub use ai::{AiProvider, AiProviderStatus, AiRunInfo, AiRunRequest, AiState};
 pub use ai_hosted::{AiUsage, HostedModel};
 pub use ai_keys::{AiKeyStatus, ByokProvider};
-pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 
 pub type TwFields = BTreeMap<String, String>;
 
@@ -2932,7 +2930,6 @@ pub fn run() {
                 sync: Mutex::default(),
                 secrets,
             });
-            app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
             let handle = app.handle().clone();
             let executor: Arc<tool_channel::Executor> = Arc::new(move |label: &str, request| {
@@ -3305,11 +3302,6 @@ pub fn run() {
         set_workflows_enabled,
         workflow_run_now,
         workflow_history,
-        terminal::terminal_spawn,
-        terminal::terminal_write,
-        terminal::terminal_resize,
-        terminal::terminal_kill,
-        terminal::terminal_list,
         ai::ai_run,
         ai::ai_cancel,
         ai::ai_provider_status,
