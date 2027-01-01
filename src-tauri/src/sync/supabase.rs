@@ -525,7 +525,31 @@ impl SupabaseRemote {
             .ok_or(SyncError::Unauthorized)
     }
 
-    /// Stores a rotated key (`rotate_wiki_key`).
+    /// Creates a wiki with the signature over its key and its first member
+    /// list (`create_signed_wiki`).
+    pub fn create_signed_wiki(
+        &self,
+        wiki_id: Uuid,
+        device_ids: &[Uuid],
+        wrapped_keys: &[Vec<u8>],
+        key_signature: &[u8],
+        list: &SignedList,
+    ) -> Result<(), SyncError> {
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_device_ids": device_ids,
+            "p_wrapped_keys": wrapped_keys.iter().map(|k| bytea(k)).collect::<Vec<_>>(),
+            "p_key_signature": bytea(key_signature),
+            "p_members": bytea(&list.members),
+            "p_list_signature": bytea(&list.signature),
+        });
+        self.post_json("rpc/create_signed_wiki", body, "return=minimal")
+            .map(|_| ())
+    }
+
+    /// Stores a rotated key (`rotate_wiki_key`), with its signature if given
+    /// (`rotate_signed_wiki_key`).
+    #[allow(clippy::too_many_arguments)]
     pub fn rotate_wiki_key(
         &self,
         wiki_id: Uuid,
@@ -534,9 +558,10 @@ impl SupabaseRemote {
         device_ids: &[Uuid],
         wrapped_keys: &[Vec<u8>],
         prev_key_sealed: &[u8],
+        signature: Option<&[u8]>,
     ) -> Result<(), SyncError> {
         let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
-        let body = json!({
+        let mut body = json!({
             "p_wiki_id": wiki_id,
             "p_key_version": key_version,
             "p_last_sync_id": last_sync_id,
@@ -544,8 +569,12 @@ impl SupabaseRemote {
             "p_wrapped_keys": wraps,
             "p_prev_key_sealed": bytea(prev_key_sealed),
         });
-        self.post_json("rpc/rotate_wiki_key", body, "return=minimal")
-            .map(|_| ())
+        let mut rpc = "rpc/rotate_wiki_key";
+        if let Some(signature) = signature {
+            body["p_key_signature"] = json!(bytea(signature));
+            rpc = "rpc/rotate_signed_wiki_key";
+        }
+        self.post_json(rpc, body, "return=minimal").map(|_| ())
     }
 
     /// A user's live devices: id, kind and when they were linked.
@@ -608,7 +637,9 @@ impl SupabaseRemote {
             .collect())
     }
 
-    /// Removes a member and stores the rotated key (`remove_wiki_member`).
+    /// Removes a member and stores the rotated key (`remove_wiki_member`),
+    /// with its signature and the next list if given
+    /// (`remove_signed_wiki_member`).
     #[allow(clippy::too_many_arguments)]
     pub fn remove_member(
         &self,
@@ -619,9 +650,10 @@ impl SupabaseRemote {
         device_ids: &[Uuid],
         wrapped_keys: &[Vec<u8>],
         prev_key_sealed: &[u8],
+        signed: Option<(&[u8], &SignedList)>,
     ) -> Result<(), SyncError> {
         let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
-        let body = json!({
+        let mut body = json!({
             "p_wiki_id": wiki_id,
             "p_user_id": user_id,
             "p_key_version": key_version,
@@ -630,8 +662,13 @@ impl SupabaseRemote {
             "p_wrapped_keys": wraps,
             "p_prev_key_sealed": bytea(prev_key_sealed),
         });
-        self.post_json("rpc/remove_wiki_member", body, "return=minimal")
-            .map(|_| ())
+        let mut rpc = "rpc/remove_wiki_member";
+        if let Some((signature, list)) = signed {
+            body["p_key_signature"] = json!(bytea(signature));
+            add_list(&mut body, list);
+            rpc = "rpc/remove_signed_wiki_member";
+        }
+        self.post_json(rpc, body, "return=minimal").map(|_| ())
     }
 
     pub fn revoke_device(&self, device_id: Uuid) -> Result<(), SyncError> {
@@ -812,7 +849,9 @@ impl SupabaseRemote {
     }
 
     /// Adds a member who accepted an invite, with the wiki key of
-    /// `key_version` wrapped to each of their live devices.
+    /// `key_version` wrapped to each of their live devices, and with the next
+    /// list if given (`add_signed_wiki_member`).
+    #[allow(clippy::too_many_arguments)]
     pub fn add_member(
         &self,
         wiki_id: Uuid,
@@ -821,9 +860,10 @@ impl SupabaseRemote {
         key_version: i32,
         device_ids: &[Uuid],
         wrapped_keys: &[Vec<u8>],
+        list: Option<&SignedList>,
     ) -> Result<(), SyncError> {
         let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
-        let body = json!({
+        let mut body = json!({
             "p_wiki_id": wiki_id,
             "p_user_id": user_id,
             "p_role": role,
@@ -831,8 +871,12 @@ impl SupabaseRemote {
             "p_device_ids": device_ids,
             "p_wrapped_keys": wraps,
         });
-        self.post_json("rpc/add_wiki_member", body, "return=minimal")
-            .map(|_| ())
+        let mut rpc = "rpc/add_wiki_member";
+        if let Some(list) = list {
+            add_list(&mut body, list);
+            rpc = "rpc/add_signed_wiki_member";
+        }
+        self.post_json(rpc, body, "return=minimal").map(|_| ())
     }
 }
 
@@ -996,6 +1040,12 @@ fn fixed<const N: usize>(text: &str) -> Result<[u8; N], SyncError> {
         .map_err(SyncError::Corrupt)?
         .try_into()
         .map_err(|_| SyncError::Corrupt(format!("expected {N} bytes")))
+}
+
+fn add_list(body: &mut Value, list: &SignedList) {
+    body["p_list_version"] = json!(list.version);
+    body["p_members"] = json!(bytea(&list.members));
+    body["p_list_signature"] = json!(bytea(&list.signature));
 }
 
 pub fn bytea(bytes: &[u8]) -> String {

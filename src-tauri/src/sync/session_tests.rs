@@ -196,7 +196,7 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
             }
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
-            if request.contains("rpc/add_") || request.contains("rpc/rotate_") {
+            if request.contains("rpc/add_") || request.contains("_wiki_") {
                 log.lock().unwrap().push(String::from_utf8(body).unwrap());
             }
             let reply = {
@@ -210,12 +210,13 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
                     None => "[]".to_string(),
                 }
             };
-            // A stale-key reply is an error, sent once.
+            // A reply with an error code is an error; a stale-key one is sent once.
+            let failed = reply.contains(r#""code":"#);
             let stale = reply.contains("40001");
             if stale {
                 replies.lock().unwrap().retain(|(_, r)| *r != reply);
             }
-            let status = if stale { "409 Conflict" } else { "200 OK" };
+            let status = if failed { "409 Conflict" } else { "200 OK" };
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
@@ -645,20 +646,51 @@ fn a_wiki_without_a_list_works_as_before() {
     let mut shared = Shared::new(false);
     shared.rotate().unwrap();
     assert!(shared.wrapped_to_friend());
+
+    // Unsigned until the server asks for a signature.
+    let asks = r#"{"code":"P0001","message":"update Tiddly to change this wiki"}"#;
+    shared.set("rpc/rotate_wiki_key", asks.into());
+    shared.rotate().unwrap();
+    let written = shared.written.lock().unwrap();
+    assert!(!written[1].contains("p_key_signature"));
+    assert!(written[2].contains("p_key_signature"));
 }
 
 #[test]
-fn a_wiki_created_here_is_owned_by_this_account() {
+fn a_new_list_is_remembered_only_once_the_server_took_it() {
     let mut shared = Shared::new(false);
-    shared.set("rpc/create_device_wiki", json!(shared.wiki).to_string());
-    shared.set(ROWS, rows(&[&shared.me]));
-    shared.session.create_remote_wiki(&shared.secrets).unwrap();
+    let trust = format!("wiki-trust-{}", shared.me.0);
+    let refused = r#"{"code":"PT402"}"#;
+    shared.set("rpc/create_signed_wiki", refused.into());
+    assert!(shared.session.create_remote_wiki(&shared.secrets).is_err());
+    assert_eq!(shared.secrets.get(&trust).unwrap(), None);
 
-    let theirs = [
-        member(&shared.me, members::EDITOR),
-        member(&shared.ghost, members::OWNER),
-    ];
-    shared.set(LIST, shared.signed(1, &shared.ghost, &theirs));
+    // This server takes the wiki and then shows no list for it.
+    shared.set("rpc/create_signed_wiki", "null".into());
+    let created = shared.session.create_remote_wiki(&shared.secrets);
 
-    shared.refused("not signed by the wiki's owner");
+    assert!(
+        matches!(&created, Err(SyncError::Corrupt(m)) if m.contains("no longer shows")),
+        "{created:?}"
+    );
+    assert!(shared.secrets.get(&trust).unwrap().is_some());
+}
+
+#[test]
+fn a_remove_publishes_the_list_without_them_and_retries_once() {
+    let mut shared = Shared::new(false);
+    shared.set(LIST, shared.honest(1));
+    let stale = r#"{"code":"40001"}"#;
+    shared.set("rpc/remove_signed_wiki_member", stale.into());
+
+    let (secrets, wiki, friend) = (&shared.secrets, shared.wiki, shared.friend.0);
+    shared.session.remove_member(secrets, wiki, friend).unwrap();
+
+    let written = shared.written.lock().unwrap();
+    assert_eq!(written.len(), 2);
+    let sent: serde_json::Value = serde_json::from_str(&written[1]).unwrap();
+    let alone = [member(&shared.me, members::OWNER)];
+    assert_eq!(sent["p_list_version"], 2);
+    assert_eq!(sent["p_members"], bytea(&members::encode(&alone)));
+    assert!(sent["p_key_signature"].is_string());
 }

@@ -3,7 +3,9 @@
 //! `TIDDLY_SUPABASE_SERVICE_KEY` are set; `scripts/sync-live-test.sh` runs
 //! them against the local stack (`npx supabase start`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use rusqlite::Connection;
@@ -13,11 +15,12 @@ use uuid::Uuid;
 
 use super::change::Change;
 use super::engine::{sync_wiki, SyncError, SyncReport, WikiCrypto};
+use super::identity::wrap_for_device;
 use super::local::{self, Merge};
 use super::members::{self, Member, WikiTrust};
 use super::session::{Auth, FileSecretStore, SecretStore, SyncSession};
 use super::store;
-use super::supabase::from_bytea;
+use super::supabase::{from_bytea, SupabaseRemote};
 use crate::TwFields;
 
 const ROOT: &str = "/wiki";
@@ -312,7 +315,7 @@ fn a_published_member_list_is_read_back() {
         role: members::OWNER,
         identity: identity.public(),
     }];
-    let list = members::sign_list(identity, wiki, 1, user.id, &owner);
+    let list = members::sign_list(identity, wiki, 2, user.id, &owner);
 
     let remote = laptop.session.remote().unwrap();
     remote.sign_wiki_members(wiki, &list).unwrap();
@@ -323,6 +326,188 @@ fn a_published_member_list_is_read_back() {
     laptop.session.wiki_crypto(&laptop.secrets, wiki).unwrap();
     let again = remote.sign_wiki_members(wiki, &list);
     assert!(matches!(again, Err(SyncError::StaleKey)), "{again:?}");
+}
+
+/// Checks the stored member list and the signature `signer` put on the
+/// current key. Returns the list's version and accounts.
+fn signed(stack: &Stack, signer: &mut Device, wiki: Uuid) -> (u32, BTreeSet<Uuid>) {
+    let remote = signer.session.remote().unwrap();
+    let list = remote.fetch_member_list(wiki).unwrap().expect("a list");
+    let listed = members::open_list(wiki, Some(&list), WikiTrust::default());
+    signer.session.forget_wiki_key(wiki);
+    let crypto = signer.crypto(wiki).unwrap();
+    let (me, version) = (remote.user_id().unwrap(), crypto.key_version);
+    let identity = &signer.session.local_keys(&signer.secrets).unwrap().identity;
+    let filter = format!("wiki_id=eq.{wiki}&key_version=eq.{version}");
+    let row = &stack.rows("wiki_key_signatures", &filter)[0];
+    assert_eq!(row["signed_by"], json!(me));
+    assert_eq!(
+        from_bytea(row["signature"].as_str().unwrap()).unwrap(),
+        members::sign_key(identity, wiki, version, me, &crypto.key)
+    );
+    let ids = listed.unwrap().unwrap().iter().map(|m| m.user_id).collect();
+    (list.version, ids)
+}
+
+/// An account with keys that the owner has added to the wiki as an editor.
+fn editor(stack: &Stack, owner: &mut Device, wiki: Uuid) -> (User, Device) {
+    let user = stack.free_user();
+    let mut device = Device::new(stack, &user);
+    device.session.setup_keys(&device.secrets).unwrap();
+    invite(owner, wiki, &user, &mut device, "editor");
+    (user, device)
+}
+
+#[test]
+fn every_change_to_members_and_keys_is_signed() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    assert_eq!(
+        signed(&stack, &mut laptop, wiki),
+        (1, BTreeSet::from([owner.id]))
+    );
+    // This account leaves and stays on the list through every later change.
+    let (gone, _tablet) = editor(&stack, &mut laptop, wiki);
+    let leave = "/rest/v1/rpc/leave_wiki";
+    stack.post(
+        leave,
+        &stack.anon,
+        &gone.token,
+        json!({ "p_wiki_id": wiki }),
+    );
+
+    let (friend, mut phone) = editor(&stack, &mut laptop, wiki);
+    let all = BTreeSet::from([owner.id, gone.id, friend.id]);
+    assert_eq!(signed(&stack, &mut laptop, wiki), (3, all.clone()));
+    phone.join(wiki);
+    phone.sync(wiki).unwrap();
+    assert_eq!(phone.text("Existing"), Some("written before sync"));
+    phone.save("Reply", &[("text", "from the friend")]);
+    phone.sync(wiki).unwrap();
+    laptop.sync(wiki).unwrap();
+    assert_eq!(laptop.text("Reply"), Some("from the friend"));
+
+    laptop
+        .session
+        .rotate_wiki_key(&laptop.secrets, wiki)
+        .unwrap();
+    assert_eq!(signed(&stack, &mut laptop, wiki), (3, all.clone()));
+    phone.session.rotate_wiki_key(&phone.secrets, wiki).unwrap();
+    assert_eq!(signed(&stack, &mut phone, wiki), (3, all.clone()));
+
+    let old = desktop.session_device_id();
+    laptop.session.unlink_device(&laptop.secrets, old).unwrap();
+    assert_eq!(signed(&stack, &mut laptop, wiki), (3, all));
+
+    laptop
+        .session
+        .remove_member(&laptop.secrets, wiki, friend.id)
+        .unwrap();
+    let left = BTreeSet::from([owner.id, gone.id]);
+    assert_eq!(signed(&stack, &mut laptop, wiki), (4, left));
+}
+
+#[test]
+fn a_solo_wiki_from_an_older_app_gets_its_list() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.session.setup_keys(&laptop.secrets).unwrap();
+    let remote = laptop.session.remote().unwrap();
+    let (wiki, key) = (Uuid::new_v4(), super::crypto::WikiKey::generate());
+    let (ids, wraps): (Vec<_>, Vec<_>) = remote
+        .fetch_devices(user.id)
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let wrap = wrap_for_device(&c.public, wiki.as_bytes(), 1, &key).unwrap();
+            (c.device_id, wrap)
+        })
+        .unzip();
+    remote.create_device_wiki(wiki, &ids, &wraps).unwrap();
+
+    laptop.crypto(wiki).unwrap();
+
+    let list = remote.fetch_member_list(wiki).unwrap().expect("a list");
+    assert_eq!((list.version, list.signed_by), (1, user.id));
+}
+
+/// Forwards requests to `url`. `deliver` sees each request line before it is
+/// sent; when it says no, the server's answer is lost.
+fn proxy(url: &str, mut deliver: impl FnMut(&str) -> bool + Send + 'static) -> String {
+    let upstream = url
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let mut client = client.unwrap();
+            let mut reader = BufReader::new(client.try_clone().unwrap());
+            let (mut head, mut length) = (String::new(), 0);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                let lower = line.to_ascii_lowercase();
+                if let Some(value) = lower.strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                head += &line;
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let delivered = deliver(&head);
+            let mut server = TcpStream::connect(&upstream).unwrap();
+            write!(server, "{head}connection: close\r\n\r\n").unwrap();
+            server.write_all(&body).unwrap();
+            let mut answer = Vec::new();
+            server.read_to_end(&mut answer).unwrap();
+            if delivered {
+                client.write_all(&answer).unwrap();
+            }
+        }
+    });
+    address
+}
+
+#[test]
+fn a_stale_list_is_retried_and_a_lost_answer_locks_nobody_out() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    // Another device of the owner publishes while the add is on its way.
+    let identity = &laptop.session.local_keys(&laptop.secrets).unwrap().identity;
+    let alone = [Member {
+        user_id: owner.id,
+        role: members::OWNER,
+        identity: identity.public(),
+    }];
+    let other = members::sign_list(identity, wiki, 2, owner.id, &alone);
+    let direct = SupabaseRemote::new(&stack.url, &stack.anon, &owner.token);
+    let (mut other, mut lose) = (Some(other), true);
+    let url = proxy(&stack.url, move |request| {
+        if request.contains("rpc/add_signed_wiki_member") {
+            if let Some(list) = other.take() {
+                direct.sign_wiki_members(wiki, &list).unwrap();
+            }
+        }
+        !(request.contains("rpc/remove_signed_wiki_member") && std::mem::take(&mut lose))
+    });
+    let auth = Auth::new(&url, &stack.anon, &owner.token);
+    laptop.session.set_auth(Some(auth));
+
+    let (friend, _phone) = editor(&stack, &mut laptop, wiki);
+    assert_eq!(signed(&stack, &mut laptop, wiki).0, 3);
+
+    let lost = laptop
+        .session
+        .remove_member(&laptop.secrets, wiki, friend.id);
+    assert!(matches!(lost, Err(SyncError::Network(_))), "{lost:?}");
+    assert_eq!(
+        signed(&stack, &mut laptop, wiki),
+        (4, BTreeSet::from([owner.id]))
+    );
+    laptop.sync(wiki).unwrap();
 }
 
 #[test]
@@ -991,10 +1176,11 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
         &format!("user_id=eq.{}", friend.id),
         json!({ "identity_key": super::supabase::bytea(&forged) }),
     );
-    assert_eq!(
-        laptop.session.rotate_wiki_key(&laptop.secrets, wiki).err(),
-        Some(SyncError::IdentityChanged(friend.id))
-    );
+    // The signed list keeps the old identity, which the key log no longer shows.
+    assert!(matches!(
+        laptop.session.rotate_wiki_key(&laptop.secrets, wiki),
+        Err(SyncError::KeyLogMismatch(_))
+    ));
     assert_ne!(
         laptop
             .session
@@ -1003,7 +1189,7 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
         before
     );
 
-    // Confirming the new number trusts it; its devices must still be certified by it.
+    // Confirming the new number trusts it; the list still holds the old one.
     // The number that was on the screen before the swap verifies nothing.
     let (shown, _) = laptop
         .session
@@ -1016,10 +1202,10 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
             .confirm_identity(&laptop.secrets, friend.id, &shown),
         Ok(None)
     );
-    assert!(matches!(
-        laptop.session.rotate_wiki_key(&laptop.secrets, wiki),
-        Err(SyncError::Corrupt(_))
-    ));
+    assert_eq!(
+        laptop.session.rotate_wiki_key(&laptop.secrets, wiki).err(),
+        Some(SyncError::IdentityChanged(friend.id))
+    );
 }
 
 fn laptop_user(device: &mut Device) -> Uuid {

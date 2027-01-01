@@ -185,13 +185,6 @@ pub fn remember(
     })
 }
 
-/// A wiki created here is owned by `me`. Same locking rule as [`remember`].
-pub fn remember_own(secrets: &dyn SecretStore, me: Uuid, wiki_id: Uuid) -> CryptoResult<()> {
-    update(secrets, me, wiki_id, |trust| {
-        trust.owner = trust.owner.or(Some(me));
-    })
-}
-
 fn update(
     secrets: &dyn SecretStore,
     me: Uuid,
