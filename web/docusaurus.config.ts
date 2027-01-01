@@ -1,6 +1,6 @@
 import appShell, { APP_SHELL_STATIC_DIR } from "./plugins/app-shell";
 import { supabaseConfig } from "./src/lib/app-shell";
-import docsSearch from "./docs-search-plugin";
+import docsSearch, { DOCS_SEARCH_STATIC_DIR } from "./docs-search-plugin";
 import llmsTxt from "./plugins/llms-txt";
 import preloadFonts from "./plugins/preload-fonts";
 import { demoVideo } from "./src/lib/demo-video";
@@ -37,7 +37,7 @@ const config: Config = {
   // The icons live with the design tokens, shared with the app. static/ holds only the
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
   // plugins/app-shell.ts builds the web app's wiki iframe into APP_SHELL_STATIC_DIR.
-  staticDirectories: ["../design/brand", "static", APP_SHELL_STATIC_DIR],
+  staticDirectories: ["../design/brand", "static", APP_SHELL_STATIC_DIR, DOCS_SEARCH_STATIC_DIR],
 
   // The Supabase project backs sign-in and billing on /account/ and /pricing/.
   customFields: {
@@ -114,7 +114,7 @@ const config: Config = {
             { to: "/docs/reference/compatibility/", label: "Compatibility" },
           ],
         },
-        { to: "/search/", label: "Search", position: "right" },
+        { type: "search", position: "right" },
         { to: "/pricing/", label: "Pricing", position: "right" },
         { to: "/download/", label: "Download", position: "right", className: "navbar-download" },
         { href: "https://github.com/tznc/tiddly", label: "GitHub", position: "right" },

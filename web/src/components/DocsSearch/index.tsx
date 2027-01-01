@@ -1,13 +1,17 @@
 import Head from "@docusaurus/Head";
 import Link from "@docusaurus/Link";
+import { useLocation } from "@docusaurus/router";
 import Layout from "@theme/Layout";
-import { useState } from "react";
-import { searchDocs, type SearchDoc } from "../../lib/docs-search";
+import { useEffect, useState } from "react";
+import { Highlighted } from "./Highlighted";
 import styles from "./styles.module.css";
+import { useDocsSearch } from "./useDocsSearch";
 
-export default function DocsSearch({ docs }: { docs: SearchDoc[] }) {
+export default function DocsSearch() {
+  const { search } = useLocation();
   const [query, setQuery] = useState("");
-  const results = searchDocs(docs, query);
+  useEffect(() => setQuery(new URLSearchParams(search).get("q") ?? ""), [search]);
+  const { results, status } = useDocsSearch(query);
   return (
     <Layout
       title="Search the documentation"
@@ -29,9 +33,13 @@ export default function DocsSearch({ docs }: { docs: SearchDoc[] }) {
         <p role="status">
           {!query.trim()
             ? "Searches public documentation only. Your query stays in this browser."
-            : results.length
-              ? `${results.length} matching ${results.length === 1 ? "page" : "pages"}`
-              : "No results. Try fewer words or check the spelling of the symbol."}
+            : status !== "ready"
+              ? status === "failed"
+                ? "Could not load the search index. Check your connection and try again."
+                : "Searching…"
+              : results.length
+                ? `${results.length} matching ${results.length === 1 ? "page" : "pages"}`
+                : "No results. Try fewer words or check the spelling of the symbol."}
         </p>
         {!query.trim() && (
           <p>
@@ -43,8 +51,12 @@ export default function DocsSearch({ docs }: { docs: SearchDoc[] }) {
         <ul aria-label="Search results">
           {results.map((doc) => (
             <li key={doc.path}>
-              <Link to={doc.path}>{doc.title}</Link>
-              <p>{doc.excerpt}</p>
+              <Link to={doc.path}>
+                <Highlighted text={doc.title} />
+              </Link>
+              <p>
+                <Highlighted text={doc.excerpt} />
+              </p>
             </li>
           ))}
         </ul>
