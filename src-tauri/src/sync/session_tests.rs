@@ -204,9 +204,15 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
                 .iter()
                 .find(|(part, _)| request.contains(part))
                 .map_or_else(|| "[]".to_string(), |(_, reply)| reply.clone());
+            // A stale-key reply is an error, sent once.
+            let stale = reply.contains("40001");
+            if stale {
+                replies.lock().unwrap().retain(|(_, r)| *r != reply);
+            }
+            let status = if stale { "409 Conflict" } else { "200 OK" };
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
                 reply.len()
             )
             .unwrap();
@@ -281,52 +287,54 @@ fn invited() -> Invited {
 }
 
 #[test]
-fn confirming_an_accepted_invite_adds_that_account() {
+fn confirming_adds_that_account_after_one_retry_on_a_stale_key() {
     let mut t = invited();
     let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
+    let stale = ("rpc/add_wiki_member".into(), r#"{"code":"40001"}"#.into());
+    t.replies.lock().unwrap().push(stale);
 
     let moved = t
         .session
-        .add_accepted_member(&t.secrets, t.wiki, t.friend, &shown);
+        .add_accepted_member(&t.secrets, t.wiki, t.friend, "editor", &shown);
 
     assert_eq!(moved, Ok(None));
     let added = t.added.lock().unwrap();
-    assert_eq!(added.len(), 1);
-    assert!(added[0].contains(&t.friend.to_string()));
+    assert_eq!(added.len(), 2);
+    assert!(added[1].contains(&t.friend.to_string()));
 }
 
 #[test]
-fn an_identity_without_the_confirmed_number_gets_no_key() {
+fn nothing_the_owner_did_not_see_is_added() {
     let mut t = invited();
     let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
+    let add = |t: &mut Invited, role: &str| {
+        t.session
+            .add_accepted_member(&t.secrets, t.wiki, t.friend, role, &shown)
+    };
     t.replies.lock().unwrap()[0] = identity_reply(t.friend, &[9; 32]);
-
-    let moved = t
-        .session
-        .add_accepted_member(&t.secrets, t.wiki, t.friend, &shown)
-        .unwrap();
-
-    assert!(moved.is_some_and(|now| now != shown));
+    assert!(add(&mut t, "editor")
+        .unwrap()
+        .is_some_and(|now| now != shown));
+    for (seen, invites) in [
+        (
+            "viewer",
+            json!([{ "accepted_by": t.friend, "role": "editor" }]),
+        ),
+        (
+            "owner",
+            json!([{ "accepted_by": t.friend, "role": "owner" }]),
+        ),
+        ("editor", json!([])),
+    ] {
+        t.replies.lock().unwrap()[1].1 = invites.to_string();
+        let refused = add(&mut t, seen);
+        assert!(matches!(refused, Err(SyncError::Local(_))), "{refused:?}");
+    }
     assert!(t.added.lock().unwrap().is_empty());
-    // Nothing was remembered either.
     assert_eq!(
         t.session.trusted_identity(&t.secrets, t.friend),
         Ok([9; 32])
     );
-}
-
-#[test]
-fn an_account_without_an_accepted_invite_is_not_added() {
-    let mut t = invited();
-    let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
-    t.replies.lock().unwrap()[1].1 = "[]".into();
-
-    let refused = t
-        .session
-        .add_accepted_member(&t.secrets, t.wiki, t.friend, &shown);
-
-    assert!(matches!(refused, Err(SyncError::Local(_))), "{refused:?}");
-    assert!(t.added.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -347,7 +355,9 @@ fn verifying_pins_only_the_identity_whose_number_was_shown() {
     store_local_keys(&secrets, me, &local_keys()).unwrap();
     session.trusted_identity(&secrets, friend).unwrap();
     let shown = session.safety_number(&secrets, friend).unwrap();
+    assert!(!session.safety_check(&secrets, friend).unwrap().1);
     replies.lock().unwrap()[0] = identity(&[9; 32]);
+    assert!(session.safety_check(&secrets, friend).unwrap().1);
 
     let now = session.confirm_identity(&secrets, friend, &shown).unwrap();
 

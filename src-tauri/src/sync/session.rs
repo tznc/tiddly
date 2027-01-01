@@ -999,6 +999,17 @@ impl SyncSession {
         Ok(self.identity_with_number(secrets, user_id)?.1)
     }
 
+    /// The safety number, and whether another identity was trusted before.
+    pub fn safety_check(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<(String, bool), SyncError> {
+        let (identity, number) = self.identity_with_number(secrets, user_id)?;
+        let pin = self.pins(secrets)?.remove(&user_id);
+        Ok((number, pin.is_some_and(|pin| pin != identity)))
+    }
+
     /// The identity the server shows for `user_id` now, and the safety number
     /// it gives.
     fn identity_with_number(
@@ -1090,56 +1101,76 @@ impl SyncSession {
         }
     }
 
-    /// Owner: adds the one account that accepted an invite to `wiki_id` and
-    /// whose safety number the owner compared, `shown`. Its identity is then
-    /// pinned and the wiki key is wrapped to each device it certified. If the
-    /// identity no longer gives `shown`, nothing changes and the number it
-    /// gives now is returned.
+    /// Owner: adds the one account that accepted an invite to `wiki_id` as `role`,
+    /// pins its identity and wraps the wiki key to its devices. If the identity
+    /// no longer gives `shown`, nothing changes and the new number is returned.
     pub fn add_accepted_member(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
         user_id: Uuid,
+        role: &str,
+        shown: &str,
+    ) -> Result<Option<String>, SyncError> {
+        match self.try_add_accepted(secrets, wiki_id, user_id, role, shown) {
+            Err(SyncError::StaleKey) => {
+                self.forget_wiki_key(wiki_id);
+                self.try_add_accepted(secrets, wiki_id, user_id, role, shown)
+            }
+            done => done,
+        }
+    }
+
+    fn try_add_accepted(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        user_id: Uuid,
+        role: &str,
         shown: &str,
     ) -> Result<Option<String>, SyncError> {
         let remote = self.remote()?;
-        let (_, role) = remote
-            .fetch_accepted_invites(wiki_id)?
-            .into_iter()
-            .find(|(accepted_by, _)| *accepted_by == user_id)
-            .ok_or_else(|| {
-                SyncError::Local("This person has no accepted invite to this wiki.".into())
-            })?;
-        let (identity, number) = self.identity_with_number(secrets, user_id)?;
-        if number != shown {
-            return Ok(Some(number));
+        let accepted = remote.fetch_accepted_invites(wiki_id)?;
+        if let Some((_, now)) = accepted.iter().find(|(by, _)| *by == user_id) {
+            if now != role || !matches!(role, "editor" | "viewer") {
+                return Err(SyncError::Local(
+                    "The role on this invite changed. Check it and try again.".into(),
+                ));
+            }
+            let (identity, number) = self.identity_with_number(secrets, user_id)?;
+            if number != shown {
+                return Ok(Some(number));
+            }
+            let crypto = self.wiki_crypto(secrets, wiki_id)?;
+            self.pin(secrets, user_id, identity)?;
+            let devices = remote.fetch_devices(user_id)?;
+            let mut wraps = Vec::with_capacity(devices.len());
+            for cert in &devices {
+                cert.verify(&identity).map_err(|e| {
+                    SyncError::Corrupt(format!(
+                        "device {} is not certified by its owner: {e}",
+                        cert.device_id
+                    ))
+                })?;
+                wraps.push(
+                    wrap_for_device(
+                        &cert.public,
+                        wiki_id.as_bytes(),
+                        crypto.key_version,
+                        &crypto.key,
+                    )
+                    .map_err(SyncError::Corrupt)?,
+                );
+            }
+            let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+            remote.add_member(wiki_id, user_id, role, crypto.key_version, &ids, &wraps)?;
+            // The new member's devices sign changes too.
+            self.forget_wiki_key(wiki_id);
+            return Ok(None);
         }
-        let crypto = self.wiki_crypto(secrets, wiki_id)?;
-        self.pin(secrets, user_id, identity)?;
-        let devices = remote.fetch_devices(user_id)?;
-        let mut wraps = Vec::with_capacity(devices.len());
-        for cert in &devices {
-            cert.verify(&identity).map_err(|e| {
-                SyncError::Corrupt(format!(
-                    "device {} is not certified by its owner: {e}",
-                    cert.device_id
-                ))
-            })?;
-            wraps.push(
-                wrap_for_device(
-                    &cert.public,
-                    wiki_id.as_bytes(),
-                    crypto.key_version,
-                    &crypto.key,
-                )
-                .map_err(SyncError::Corrupt)?,
-            );
-        }
-        let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-        remote.add_member(wiki_id, user_id, &role, crypto.key_version, &ids, &wraps)?;
-        // The new member's devices sign changes too.
-        self.forget_wiki_key(wiki_id);
-        Ok(None)
+        Err(SyncError::Local(
+            "This person has no accepted invite to this wiki.".into(),
+        ))
     }
 }
 

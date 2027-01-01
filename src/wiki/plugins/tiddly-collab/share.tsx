@@ -22,9 +22,9 @@ type CollabBridge = {
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: (userId: string, number: string) => Promise<string | null>;
+  collab_add_accepted: (userId: string, role: CollabRole, number: string) => Promise<string | null>;
   collab_remove_member: (userId: string) => Promise<void>;
-  sync_safety_number: (userId: string) => Promise<string>;
+  sync_safety_number: (userId: string) => Promise<[string, boolean]>;
   sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
 };
 
@@ -100,9 +100,9 @@ function ShareDialogBody({
   const [notSynced, setNotSynced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<CollabMember | null>(null);
-  const [verifying, setVerifying] = useState<(Pick<CollabMember, "userId" | "displayName"> & { add?: true }) | null>(
-    null,
-  );
+  const [verifying, setVerifying] = useState<
+    (Pick<CollabMember, "userId" | "displayName"> & { add?: CollabRole }) | null
+  >(null);
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setError(null);
@@ -238,9 +238,16 @@ function ShareDialogBody({
             onConfirm={async (number) => {
               const bridge = requireBridge();
               if (!verifying.add) return bridge.sync_confirm_identity(verifying.userId, number);
-              const now = await bridge.collab_add_accepted(verifying.userId, number);
-              if (now === null) await reload();
-              return now;
+              try {
+                const now = await bridge.collab_add_accepted(verifying.userId, verifying.add, number);
+                if (now === null) await reload();
+                return now;
+              } catch (reason) {
+                // The add may have reached the server: show what it holds now.
+                setVerifying(null);
+                await reload().catch(() => {});
+                throw reason;
+              }
             }}
             onDone={() => setVerifying(null)}
           />
@@ -278,7 +285,9 @@ function ShareDialogBody({
                         <Button
                           variant="ghost"
                           disabled={busy}
-                          onClick={() => setVerifying({ userId: acceptedBy, displayName: invite.email, add: true })}
+                          onClick={() =>
+                            setVerifying({ userId: acceptedBy, displayName: invite.email, add: invite.role })
+                          }
                         >
                           Compare and add
                         </Button>
@@ -354,7 +363,7 @@ function SafetyNumber({
   onConfirm,
   onDone,
 }: {
-  member: Pick<CollabMember, "userId" | "displayName"> & { add?: true };
+  member: Pick<CollabMember, "userId" | "displayName"> & { add?: CollabRole };
   run: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
   /** Returns the number the account has now, if it is not `number`. */
@@ -363,8 +372,13 @@ function SafetyNumber({
 }): ReactElement {
   const [number, setNumber] = useState<string | null>(null);
   const [moved, setMoved] = useState(false);
+  const [changed, setChanged] = useState(false);
   useEffect(() => {
-    void run(async () => setNumber(await requireBridge().sync_safety_number(member.userId)));
+    void run(async () => {
+      const [current, differs] = await requireBridge().sync_safety_number(member.userId);
+      setNumber(current);
+      setChanged(differs);
+    });
   }, [member.userId, run]);
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
@@ -378,6 +392,7 @@ function SafetyNumber({
           {member.add ? "nobody was added" : "nothing was marked as verified"}. Compare the new number.
         </p>
       )}
+      {changed && <p className="text-destructive">This number differs from the one you trusted before.</p>}
       {number && <code className="bg-muted rounded px-2 py-1 font-mono text-sm leading-6">{number}</code>}
       <div className="flex gap-2">
         <Button

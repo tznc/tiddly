@@ -165,12 +165,15 @@ pub fn sync_unlink_device(id: Uuid, state: State<'_, AppHost>) -> CommandResult<
         .map_err(SyncCommandError::from)?)
 }
 
-/// The safety number to compare with another account.
+/// The safety number to compare with another account, and whether it changed.
 #[tauri::command]
-pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<String> {
+pub fn sync_safety_number(
+    user_id: Uuid,
+    state: State<'_, AppHost>,
+) -> CommandResult<(String, bool)> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .safety_number(&state.secrets, user_id)
+        .safety_check(&state.secrets, user_id)
         .map_err(SyncCommandError::from)?)
 }
 
@@ -311,6 +314,7 @@ pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResul
 #[tauri::command]
 pub fn collab_add_accepted(
     user_id: Uuid,
+    role: String,
     number: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
@@ -318,7 +322,7 @@ pub fn collab_add_accepted(
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
     Ok(session
-        .add_accepted_member(&state.secrets, wiki_id, user_id, &number)
+        .add_accepted_member(&state.secrets, wiki_id, user_id, &role, &number)
         .map_err(SyncCommandError::from)?)
 }
 

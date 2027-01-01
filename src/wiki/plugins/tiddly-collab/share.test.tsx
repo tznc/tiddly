@@ -31,7 +31,10 @@ const bridge = (overrides: Record<string, unknown> = {}) => {
     collab_cancel_invite: vi.fn(async () => {}),
     collab_add_accepted: vi.fn(async () => null),
     collab_remove_member: vi.fn(async () => {}),
-    sync_safety_number: vi.fn(async () => "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890"),
+    sync_safety_number: vi.fn(async () => [
+      "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
+      false,
+    ]),
     sync_confirm_identity: vi.fn(async () => null),
     ...overrides,
   };
@@ -106,19 +109,37 @@ describe("tiddly-collab share dialog", () => {
     await screen.findByText(number);
     expect(b.collab_add_accepted).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Numbers match, add" }));
-    expect(b.collab_add_accepted).toHaveBeenCalledWith("u-sam", number);
+    expect(b.collab_add_accepted).toHaveBeenCalledWith("u-sam", "viewer", number);
     expect(b.sync_confirm_identity).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Numbers match, add" })).toBeNull());
   });
 
   it("shows the new number instead of adding with one that changed", async () => {
-    bridge({ collab_wiki_invites: accepted, collab_add_accepted: vi.fn(async () => "44444 55555 66666") });
+    const sync_safety_number = vi.fn(async () => [number, true]);
+    bridge({ collab_wiki_invites: accepted, sync_safety_number, collab_add_accepted: vi.fn(async () => "44444") });
     const user = await open();
     await user.click((await waitingInvite()).getByRole("button", { name: "Compare and add" }));
     await screen.findByText(number);
     await user.click(screen.getByRole("button", { name: "Numbers match, add" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/changed since you opened it, so nobody was added/);
-    expect(screen.getByText("44444 55555 66666")).toBeTruthy();
+    expect(screen.getByText("44444")).toBeTruthy();
+    expect(screen.getByText(/differs from the one you trusted before/)).toBeTruthy();
+  });
+
+  it("reads the invites again when the add fails", async () => {
+    const collab_wiki_invites = vi.fn(accepted);
+    const collab_add_accepted = vi.fn(async () => {
+      collab_wiki_invites.mockResolvedValue([]);
+      throw "network: Could not reach the sync server.";
+    });
+    bridge({ collab_wiki_invites, collab_add_accepted });
+    const user = await open();
+    await user.click((await waitingInvite()).getByRole("button", { name: "Compare and add" }));
+    await screen.findByText(number);
+    await user.click(screen.getByRole("button", { name: "Numbers match, add" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not reach the sync server.");
+    expect(screen.queryByText("sam@example.com")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Numbers match, add" })).toBeNull();
   });
 
   it("removes a member only after the owner confirms", async () => {
@@ -148,7 +169,7 @@ describe("tiddly-collab share dialog", () => {
 
   it("shows the new number instead of verifying one that changed", async () => {
     const b = bridge({
-      sync_safety_number: vi.fn(async () => "11111 22222 33333"),
+      sync_safety_number: vi.fn(async () => ["11111 22222 33333", false]),
       sync_confirm_identity: vi.fn(async (_userId: string, shown: string) =>
         shown === "44444 55555 66666" ? null : "44444 55555 66666",
       ),
@@ -184,7 +205,7 @@ describe("tiddly-collab share dialog", () => {
       collab_members: vi.fn(async () => [owner, editor, { ...editor, userId: "u-bob", displayName: "Bob Stone" }]),
       sync_safety_number: vi.fn(async (userId: string) => {
         if (userId === "u-bob") throw "network: Could not reach the sync server.";
-        return "11111 22222 33333";
+        return ["11111 22222 33333", false];
       }),
     });
     const user = await open();

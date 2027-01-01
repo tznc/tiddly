@@ -16,7 +16,7 @@ Start with a [synced wiki](./sync.md). Share grants access to the collection. If
 
 1. **Owner** — Open the wiki and select **Share**. Enter the email address the recipient uses to sign in. Choose **Viewer** for read-only access or **Editor** for contributors, then **Invite**.
 2. **Recipient** — Open a dedicated folder, sign in to Sync and finish [key setup](./devices.md). Under **Invites**, check the sender and role, then select **Accept**.
-3. **Owner** — Reopen **Share** while online. The invite reads **Accepted, waiting for you to add them**. Select **Compare and add**, [compare the safety number](#verify-and-collaborate) with the recipient, then choose **Numbers match, add**. Nobody gets access before this step. Confirm their name and role in the member list.
+3. **Owner** — Reopen **Share** while online. The invite reads **Accepted, waiting for you to add them**. Select **Compare and add**, [compare the safety number](#verify-and-collaborate) with the recipient, then choose **Numbers match, add**. Nobody gets access before this step. The panel says if the number differs from the one you trusted before. Confirm their name and role in the member list.
 4. **Recipient** — Reopen Sync and select the shared wiki when available. Search for a known title to check access.
 
 If the recipient sees **Accepted** but the wiki is missing, the owner may still need to add them. Recheck steps 3 and 4 before sending another invite. A person who was removed is not added again until the owner repeats step 3.

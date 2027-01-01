@@ -20,6 +20,7 @@ import {
   syncConfirmIdentity as ipcSyncConfirmIdentity,
   syncSafetyNumber as ipcSyncSafetyNumber,
   type CollabMember,
+  type CollabRole,
   type CollabWikiInvite,
   aiCancel as ipcAiCancel,
   aiClearKey as ipcAiClearKey,
@@ -263,10 +264,10 @@ export interface TauriBridge {
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: (userId: string, number: string) => Promise<string | null>;
+  collab_add_accepted: (userId: string, role: CollabRole, number: string) => Promise<string | null>;
   collab_remove_member: (userId: string) => Promise<void>;
   /** The safety number with a member, and trusting their current identity. */
-  sync_safety_number: (userId: string) => Promise<string>;
+  sync_safety_number: (userId: string) => Promise<[string, boolean]>;
   sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
@@ -539,7 +540,7 @@ export const bridge: TauriBridge = {
   collab_wiki_invites: () => ipcCollabWikiInvites(),
   collab_invite: (email, role) => ipcCollabInvite(email, role),
   collab_cancel_invite: (id) => ipcCollabCancelInvite(id),
-  collab_add_accepted: (userId, number) => ipcCollabAddAccepted(userId, number),
+  collab_add_accepted: (userId, role, number) => ipcCollabAddAccepted(userId, role, number),
   collab_remove_member: (userId) => ipcCollabRemoveMember(userId),
   sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
   sync_confirm_identity: (userId, number) => ipcSyncConfirmIdentity(userId, number),

@@ -778,7 +778,7 @@ export const syncListDevices = () => tauriInvoke<LinkedDevice[]>("sync_list_devi
 export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_device", { id });
 
 /** The safety number to compare with another account, in person or over another channel. */
-export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_safety_number", { userId });
+export const syncSafetyNumber = (userId: string) => tauriInvoke<[string, boolean]>("sync_safety_number", { userId });
 
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string, number: string) =>
@@ -838,8 +838,8 @@ export const collabInvite = (email: string, role: "editor" | "viewer") =>
   tauriInvoke<string>("collab_invite", withWindowLabel({ email, role }));
 export const collabCancelInvite = (id: string) => tauriInvoke<void>("collab_cancel_invite", { id });
 /** Owner: adds one account that accepted, if it still has `number`. Returns the new number if not. */
-export const collabAddAccepted = (userId: string, number: string) =>
-  tauriInvoke<string | null>("collab_add_accepted", withWindowLabel({ userId, number }));
+export const collabAddAccepted = (userId: string, role: CollabRole, number: string) =>
+  tauriInvoke<string | null>("collab_add_accepted", withWindowLabel({ userId, role, number }));
 /** Owner: removes a member and rotates the wiki key. */
 export const collabRemoveMember = (userId: string) =>
   tauriInvoke<void>("collab_remove_member", withWindowLabel({ userId }));

@@ -1071,37 +1071,22 @@ fn invite(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role
         .invite_member(wiki, &user.email, role)
         .unwrap();
     device.session.remote().unwrap().accept_invite(id).unwrap();
+    assert_eq!(device.crypto(wiki).err(), Some(SyncError::Unauthorized));
     confirm(owner, wiki, user.id);
 }
 
 /// The owner compares the safety number and adds that one account.
 fn confirm(owner: &mut Device, wiki: Uuid, user: Uuid) {
+    let remote = owner.session.remote().unwrap();
+    let invites = remote.fetch_accepted_invites(wiki).unwrap();
+    let (_, role) = invites.iter().find(|(by, _)| *by == user).unwrap();
     let shown = owner.session.safety_number(&owner.secrets, user).unwrap();
     assert_eq!(
         owner
             .session
-            .add_accepted_member(&owner.secrets, wiki, user, &shown),
+            .add_accepted_member(&owner.secrets, wiki, user, role, &shown),
         Ok(None)
     );
-}
-
-#[test]
-fn an_invitee_reads_only_after_the_owner_confirms_them() {
-    let Some(stack) = stack() else { return };
-    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
-    let friend = stack.free_user();
-    let mut phone = Device::new(&stack, &friend);
-    phone.session.setup_keys(&phone.secrets).unwrap();
-    let remote = laptop.session.remote().unwrap();
-    let id = remote.invite_member(wiki, &friend.email, "viewer").unwrap();
-    phone.session.remote().unwrap().accept_invite(id).unwrap();
-    assert_eq!(phone.crypto(wiki).err(), Some(SyncError::Unauthorized));
-
-    confirm(&mut laptop, wiki, friend.id);
-
-    phone.join(wiki);
-    phone.sync(wiki).unwrap();
-    assert_eq!(phone.text("Existing"), Some("written before sync"));
 }
 
 #[test]
@@ -1127,16 +1112,10 @@ fn an_invite_needs_acceptance_and_counts_toward_the_limit() {
     );
     assert!(refused.is_err(), "the eleventh invite is refused");
     let mut laptop = laptop;
-    let mut phone = Device::new(&stack, &friend);
-    phone.session.setup_keys(&phone.secrets).unwrap();
-    let shown = laptop
-        .session
-        .safety_number(&laptop.secrets, friend.id)
-        .unwrap();
     assert!(
         laptop
             .session
-            .add_accepted_member(&laptop.secrets, wiki, friend.id, &shown)
+            .add_accepted_member(&laptop.secrets, wiki, friend.id, "editor", "")
             .is_err(),
         "nobody accepted yet"
     );
