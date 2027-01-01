@@ -35,6 +35,9 @@ mod babel;
 mod babel_driver;
 mod babel_trust;
 mod browser;
+// Its commands come with the settings page; until then only its tests call it.
+#[allow(dead_code)]
+mod calendar_sync;
 pub mod catalog;
 mod cite;
 mod cite_sources;
