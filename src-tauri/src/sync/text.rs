@@ -63,6 +63,11 @@ fn new_peer() -> PeerID {
     (Uuid::new_v4().as_u128() as u64) >> 1
 }
 
+/// Whether the title has a text history, made here or received.
+pub fn exists(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<bool> {
+    Ok(load(conn, wiki_root, title)?.is_some())
+}
+
 fn load(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<TextDoc>> {
     let row: Option<(Vec<u8>, i64, String)> = conn
         .query_row(

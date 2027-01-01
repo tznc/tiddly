@@ -295,6 +295,14 @@ struct Recorder<'a> {
 }
 
 impl LocalSide for Recorder<'_> {
+    fn needs_backfill(&mut self) -> Result<bool, SyncError> {
+        Ok(false)
+    }
+
+    fn pulled_all(&mut self, _: Uuid) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(&self.inner.conn)?)
     }

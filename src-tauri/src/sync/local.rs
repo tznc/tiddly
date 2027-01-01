@@ -92,10 +92,15 @@ pub fn link_wiki(
     })
 }
 
-/// Whether an older version linked this folder, so notes may never have been queued.
+/// Whether an older version linked this folder, so notes may never have been
+/// queued. Not if another folder here syncs the same wiki: both have this
+/// device's id, so nothing tells which one enabled sync.
 pub fn needs_backfill(conn: &Connection, wiki_root: &str) -> StoreResult<bool> {
     conn.query_row(
-        "SELECT NOT EXISTS (SELECT 1 FROM sync_backfilled WHERE wiki_root = ?1)",
+        "SELECT NOT EXISTS (SELECT 1 FROM sync_backfilled WHERE wiki_root = ?1)
+             AND NOT EXISTS (SELECT 1 FROM sync_links a JOIN sync_links b
+                 ON a.remote_wiki_id = b.remote_wiki_id AND a.wiki_root <> b.wiki_root
+                 WHERE a.wiki_root = ?1)",
         params![wiki_root],
         |row| row.get(0),
     )
@@ -111,18 +116,20 @@ fn mark_backfilled(conn: &Connection, wiki_root: &str) -> StoreResult<()> {
     .map_err(|e| e.to_string())
 }
 
-/// Queues, once, every synced note that has no field clock. Call it only after
-/// a full pull, so that notes deleted elsewhere have a clock. The changes carry
-/// the oldest clock: any edit or delete from another device beats them.
+/// Settles, once, a folder an older version linked. Only the device that wrote
+/// the server's first row enabled sync: a joined folder's own notes must not
+/// upload. For the enabler, queues every synced field and text that has no
+/// clock. Call it only after a full pull, so that notes deleted elsewhere have
+/// a clock. The changes carry the oldest clock: any other edit beats them.
 pub fn backfill(
     conn: &Connection,
     wiki_root: &str,
+    first_writer: Uuid,
     tiddlers: &[(String, TwFields)],
 ) -> StoreResult<()> {
     store::atomic(conn, |conn| {
-        let clocked = store::clocked_titles(conn, wiki_root)?;
-        for (title, fields) in tiddlers {
-            if !clocked.contains(title) {
+        if first_writer == device_id(conn)? {
+            for (title, fields) in tiddlers {
                 record_save_in(conn, wiki_root, title, None, fields, None)?;
             }
         }
@@ -167,11 +174,23 @@ fn record_save_in(
             trash::Diff::Nothing => drop(fields.remove("text")),
         }
     }
-    let new_text = if has_whole_value_text(new) {
+    let mut new_text = if has_whole_value_text(new) {
         None
     } else {
         fields.remove("text")
     };
+    // A backfill only fills what no device has written.
+    if wall_ms.is_none() {
+        let clocks = store::field_clocks(conn, wiki_root, title)?;
+        // Trash entries have their own clocks inside one text.
+        if title == trash::TITLE && !clocks.is_empty() {
+            return Ok(false);
+        }
+        fields.retain(|name, _| !clocks.contains_key(name));
+        if clocks.contains_key("text") || text::exists(conn, wiki_root, title)? {
+            new_text = None;
+        }
+    }
     if fields.is_empty() && new_text.is_none() {
         return Ok(false);
     }
