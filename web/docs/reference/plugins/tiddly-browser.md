@@ -61,7 +61,7 @@ On iOS, make a shortcut that takes **URLs** from the share sheet, encodes the ad
 
 ## Privacy
 
-A page runs in its own web view, apart from your wiki. It cannot read your notes or call the app. Its cookies stay on this device.
+A page runs in its own web view, apart from your wiki. It cannot read your notes or call the app. On a Mac, iPhone or iPad, it cannot use the camera or the microphone. Its cookies stay on this device.
 
 ## tiddly-browser-pane
 
