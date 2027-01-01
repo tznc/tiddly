@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeDueDate, type ReminderSchedule } from "../src/wiki/plugins/tiddly-reminders/reminders-core";
@@ -99,6 +99,53 @@ describe("snoozing a due reminder", () => {
     const due = computeDueDate(stored(), MORNING).getTime();
     expect(due).toBeGreaterThan(MORNING.getTime());
     expect(due - MORNING.getTime()).toBeLessThanOrEqual(86_400_000);
+  });
+
+  const seedTwo = (extra: object = {}) => {
+    seed({ type: "once", at: new Date(2030, 0, 1, 9).toISOString() }, extra);
+    const data = JSON.parse(store);
+    data.items.second = { ...data.items.r, id: "second", text: "Water plants" };
+    store = JSON.stringify(data);
+  };
+  const focusedRow = () => (document.activeElement as HTMLElement).dataset.reminderId;
+
+  it("moves the focus to the next row when the snoozed one leaves its place", async () => {
+    seedTwo();
+    const user = userEvent.setup();
+    render(<RemindersPage navigate={() => {}} />);
+    await user.click(screen.getAllByRole("button", { name: "Snooze" })[0]);
+    await user.click(await screen.findByRole("menuitem", { name: "Tomorrow morning" }));
+
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(focusedRow()).toBe("second"));
+  });
+
+  it("keeps the focus on Snooze when the row stays in its place", async () => {
+    seed({ type: "once", at: new Date(2030, 0, 2, 9).toISOString() });
+    await snooze("In 1 hour");
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Snooze" })));
+  });
+
+  it("moves the focus to the row that is left after Delete, then to the page", async () => {
+    seedTwo();
+    const user = userEvent.setup();
+    const { container } = render(<RemindersPage navigate={() => {}} />);
+    await user.click(screen.getAllByRole("button", { name: "Delete" })[1]);
+    expect(focusedRow()).toBe("r");
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(document.activeElement).toBe(container.firstElementChild);
+  });
+
+  it("moves the focus to the next completed row after Delete", async () => {
+    seedTwo({ done: true, doneAt: "2030-01-01T00:00:00.000Z" });
+    const user = userEvent.setup();
+    render(<RemindersPage navigate={() => {}} />);
+    await user.click(screen.getByRole("button", { name: /^Show completed/ }));
+    await user.click(screen.getAllByRole("button", { name: "Delete" })[0]);
+
+    expect(focusedRow()).toBe("second");
   });
 
   it("offers the four times", async () => {
