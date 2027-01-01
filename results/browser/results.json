@@ -1,7 +1,7 @@
 {
  "id": "browser",
  "name": "Web browser",
- "status": "All 5 high and 20 medium findings are fixed and merged. 10 low findings are fixed in 5 draft pull requests. 1 more low finding was fixed on the way (Select All on a very long page). 39 low findings not started.",
+ "status": "All 5 high, 20 medium and 10 low findings are fixed and merged. 4 more low findings and the camera and microphone problem are fixed in 4 draft pull requests. 1 low finding was fixed on the way (Select All on a very long page). 35 low findings not started.",
  "summaries": [
   "Not ready for a release: quoting can corrupt a drawing, a web page can write clips into a note without any click, and a reference in a Markdown note does nothing when selected. Behind these are medium faults in references (brackets in addresses, #/ routes, multi-line quotes), a share link that puts wikitext into notes, and cuts that split emoji; the rest is small polish. All of this was tested in Chromium with a stubbed web view, so the real native view on each platform, Android sharing, the real Tauri IPC and the tiddly.app build are still untested.",
   "Web browser is not ready for a release: I confirmed that web links in notes without a text reference are blocked by the wiki frame (all references on tiddly.app, and the source link of a picture clip in the app), and that ordinary page text or titles (\"\"\", &, !!) can break the note a quote or clip goes into. The list you already have also holds serious open items, such as quoting into a drawing and a page writing into the open note, which I did not re-test. All runs were in Chromium with a stubbed native view, so the native WebKit and WebView2 views, real phones and the live tiddly.app site remain untested.",
@@ -170,7 +170,7 @@
    "kind": "crash",
    "severity": "medium",
    "problem": "Cuts by UTF-16 units can leave a lone surrogate. In a reference this throws in encodeURIComponent and shows TiddlyWiki's red error. In a title it makes a note that the desktop IPC is expected to reject on every save.",
-   "proof": "Repeated: the red 'Uncaught URIError: URI malformed' dialog on a 59 'あ' plus U+20BB7 paragraph, and a new note whose 100-unit title ends in \\ud83d. The rejection by the real Tauri IPC was not run.",
+   "proof": "Repeated: the red 'Uncaught URIError: URI malformed' dialog on a 59 '\u3042' plus U+20BB7 paragraph, and a new note whose 100-unit title ends in \\ud83d. The rejection by the real Tauri IPC was not run.",
    "where": "src/wiki/plugins/tiddly-browser/page-text.ts:138-147; notes.ts:55; note-markup.ts:33; page-script.ts (name slice)",
    "fix": "One helper that cuts without splitting a surrogate pair (drop a trailing high or leading low surrogate), used at all these cuts.",
    "group": "browser-titles",
@@ -1344,7 +1344,7 @@
    "pr": 1395,
    "url": "https://github.com/tznc/tiddly/pull/1395",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Each clip also appears in the Inbox as an item full of base64"
    ]
@@ -1354,7 +1354,7 @@
    "pr": 1396,
    "url": "https://github.com/tznc/tiddly/pull/1396",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Quoting one of several identical lines marks and links the wrong one",
     "Clipping one column of a page references and highlights the other column too"
@@ -1365,7 +1365,7 @@
    "pr": 1397,
    "url": "https://github.com/tznc/tiddly/pull/1397",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "A $:/state tiddler in a wiki folder opens a web page at boot",
     "A half-typed address stays in the box while another page loads",
@@ -1378,7 +1378,7 @@
    "pr": 1398,
    "url": "https://github.com/tznc/tiddly/pull/1398",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "Search does not find quoted words such as '10:30' or 'JavaScript'"
    ]
@@ -1388,10 +1388,51 @@
    "pr": 1404,
    "url": "https://github.com/tznc/tiddly/pull/1404",
    "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
-   "status": "draft",
+   "status": "merged",
    "titles": [
     "A clip made within a moment of typing in the note is lost, though the status says 'Clip added'",
     "Renaming the chosen note silently switches the quote target"
+   ]
+  },
+  {
+   "branch": "claude/browser-media-block",
+   "pr": 1512,
+   "url": "https://github.com/tznc/tiddly/pull/1512",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "Web pages get the camera and microphone without a question on Mac, iPhone and iPad"
+   ]
+  },
+  {
+   "branch": "claude/browser-system-title",
+   "pr": 1513,
+   "url": "https://github.com/tznc/tiddly/pull/1513",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "A page title starting with $:/$:/ files the quote in the system area, where it is never saved"
+   ]
+  },
+  {
+   "branch": "claude/browser-marks",
+   "pr": 1514,
+   "url": "https://github.com/tznc/tiddly/pull/1514",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "Highlights never appear for late content on pages that keep changing",
+    "A very long page with a quote stutters while anything on it changes"
+   ]
+  },
+  {
+   "branch": "claude/browser-page-text",
+   "pr": 1515,
+   "url": "https://github.com/tznc/tiddly/pull/1515",
+   "gallery": "https://claude.ai/artifact/KvniZYMHYFh9kXRse4eZ6V",
+   "status": "draft",
+   "titles": [
+    "Text in web components or on an SVG page cannot be quoted, and nothing says why"
    ]
   }
  ],
