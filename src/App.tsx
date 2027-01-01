@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "./lib/utils";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "./components/dialog";
 import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import { openNotes } from "./NoteLinks";
@@ -288,47 +289,73 @@ type RecentWikisPickerModalProps = {
   isMutating: boolean;
 };
 
+/** Holds the keyboard while it is open, so the wiki behind it gets no shortcuts. */
 function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWikisPickerModalProps) {
-  if (wikis === null) {
-    return null;
-  }
-
+  // Focusing the wiki's frame again does not bring the cursor back to where it was inside.
+  const inWiki = useRef<HTMLElement | null>(null);
+  const rememberCursor = () => {
+    const frame = document.activeElement;
+    inWiki.current =
+      frame instanceof HTMLIFrameElement ? (frame.contentDocument?.activeElement as HTMLElement | null) : null;
+  };
+  const restoreCursor = () => {
+    // After the frame has the focus back. A question that the wiki shows by then keeps the focus.
+    window.setTimeout(() => {
+      const element = inWiki.current;
+      if (element?.ownerDocument.activeElement === element?.ownerDocument.body) element?.focus({ preventScroll: true });
+    });
+  };
+  const focusFirstWiki = (event: Event) => {
+    rememberCursor();
+    const first = (event.currentTarget as HTMLElement).querySelector<HTMLElement>("li button");
+    if (!first) return;
+    event.preventDefault();
+    first.focus();
+  };
+  const moveWithKeys = (event: KeyboardEvent<HTMLUListElement>) => {
+    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    const at = buttons.indexOf(event.target as HTMLButtonElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    buttons[next]?.focus();
+  };
   return (
-    <div
-      aria-labelledby="recent-wikis-picker-title"
-      aria-modal="true"
-      className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-      role="presentation"
-    >
-      <div className="w-full max-w-2xl rounded-3xl border border-border bg-card p-6 shadow-2xl" role="dialog">
+    <Dialog open={wikis !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="block rounded-3xl border border-border bg-card p-6 text-base shadow-2xl ring-0 sm:max-w-2xl"
+        showCloseButton={false}
+        onOpenAutoFocus={focusFirstWiki}
+        onCloseAutoFocus={restoreCursor}
+      >
         <header className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="mb-0 text-lg text-foreground" id="recent-wikis-picker-title">
-            Recent wikis
-          </h2>
-          <Button
-            aria-label="Close"
-            size="icon"
-            className="rounded-full text-muted-foreground"
-            onClick={onClose}
-            type="button"
-            variant="ghost"
-          >
-            <X aria-hidden />
-          </Button>
+          <DialogTitle asChild>
+            <h2 className="mb-0 text-lg text-foreground">Recent wikis</h2>
+          </DialogTitle>
+          <DialogClose asChild>
+            <Button
+              aria-label="Close"
+              size="icon"
+              className="rounded-full text-muted-foreground"
+              type="button"
+              variant="ghost"
+            >
+              <X aria-hidden />
+            </Button>
+          </DialogClose>
         </header>
-        {wikis.length === 0 ? (
+        {wikis?.length === 0 ? (
           <p className="leading-relaxed text-muted-foreground">No recent folders yet.</p>
         ) : (
-          <ul className="m-0 list-none space-y-3 p-0">
-            {wikis.map((wiki) => (
+          <ul className="m-0 list-none space-y-3 p-0" onKeyDown={moveWithKeys}>
+            {wikis?.map((wiki) => (
               <li key={wiki.id}>
                 <Button
                   className={cn(
                     "grid w-full justify-between gap-1 rounded-2xl border border-border",
                     "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none",
+                    "focus:border-ring focus:ring-3 focus:ring-ring/50",
                   )}
                   disabled={isMutating}
                   onClick={() => onPick(wiki.id)}
@@ -342,17 +369,14 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
           </ul>
         )}
         <footer className="mt-5 flex justify-end">
-          <Button
-            className="rounded-full px-4 py-2 text-sm text-muted-foreground"
-            onClick={onClose}
-            type="button"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
+          <DialogClose asChild>
+            <Button className="rounded-full px-4 py-2 text-sm text-muted-foreground" type="button" variant="ghost">
+              Cancel
+            </Button>
+          </DialogClose>
         </footer>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

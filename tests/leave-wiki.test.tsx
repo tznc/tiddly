@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
@@ -153,6 +154,54 @@ describe("changes made just before the wiki changes", () => {
     await session.user.click(within(list).getByRole("button", { name: new RegExp(displayName) }));
     await waitFor(() => expect(getAppState().currentWiki.rootPath).toBe(other.rootPath), { timeout: 4000 });
     expect(existsSync(noteIn(main))).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens Recent wikis with the keyboard in it, and gives the keyboard back on Escape", async () => {
+    const { main, session } = await openWithSubwiki();
+    const other = new TestWiki();
+    const { id, displayName } = (await openDesktopPath(other.rootPath)).currentWiki!;
+    await openDesktopPath(main);
+    const recent = [
+      { id: "main", displayName: "Main wiki", rootPath: main, platform: "desktop" },
+      { id, displayName, rootPath: other.rootPath, platform: "desktop" },
+    ];
+    const openListFromTheWiki = async () => {
+      act(() => session.iframe.focus());
+      await act(async () => emitEvent("open-recent-wikis", recent));
+      const list = await screen.findByRole("dialog", { name: "Recent wikis" });
+      await waitFor(() => expect(document.activeElement).toBe(within(list).getByRole("button", { name: /Main wiki/ })));
+    };
+    const user = userEvent.setup();
+
+    await openListFromTheWiki();
+    await user.keyboard("{Control>}k{/Control}{Meta>}k{/Meta}");
+    expect(session.iframeQueries.queryByRole("dialog")).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(session.iframe));
+
+    const field = session.iframeDoc.body.appendChild(session.iframeDoc.createElement("input"));
+    field.focus();
+    await openListFromTheWiki();
+    field.blur();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(session.iframeDoc.activeElement).toBe(field));
+
+    await openListFromTheWiki();
+    const focused = () => document.activeElement?.textContent;
+    await user.keyboard("{End}");
+    expect(focused()).toContain(other.rootPath);
+    await user.keyboard("{Home}{ArrowUp}");
+    expect(focused()).toContain("Main wiki");
+    await user.tab();
+    await user.tab();
+    expect(focused()).toBe("Cancel");
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+    await user.tab();
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => expect(getAppState().currentWiki.rootPath).toBe(other.rootPath), { timeout: 4000 });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
