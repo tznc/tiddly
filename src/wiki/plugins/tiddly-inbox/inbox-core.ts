@@ -117,6 +117,21 @@ export function listInboxTitles(wiki: InboxWiki): string[] {
   return newestFirst(wiki, titles);
 }
 
+/**
+ * `listInboxTitles(wiki).length` for the given notes, without the sort. `wakesAt` is when the first
+ * snoozed note is due back, which changes the count with no change to a note.
+ */
+export function countInbox(wiki: InboxWiki, titles: string[], nowIso: string): { count: number; wakesAt?: string } {
+  let count = 0;
+  let wakesAt: string | undefined;
+  for (const title of titles) {
+    if (isInboxCandidate(wiki, title, nowIso)) count += 1;
+    const until = String(wiki.getTiddler(title)?.fields?.[SNOOZE_UNTIL_FIELD] ?? "").trim();
+    if (isSnoozedUntilFuture(until, nowIso) && (!wakesAt || until < wakesAt)) wakesAt = until;
+  }
+  return { count, wakesAt };
+}
+
 export function listSnoozedTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
   const titles = wiki.filterTiddlers(NOTES).filter((title) => {

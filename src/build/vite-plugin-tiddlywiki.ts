@@ -534,6 +534,7 @@ const watchTargets = [
   zettelkastenSourceFile,
   orgSourceDir,
   workflowsSourceFile,
+  path.join(buildDir, "..", "wiki", "template-src", "shell-scans.ts"),
   shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
