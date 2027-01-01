@@ -357,7 +357,8 @@ describe("the toolbar stuck over a long note", () => {
     vi.unstubAllGlobals();
   });
 
-  const takesThePointer = () => toolbar.className.includes("group-focus-within/editor:pointer-events-auto");
+  const takesThePointer = () =>
+    toolbar.className.includes("[[class*='group/editor']:focus-within_&]:pointer-events-auto");
 
   it("looks under a toolbar below its box, and not above it", () => {
     Object.defineProperty(toolbar, "offsetTop", { value: 4 });
