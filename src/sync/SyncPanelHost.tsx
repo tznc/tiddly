@@ -120,7 +120,10 @@ export const SyncPanelHost = () => {
     listDevices: syncListDevices,
     unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
     listInvites: collabMyInvites,
-    safetyNumber: syncSafetyNumber,
+    safetyNumber: (userId) =>
+      syncSafetyNumber(userId).catch((error) => {
+        throw readable(error);
+      }),
     acceptInvite: collabAcceptInvite,
     enable: async () => {
       const saved: unknown = await command(syncEnable);

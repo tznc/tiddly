@@ -460,20 +460,24 @@ const Invites = ({ busy, run, actions }: StepProps) => {
   );
 };
 
-/** The number the owner compares before adding; nothing if the account cannot be read. */
+/** The number the owner compares before adding; nothing for an account with no sync identity. */
 const InviteNumber = ({ userId, actions }: { userId: string; actions: SyncPanelActions }) => {
   const [shown, setShown] = useState<[string, boolean] | null>(null);
+  const [failed, setFailed] = useState("");
   useEffect(() => {
     let live = true;
     actions.safetyNumber(userId).then(
       (found) => live && setShown(found),
-      () => {},
+      (reason) => live && setFailed(reason instanceof Error ? reason.message : String(reason)),
     );
     return () => {
       live = false;
     };
     // Once per visit; the host rebuilds `actions` on every render.
   }, [userId]);
+  if (failed && !failed.includes("has no identity")) {
+    return <p className="w-full text-muted-foreground text-xs">{failed}</p>;
+  }
   if (!shown) return null;
   const [number, differs] = shown;
   return (
