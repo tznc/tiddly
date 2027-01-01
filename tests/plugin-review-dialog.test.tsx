@@ -83,6 +83,18 @@ describe("PluginReviewDialog", () => {
     expect(approved).not.toHaveBeenCalled();
   });
 
+  it("stays quietly on the review when you say no in the app's own dialog", async () => {
+    await open("exports.a = 3");
+    await screen.findByText("No warning signs found");
+    const decline = vi.fn(() => Promise.reject("declined: you did not confirm"));
+    setCommandHandler("approve_plugin", decline);
+    await userEvent.click(button());
+    await waitFor(() => expect(decline).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button().disabled).toBe(false);
+    expect(approved).not.toHaveBeenCalled();
+  });
+
   it("does not keep checking a listed plugin that cannot be read", async () => {
     setCommandHandler("tw_get_tiddler", () => Promise.reject(new Error("gone")));
     render(<PluginScanStatus title={TITLE} />);

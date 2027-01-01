@@ -2,13 +2,16 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LiveError, LivePreview, LiveProvider } from "react-live";
 import * as kit from "@tiddly/ui-kit";
 import { createMemoryWiki, type HeightMessage, isShowMessage, rendersItself } from "@site/src/lib/kit-preview";
+import Flashcards from "./Flashcards";
 
 // What an example can use: every kit export, as a plugin gets from
 // require("$:/plugins/tiddly-app-ui/kit.js"), plus `kit` itself, React's hooks and
-// `wiki`, an in-memory stand-in for the widget's `this.wiki`.
+// `wiki`, an in-memory stand-in for the widget's `this.wiki`. `Flashcards` is for the docs of that
+// plugin (src/components/FlashcardExample).
 const scope = {
   ...kit,
   kit,
+  Flashcards,
   useState: kit.React.useState,
   useEffect: kit.React.useEffect,
   useRef: kit.React.useRef,

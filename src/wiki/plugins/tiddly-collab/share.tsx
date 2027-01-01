@@ -110,7 +110,8 @@ function ShareDialogBody({
       await action();
     } catch (reason) {
       if (errorText(reason).startsWith("not_linked:")) setNotSynced(true);
-      else setError(readable(reason));
+      // "declined": the user said no in the app's own dialog.
+      else if (!errorText(reason).startsWith("declined:")) setError(readable(reason));
     } finally {
       setBusy(false);
     }

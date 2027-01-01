@@ -908,8 +908,9 @@ describe("inbox integration", () => {
     expect(iframeQueries.queryByRole("button", { name: /^Show more/ })).toBeNull();
   });
 
-  it("redraws once for each click, and not for a change that does not concern it", async () => {
+  it("redraws once for each click, and not for a change that does not concern it, apart from saves", async () => {
     const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    vi.spyOn($tw.syncer, "processTaskQueue").mockReturnValue(undefined);
     manyNotes($tw, 120);
     $tw.wiki.addTiddler({ title: "Filed", text: "a", tag: "archive" });
     await show();
@@ -934,6 +935,9 @@ describe("inbox integration", () => {
     $tw.wiki.addTiddler({ title: "$:/state/tab", text: "1" });
     $tw.wiki.addTiddler({ title: "Filed", text: "b", tag: "archive" });
     $tw.wiki.addTiddler({ title: "Draft of 'Note 003'", "draft.of": "Note 003", text: "y" });
+    const saveWithNewDate = (title: string) =>
+      $tw.wiki.addTiddler({ ...$tw.wiki.getTiddler(title).fields, modified: new Date() });
+    saveWithNewDate("Note 005");
     await settle();
     expect(seen.redraws).toBe(0);
 

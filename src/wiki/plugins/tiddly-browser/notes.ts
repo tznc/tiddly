@@ -1,4 +1,5 @@
 /** Notes about web pages in the live wiki. */
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { clipMarkup, findRefs } from "./note-markup";
 import { pageKey, trimHalves } from "./page-ref";
 
@@ -15,7 +16,12 @@ declare const $tw: {
     getModificationFields(): Fields;
   };
   Tiddler: new (...parts: (Fields | undefined)[]) => unknown;
+  hooks: {
+    addHook(name: string, hook: Hook): void;
+    removeHook(name: string, hook: Hook): void;
+  };
 };
+type Hook = (next: { fields: Fields }, old: { fields: Fields }) => unknown;
 
 export type CitingNote = { title: string; refs: string[] };
 
@@ -69,6 +75,8 @@ const noteTitle = (pageTitle: string): string => {
 /** Adds what `markup` returns for the note's type at the end of the note. "" starts a note named after the page. */
 export const addToNote = (note: string, pageTitle: string, markup: (type: string) => string): string => {
   const { wiki, Tiddler } = $tw;
+  // An open editor holds what was just typed, and would write it over the addition.
+  globalThis.dispatchEvent?.(new Event(SAVE_NOW_EVENT));
   const title = note || wiki.generateNewTitle(noteTitle(pageTitle));
   if (!takesText(title)) throw new Error(`${title} is not a text note`);
   // Text goes into the draft of a note that is being edited, or saving the draft would lose it.
@@ -95,3 +103,17 @@ export const addClip = (note: string, pageTitle: string, png: string, ref: strin
 export const lastNavigation = (): string => String($tw.wiki.getTiddler("$:/HistoryList")?.fields.text ?? "");
 
 export const isInRiver = (title: string): boolean => $tw.wiki.getTiddlerList("$:/StoryList").includes(title);
+
+/** Calls `follow` for each note that is renamed, until the returned function runs. */
+export const onRename = (follow: (from: string, to: string) => void): (() => void) => {
+  // A saved draft is named by "draft.of", and a rename elsewhere by the old note.
+  const hook: Hook = (next, old) => {
+    const from = String(old.fields["draft.of"] ?? old.fields.title);
+    const to = String(next.fields.title);
+    if (from !== to) follow(from, to);
+    return next;
+  };
+  const names = ["th-renaming-tiddler", "th-saving-tiddler"];
+  for (const name of names) $tw.hooks.addHook(name, hook);
+  return () => names.forEach((name) => $tw.hooks.removeHook(name, hook));
+};

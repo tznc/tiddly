@@ -93,7 +93,9 @@ export const SyncPanel = ({
     try {
       await action();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      const message = reason instanceof Error ? reason.message : String(reason);
+      // The user said no in the app's own dialog.
+      if (!message.startsWith("declined:")) setError(message);
     } finally {
       setBusy(false);
     }

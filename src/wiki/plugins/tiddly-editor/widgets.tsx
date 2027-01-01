@@ -5,6 +5,8 @@ import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } fro
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote } from "./Editor";
+import { offerCompletion } from "./completion-menu";
+import { readNames } from "./completion-names";
 import { drawLikeEditor } from "./drawn";
 import { addressFor, targetTitle } from "./note-links";
 import { lockReading, READING_CLASSES } from "./reading";
@@ -178,6 +180,7 @@ class TiddlyEditorWidget extends BaseWidget {
   editorText = "";
   // The type the editor was built for: Markdown and wikitext notes need different editors.
   type: unknown;
+  stopCompletion: (() => void) | undefined;
   /** True while the user types in the note's plain source. */
   sourceOpen = false;
 
@@ -206,6 +209,8 @@ class TiddlyEditorWidget extends BaseWidget {
       lockReading(container);
     }
 
+    if (!readonly) this.stopCompletion = offerCompletion(container, readNames);
+
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
     if (!note) {
       this.addEventListeners([{ type: "tm-tiddly-source", handler: this.onSourceButton }]);
@@ -216,7 +221,10 @@ class TiddlyEditorWidget extends BaseWidget {
       this.renderChildren(container, null);
       // Not on a page of the app, whose lists React draws.
       if (!title.startsWith("$:/")) drawLikeEditor(container);
-      if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
+      if (this.sourceOpen) {
+        container.addEventListener("keydown", this.onSourceKey);
+        container.querySelector("textarea")?.setAttribute("data-complete", "|");
+      }
       return;
     }
 
@@ -317,6 +325,7 @@ class TiddlyEditorWidget extends BaseWidget {
 
   // The base destroy() calls this, then removes the container.
   onDestroy(): void {
+    this.stopCompletion?.();
     this.root?.unmount();
     this.root = undefined;
   }

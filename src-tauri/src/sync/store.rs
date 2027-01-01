@@ -20,7 +20,7 @@ use super::{text, trash};
 
 pub type StoreResult<T> = Result<T, String>;
 
-const TOMBSTONE: &str = "";
+pub const TOMBSTONE: &str = "";
 /// Clock of the last whole-value `text` write (binary tiddlers). It shows
 /// until a text history has a newer edit.
 const WHOLE_TEXT: &str = "\u{1}text";
@@ -359,7 +359,7 @@ pub fn text_floor(conn: &Connection, wiki_root: &str, title: &str) -> StoreResul
     Ok(clocks.get(TOMBSTONE).max(clocks.get(WHOLE_TEXT)).copied())
 }
 
-fn field_clocks(
+pub fn field_clocks(
     conn: &Connection,
     wiki_root: &str,
     title: &str,
