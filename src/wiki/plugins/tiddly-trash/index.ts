@@ -99,6 +99,8 @@ interface TrashManager extends WidgetInstance {
   selected: Record<string, boolean>;
   search: HTMLInputElement;
   list: HTMLElement;
+  /** The intro, or "Empty trash" while two or more notes are ticked. */
+  toolbar: HTMLElement;
   renderList(container: HTMLElement): void;
 }
 
@@ -483,9 +485,11 @@ TrashManagerWidget.prototype.render = function (this: TrashManager, parent, next
   this.search.type = "search";
   this.search.placeholder = "Search trash";
   this.search.setAttribute("aria-label", "Search trash");
+  this.toolbar = document.createElement("div");
+  this.toolbar.className = "tiddly-trash-manager-toolbar";
   this.list = document.createElement("div");
   this.search.oninput = () => this.renderList(this.list);
-  container.append(this.search, this.list);
+  container.append(this.toolbar, this.search, this.list);
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
   this.renderList(this.list);
@@ -524,6 +528,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   const reason = (key: string) =>
     query && !noteMatches(key) ? `matches card “${short(String(cardMatch(key)?.title))}”` : "";
   container.replaceChildren();
+  this.toolbar.replaceChildren();
 
   const mkBtn = (label: string, onClick: () => void, danger?: boolean) => {
     const b = document.createElement("button");
@@ -541,10 +546,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
     return b;
   };
-
-  const toolbar = document.createElement("div");
-  toolbar.className = "tiddly-trash-manager-toolbar";
-  toolbar.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
 
   const selectedTitles = () => shown.filter((t) => self.selected[t]);
 
@@ -573,14 +574,17 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     () => void confirmDelete(`Delete ${countOf(titles)} in the trash?`, "Empty trash", titles),
     true,
   );
-  toolbar.appendChild(emptyTrash);
+  const intro = document.createElement("p");
+  intro.textContent =
+    "Items below are removed from the wiki until you restore them. Tick rows to restore or delete several at once.";
 
   /** Updates what depends on the ticks, without a rebuild that would lose the focus and the scroll. */
   const relabels: ((count: number) => void)[] = [];
   const showTicks = () => {
     const count = selectedTitles().length;
-    // Hidden, not removed, so that the list stays under the pointer.
+    // Both in one place, and hidden, not removed, so that the list stays under the pointer.
     emptyTrash.style.visibility = count > 1 ? "" : "hidden";
+    intro.style.visibility = count > 1 ? "hidden" : "";
     for (const relabel of relabels) relabel(count);
   };
 
@@ -612,7 +616,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     return;
   }
 
-  container.appendChild(toolbar);
+  this.toolbar.append(intro, emptyTrash);
 
   if (!shown.length) {
     showTicks();

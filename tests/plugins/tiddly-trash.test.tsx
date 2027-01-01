@@ -609,6 +609,7 @@ describe("trash integration", () => {
     await user.click(within(dialog).getByRole("button", { name: "Empty trash" }));
     await iframeQueries.findByText("Trash is empty.");
     expect(iframeQueries.queryByRole("button", { name: "Empty trash" })).toBeNull();
+    expect(iframeQueries.queryByText(/^Items below/)).toBeNull();
 
     await waitFor(() => {
       expect(Verifier.tiddlerContains(trashTidPath(), "body of")).toBeFalsy();
@@ -647,6 +648,20 @@ describe("trash integration", () => {
     await tick(session, "Memo");
     expect(empty()).toBeNull();
     expect(session.iframeDoc.activeElement?.getAttribute("aria-label")).toBe("Select “Memo”");
+  });
+
+  it("shows Empty trash in the place of the intro, so that neither leaves a gap", async () => {
+    const session = await openTrashWith(["Draft", "Memo"]);
+    const { iframeQueries, iframeWin } = session;
+    const intro = iframeQueries.getByText(/^Items below/);
+    const shown = () => iframeWin.getComputedStyle(intro).visibility !== "hidden";
+    await tick(session, "Draft");
+    expect(shown()).toBe(true);
+    await tick(session, "Memo");
+    expect(shown()).toBe(false);
+    expect(iframeQueries.getByRole("button", { name: "Empty trash" }).parentElement).toBe(intro.parentElement);
+    await tick(session, "Memo");
+    expect(shown()).toBe(true);
   });
 
   it("restores every ticked note from any of them, and a note that is not ticked alone", async () => {

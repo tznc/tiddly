@@ -148,6 +148,18 @@ a {
   }
 }
 
+/* The intro and "Empty trash" take turns in one place. */
+.tiddly-trash-manager-toolbar {
+  display: grid;
+  align-items: center;
+  justify-items: start;
+}
+
+.tiddly-trash-manager-toolbar > * {
+  grid-area: 1 / 1;
+  margin: 0 0 12px;
+}
+
 /* The Trash search field looks like the shadcn Input. */
 .tiddly-trash-manager input[type="search"] {
   width: 100%;
