@@ -1,4 +1,4 @@
-import { BookOpenIcon, PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
+import { BookOpenIcon, PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon, UserIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
@@ -23,12 +23,20 @@ import {
 } from "./lib/api";
 import { importFiles, readTiddlers } from "./file-import";
 import ImportDialog from "./ImportDialog";
-import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
+import {
+  isFeatureAvailable,
+  isFeatureEnabled,
+  PREVIEW_FEATURES,
+  type PreviewFeatureId,
+  setFeatureEnabled,
+} from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import { PluginScanStatus } from "./PluginScan";
 import PublishPluginDialog from "./PublishPluginDialog";
 import { RequiresPlugin } from "./RequiresPlugin";
 import RegistryDialog from "./RegistryDialog";
+import { AccountSettings } from "./sync/AccountSettings";
+import { supabase } from "./sync/auth";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
 interface PluginRow {
@@ -48,7 +56,7 @@ export interface ConvertedNotes {
 
 interface SettingsDialogProps {
   open: boolean;
-  /** The tab to show when the dialog opens; Plugins by default. */
+  /** The tab to show when the dialog opens; the first one by default. */
   tab?: string;
   onOpenChange: (open: boolean) => void;
   /** Called with the new disabled set after a toggle; the wiki must reload to apply it. */
@@ -94,7 +102,7 @@ const installedRows = (list: PluginList, unapproved: Set<string>): PluginRow[] =
 
 const SettingsDialog = ({
   open,
-  tab = "plugins",
+  tab = supabase ? "account" : "plugins",
   onOpenChange,
   onPluginsChanged,
   onStorageChanged,
@@ -222,6 +230,11 @@ const SettingsDialog = ({
             <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
             <DialogDescription className="sr-only">Settings for this wiki.</DialogDescription>
             <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0 max-sm:flex-row! max-sm:flex-wrap max-sm:justify-start">
+              {supabase && (
+                <SettingsTab value="account" icon={<UserIcon />}>
+                  Account
+                </SettingsTab>
+              )}
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
               </SettingsTab>
@@ -328,6 +341,10 @@ const SettingsDialog = ({
             <PaneHeader title="AI" description="Tiddly AI hosted models, or your own API keys." />
             {open && current === "ai" && <AiSettings />}
           </TabsContent>
+          <TabsContent value="account" className={paneClass}>
+            <PaneHeader title="Account" description="Your Tiddly account and its cloud wikis." />
+            <AccountSettings onLeave={() => onOpenChange(false)} />
+          </TabsContent>
         </Tabs>
         <RegistryDialog
           open={browsing}
@@ -380,7 +397,7 @@ const SettingsTab = ({ value, icon, children }: SettingsTabProps) => (
 
 const PaneHeader = ({ title, description }: { title: string; description: string }) => (
   <header className="flex flex-col gap-1 pr-8">
-    <h2 className="text-base font-semibold">{title}</h2>
+    <h2 className="font-[family-name:var(--font-display)] text-base font-medium">{title}</h2>
     <p className="text-sm text-muted-foreground">{description}</p>
   </header>
 );
@@ -508,6 +525,7 @@ interface PluginRowItemProps {
 
 const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPublish }: PluginRowItemProps) => {
   const id = useId();
+  const desktopOnly = row.preview !== undefined && !isFeatureAvailable(row.preview);
   return (
     <li>
       <Card size="sm" className="h-full">
@@ -519,6 +537,11 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
             {row.preview && (
               <Badge variant="secondary" className="ml-2">
                 Preview
+              </Badge>
+            )}
+            {desktopOnly && (
+              <Badge variant="outline" className="ml-2">
+                Desktop only
               </Badge>
             )}
             <p className="text-xs text-muted-foreground">{row.description}</p>
@@ -576,7 +599,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
                 id={id}
                 size="sm"
                 checked={enabled}
-                disabled={busy}
+                disabled={busy || desktopOnly}
                 onCheckedChange={(checked) => onToggle(row.title, checked)}
               />
             )}

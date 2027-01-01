@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
+import { confirmInWiki } from "../lib/confirm";
 import { onShellMessage } from "../lib/messages";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Button } from "../components/ui/button";
@@ -13,6 +14,7 @@ import {
 } from "../components/ui/dialog";
 import { Field, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
+import { Switch } from "../components/ui/switch";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import {
   type Draft,
@@ -22,6 +24,7 @@ import {
   draftStatus,
   type DraftWiki,
   foreignName,
+  listDamaged,
   listDrafts,
   newDraft,
   otherVersion,
@@ -33,15 +36,30 @@ import {
 } from "./drafts";
 import { CodeEditor } from "./editor";
 import type { LeaveWiki } from "../../template-src/leave-wiki";
-import { buildWorkshopPack, innerTiddlers, slugify, widgetName, type WorkshopDraft } from "./pack";
+import {
+  buildWorkshopPack,
+  extraTitles,
+  innerTiddlers,
+  pageTitle,
+  slugify,
+  widgetName,
+  withoutTiddlers,
+  type WorkshopDraft,
+} from "./pack";
 import { addFiles, Console, FilesPanel, NAME_LIMIT, nameOf, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
+import { OPEN_PLUGIN_TITLE } from "./shared";
 import { statusLabel, TurnOn } from "./turn-on";
 
 export interface WorkshopStore {
   /** Whether the wiki still loads. Until then a draft can be missing here. */
   loading: () => boolean;
   drafts: () => Draft[];
+  /** Drafts that cannot be read, by slug, with their text. */
+  damaged: () => ReturnType<typeof listDamaged>;
+  copyText: (text: string) => void;
+  /** Deletes a draft that cannot be read. Its plugin stays. */
+  removeDamaged: (slug: string) => void;
   create: (name: string, tag?: string) => Draft;
   /** The saved text of a draft, to notice when another window or a sync changed it. */
   saved: (slug: string) => string | undefined;
@@ -52,6 +70,10 @@ export interface WorkshopStore {
   /** The installed plugin and its mark, when it did not come from this draft. */
   other: (draft: Draft) => { plugin: WorkshopDraft; mark: string } | null;
   save: (draft: Draft) => void;
+  /** Code in the installed plugin that the editor does not show, until the user chooses to keep it. */
+  extras: (draft: Draft) => string[];
+  keepExtras: (draft: Draft) => void;
+  removeExtras: (draft: Draft) => void;
   /** Writes the draft to the app at once. The wiki does that a moment after a save, which a reload would cut off. */
   write: (draft: Draft) => Promise<unknown>;
   /** The name of an installed plugin under this draft's tag that the workshop did not make. */
@@ -65,6 +87,8 @@ export interface WorkshopStore {
   hasKit: () => boolean;
   /** The plugin that the user turned on just before the wiki reloaded. It is told once. */
   takeTurnedOn: () => Draft | null;
+  /** The plugin whose page the user came from, to open its code. It is told once. */
+  takeAsked: () => Draft | null;
   pack: (draft: Draft) => ReturnType<typeof buildWorkshopPack>;
   /** Saves the draft and its pack, and asks the app to review the plugin. */
   turnOn: (draft: Draft, pack: ReturnType<typeof buildWorkshopPack>) => Promise<void>;
@@ -117,6 +141,12 @@ const markTurnedOn = (value: string | null) => {
   }
 };
 
+/** The hidden code the user chose to keep. Not in the wiki, where an import could bring the choice along. */
+const KEPT_KEY = "tiddly.workshop.kept:";
+
+/** Of the wiki's own tools: SHA-256, because a crafted pack must not match a choice the user made. */
+declare const $tw: { utils: { sha256: (text: string) => string; copyToClipboard: (text: string) => void } };
+
 /** What the app shell gives the wiki: the bridge, and the plugins this wiki booted with. */
 interface Shell {
   __TW_TAURI_BRIDGE__?: {
@@ -124,6 +154,12 @@ interface Shell {
   };
   __TIDDLY_BOOT_PLUGINS__?: Record<string, string>[];
 }
+
+// Both outlast a store: the widget makes a new one each time the wiki changes.
+/** By the fields of the pack, which the wiki replaces and never changes: a large pack is read once. */
+const readExtras = new WeakMap<object, { titles: string[]; mark: string }>();
+/** Choices made here, for when the browser cannot store one. */
+const kept = new Map<string, string>();
 
 /** Drafts kept as tiddlers in the user's wiki. `sync` reads back what the app saved. */
 export const wikiStore = (
@@ -144,6 +180,26 @@ export const wikiStore = (
     const fields = draftFields(draft);
     await shell.__TW_TAURI_BRIDGE__?.tw_put_tiddler(fields.title, fields);
   };
+  const extraTitlesOf = (slug: string) => {
+    const fields = wiki.getTiddler(packTitleOf(slug))?.fields;
+    const pack = packFields(wiki, slug);
+    if (!fields || !pack) return { titles: [], mark: "" };
+    let read = readExtras.get(fields);
+    if (!read) {
+      const titles = extraTitles(pack, slug);
+      let mark = "";
+      if (titles.length > 0) {
+        const { tiddlers = {} } = JSON.parse(pack.text) as { tiddlers?: Record<string, unknown> };
+        const code = JSON.stringify(titles.map((title) => [title, tiddlers[title]]));
+        // A digest: the code itself can be larger than the browser stores.
+        mark = `${code.length}-${$tw.utils.sha256(code)}`;
+      }
+      read = { titles, mark };
+      readExtras.set(fields, read);
+    }
+    return read;
+  };
+  const hasKit = () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-ui")?.fields.text !== "yes";
   const foreign = ({ slug }: Draft) => foreignName(packFields(wiki, slug));
   /** The widget stays registered until a restart, which must not come before the deletion is saved. */
   const restart = async () => {
@@ -160,7 +216,30 @@ export const wikiStore = (
   };
   return {
     loading,
+    extras: ({ slug }) => {
+      const { titles, mark } = extraTitlesOf(slug);
+      return kept.get(slug) === mark || localStorage.getItem(KEPT_KEY + slug) === mark ? [] : titles;
+    },
+    keepExtras: ({ slug }) => {
+      const { mark } = extraTitlesOf(slug);
+      kept.set(slug, mark);
+      try {
+        localStorage.setItem(KEPT_KEY + slug, mark);
+      } catch {
+        // The choice then lasts until the wiki reloads.
+      }
+    },
+    removeExtras: ({ slug }) => {
+      const pack = packFields(wiki, slug);
+      if (pack) wiki.addTiddler(withoutTiddlers(pack, slug, extraTitlesOf(slug).titles));
+    },
     drafts: () => listDrafts(wiki),
+    damaged: () => listDamaged(wiki),
+    copyText: (text) => $tw.utils.copyToClipboard(text),
+    removeDamaged: (slug) => {
+      // A sync can have repaired it while the question was open.
+      if (listDamaged(wiki).some((draft) => draft.slug === slug)) wiki.deleteTiddler(DRAFT_PREFIX + slug);
+    },
     saved: (slug) => savedDraft(wiki, slug),
     mark: ({ slug }) => {
       const pack = packFields(wiki, slug);
@@ -203,15 +282,22 @@ export const wikiStore = (
     },
     status: (draft) => {
       const disabled = wiki.getTiddler(`$:/config/Plugins/Disabled/${packTitleOf(draft.slug)}`)?.fields.text === "yes";
-      return draftStatus(draft, packFields(wiki, draft.slug), running(draft), disabled);
+      const status = draftStatus(draft, packFields(wiki, draft.slug), running(draft), disabled);
+      return status === "on" && !hasKit() ? "kit" : status;
     },
     isOn: (draft) => running(draft) !== undefined,
-    hasKit: () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-ui")?.fields.text !== "yes",
+    hasKit,
     takeTurnedOn: () => {
       const slug = turnedOnSlug(shell.__TIDDLY_BOOT_PLUGINS__);
       markTurnedOn(null);
       const draft = listDrafts(wiki).find((candidate) => candidate.slug === slug);
       return draft && running(draft) === packFields(wiki, draft.slug)?.text ? draft : null;
+    },
+    takeAsked: () => {
+      const page = wiki.getTiddler(OPEN_PLUGIN_TITLE)?.fields.text;
+      if (!page) return null;
+      wiki.deleteTiddler(OPEN_PLUGIN_TITLE);
+      return listDrafts(wiki).find(({ slug }) => pageTitle(slug) === page) ?? null;
     },
     pack: (draft) => buildWorkshopPack(draft, packFields(wiki, draft.slug)),
     turnOn: async (draft, pack) => {
@@ -230,6 +316,9 @@ export const wikiStore = (
 
 /** Quiet time after the last change before a draft is saved. */
 export const SAVE_DELAY_MS = 500;
+
+/** Time between two saves. Each one writes the plugin's files too: this keeps it to about 1 MB a second. */
+const saveGap = ({ assets }: Draft) => assets.reduce((sum, { text }) => sum + text.length, 0) / 1000;
 
 const TABS = [
   ["code", "Code"],
@@ -251,8 +340,10 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
   const unsaved = useRef<Draft | null>(null);
   const seen = useRef(store.saved(initial.slug));
   const latest = useRef(draft);
+  const savedAt = useRef(-Infinity);
   const save = (next: Draft) => {
     store.save(next);
+    savedAt.current = Date.now();
     seen.current = store.saved(next.slug);
     unsaved.current = null;
   };
@@ -287,7 +378,8 @@ const useAutosave = (initial: Draft, store: WorkshopStore) => {
   // Every render: the page renders again when a draft changes in the wiki.
   useEffect(() => void follow());
   useEffect(() => {
-    const timer = window.setTimeout(() => flush.current(), SAVE_DELAY_MS);
+    const wait = Math.max(SAVE_DELAY_MS, savedAt.current + saveGap(draft) - Date.now());
+    const timer = window.setTimeout(() => flush.current(), wait);
     return () => window.clearTimeout(timer);
   }, [draft]);
   /** The unsaved draft that is already kept as a second one, so that leaving twice keeps it once. */
@@ -419,11 +511,20 @@ const Workspace = ({
   const [fileErrors, setFileErrors] = useState<string[]>([]);
   const preview = useLivePreview(draft);
   const { problem, state } = preview;
+  // The user allowed the network for the code they had here, not for what another window or a sync put in its place.
+  useEffect(() => preview.allowNetwork(false), [revision]);
   const foreign = store.foreign(draft);
   const reason =
     foreign === null
       ? blockedReason(preview, store.hasKit())
       : `“${foreign}” is another plugin with the tag <$${widgetName(draft.slug)}/>. It stays as it is.`;
+  // A plugin that is on was approved with what it holds, and one made elsewhere stays as it is.
+  const extras = foreign !== null || ["on", "kit"].includes(store.status(draft)) ? [] : store.extras(draft);
+  const [, setChoice] = useState(0);
+  const choose = (choice: (draft: Draft) => void) => {
+    choice(draft);
+    setChoice((n) => n + 1);
+  };
   const [isWelcome, setWelcome] = useState(isTurnedOn);
 
   const add = async (files: File[]) => {
@@ -473,7 +574,7 @@ const Workspace = ({
         void add(Array.from(event.dataTransfer.files));
       }}
     >
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 [&_button]:whitespace-nowrap max-md:[&_button]:min-h-[44px] max-md:[&_button]:px-2">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 [&_button]:whitespace-nowrap max-md:[&_button:not([role=switch])]:min-h-[44px] max-md:[&_button:not([role=switch])]:px-2">
         <Button
           variant="ghost"
           onClick={() => {
@@ -492,10 +593,14 @@ const Workspace = ({
         <Button variant="ghost" onClick={preview.restart}>
           Restart preview
         </Button>
+        <label className="flex cursor-pointer items-center gap-2 px-2 text-sm max-md:min-h-[44px]">
+          <Switch checked={preview.hasNetwork} onCheckedChange={preview.allowNetwork} />
+          Allow network
+        </label>
         <TurnOn
           draft={draft}
           status={store.status}
-          ready={!problem && !conflict && !other && !reason && preview.isShown}
+          ready={!problem && !conflict && !other && extras.length === 0 && !reason && preview.isShown}
           reason={reason}
           turnOn={async (current) => {
             flush();
@@ -561,6 +666,20 @@ const Workspace = ({
           ]}
         >
           Another version of this plugin was installed after this draft. Which one do you want to edit?
+        </Notice>
+      )}
+      {!conflict && extras.length > 0 && (
+        <Notice
+          actions={[
+            ["Remove it", () => choose(store.removeExtras)],
+            ["Keep it", () => choose(store.keepExtras)],
+          ]}
+        >
+          This plugin also contains code that the editor does not show:{" "}
+          <code className="break-all">
+            {extras.map((title) => title.replace(`${packTitleOf(draft.slug)}/`, "")).join(", ")}
+          </code>
+          .
         </Notice>
       )}
       {/* Below md the panes keep their height and the page scrolls, so the preview does not shrink to a strip. */}
@@ -668,6 +787,10 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
     setTurnedOn(draft.slug);
     setOpen(draft);
   }, [loading]);
+  useEffect(() => {
+    const asked = loading ? null : store.takeAsked();
+    if (asked) setOpen(asked);
+  });
   const [, repaint] = useState(0);
   useEffect(() => {
     if (!loading) return;
@@ -697,6 +820,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const needsTag = name.trim() !== "" && slugify(name) === slugify("");
 
   const drafts = store.drafts();
+  const damaged = store.damaged();
   const foreign = deleting && store.foreign(deleting);
   return (
     <section aria-label="Plugin workshop" className="mx-auto flex w-full max-w-[800px] flex-col gap-6 text-foreground">
@@ -746,7 +870,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           {failure}
         </p>
       )}
-      {drafts.length > 0 && (
+      {drafts.length + damaged.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 max-md:[&_button]:min-h-[44px]">
           {drafts.map((draft) => (
             <li key={draft.slug} className="flex items-center gap-2 rounded-md border border-border p-2">
@@ -761,6 +885,34 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
                 Edit
               </Button>
               <Button variant="ghost" aria-label={`Delete ${nameOf(draft)}`} onClick={() => setDeleting(draft)}>
+                Delete
+              </Button>
+            </li>
+          ))}
+          {damaged.map(({ slug, text }) => (
+            <li key={`damaged ${slug}`} className="flex items-center gap-2 rounded-md border border-border p-2">
+              <div className="min-w-0 flex-1 px-1">
+                <div className="truncate text-sm font-medium">{slug}</div>
+                <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Badge className="shrink-0">Cannot be read</Badge>
+                  <span>Its file is damaged. Copy the text to keep your code, then delete the draft.</span>
+                </div>
+              </div>
+              <Button aria-label={`Copy the text of ${slug}`} onClick={() => store.copyText(text)}>
+                Copy text
+              </Button>
+              <Button
+                variant="ghost"
+                aria-label={`Delete the draft of ${slug}`}
+                onClick={async () => {
+                  const isSure = await confirmInWiki({
+                    title: `Delete the draft of “${slug}”?`,
+                    text: "This deletes the text that is left of it. You cannot undo it.",
+                    action: "Delete draft",
+                  });
+                  if (isSure) store.removeDamaged(slug);
+                }}
+              >
                 Delete
               </Button>
             </li>

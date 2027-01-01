@@ -45,9 +45,12 @@ class CiteWidget extends BaseWidget {
     this.computeAttributes();
     this.execute();
     const source = this.getAttribute("source", "");
-    const span = document.createElement("span");
+    const span = this.document.createElement("span");
     span.className = "tiddly-cite";
     span.textContent = source;
+    // Exports read the items and the source here (tiddly-docs/citations.ts): the text can be a cached one.
+    span.setAttribute("data-source", source);
+    span.setAttribute("data-items", this.getAttribute("items", "[]"));
     parent.insertBefore(span, nextSibling);
     this.domNodes.push(span);
     this.span = span;
@@ -67,7 +70,7 @@ class CiteWidget extends BaseWidget {
       getTiddlerText(title: string, fallback?: string): string;
       getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     };
-    if (!api?.cite_render) {
+    if (!api?.cite_render || this.document.isTiddlyWikiFakeDom) {
       const cached = cachedIntext(
         items,
         (title) => wiki.getTiddler(title)?.fields["cite-intext"] as string | undefined,

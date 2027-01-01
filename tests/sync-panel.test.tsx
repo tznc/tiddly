@@ -59,6 +59,12 @@ describe("SyncPanel", () => {
     expect(screen.queryByText(/waiting to upload/)).toBeNull();
   });
 
+  it("names the file that sync waits for", () => {
+    renderPanel(withStatus({ linkedWikiId: "w1", unreadableFile: "tiddlers/A.tid" }));
+    expect(screen.getByText("Sync waits because tiddlers/A.tid cannot be read.")).toBeTruthy();
+    expect(screen.getByText("Sync paused")).toBeTruthy();
+  });
+
   it("signs in with Google in the browser", async () => {
     const { a, user } = renderPanel(withStatus({ signedIn: false, keysReady: false }));
     expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
@@ -136,6 +142,9 @@ describe("SyncPanel", () => {
     const unlinks = screen.getAllByRole("button", { name: "Unlink" });
     expect(unlinks).toHaveLength(1);
     await user.click(unlinks[0]);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(unlinks[0]));
+    await user.click(unlinks[0]);
     expect(await screen.findByText(/can no longer read anything written after this/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Unlink device" }));
     expect(a.unlinkDevice).toHaveBeenCalledWith("d-old");
@@ -170,6 +179,18 @@ describe("SyncPanel", () => {
     await user.click(screen.getByRole("button", { name: "Approve" }));
     expect(a.approveLink).toHaveBeenCalledWith("abcd efgh jkmn");
     expect(await screen.findByText("Device linked. It can now sync your wikis.")).toBeTruthy();
+  });
+
+  it("says nothing when you say no to linking in the app's own dialog", async () => {
+    const a = actions();
+    a.approveLink = vi.fn(() => Promise.reject(new Error("declined: you did not confirm")));
+    const { user } = renderPanel(withStatus({ linkedWikiId: "w1" }), a);
+    await user.click(screen.getByRole("button", { name: "Link a new device" }));
+    await user.type(screen.getByLabelText("Code shown on the new device"), "abcd efgh jkmn");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(a.approveLink).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Device linked. It can now sync your wikis.")).toBeNull();
   });
 
   it("turns sync on for the open wiki", async () => {

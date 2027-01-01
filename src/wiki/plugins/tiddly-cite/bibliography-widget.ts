@@ -26,61 +26,79 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class BibliographyWidget extends BaseWidget {
   private titles: string[] = [];
-  private reload?: () => Promise<void>;
+  private container!: HTMLElement;
+  private latest?: object;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
-    const wiki = this.wiki as TwWiki;
-    const container = document.createElement("div");
-    container.className = "tiddly-bibliography";
-    parent.insertBefore(container, nextSibling);
-    this.domNodes.push(container);
+    this.container = this.document.createElement("div");
+    this.container.className = "tiddly-bibliography";
+    parent.insertBefore(this.container, nextSibling);
+    this.domNodes.push(this.container);
+    this.update();
+  }
 
-    const show = (entries: string[]) =>
-      container.replaceChildren(
-        ...entries.map((html) => {
-          const entry = document.createElement("div");
-          entry.className = "tiddly-bibliography-entry";
-          entry.append(...safeCiteHtml(html));
-          return entry;
-        }),
-      );
+  /** Fills the list. The old entries stay until the new ones are ready, so the page does not jump. */
+  private update(): void {
+    const wiki = this.wiki as TwWiki;
+    const page = this.document;
+    const run = {};
+    this.latest = run;
+    const show = (entries: string[]) => {
+      if (this.latest !== run) return;
+      const nodes = entries.map((html) => {
+        const entry = page.createElement("div");
+        entry.className = "tiddly-bibliography-entry";
+        for (const node of safeCiteHtml(html, page)) entry.appendChild(node);
+        return entry;
+      });
+      // TiddlyWiki's fake DOM has no `replaceChildren`, and renders only once, into an empty container.
+      if (page.isTiddlyWikiFakeDom) for (const node of nodes) this.container.appendChild(node);
+      else this.container.replaceChildren(...nodes);
+    };
     const cached = (title: string) => wiki.getTiddler(title)?.fields["cite-entry"] as string | undefined;
 
     const reference = this.getAttribute("entry", "");
     if (reference) {
       this.titles = [reference];
+      this.container.setAttribute("data-groups", JSON.stringify([[{ key: reference.replace(/^@/, "") }]]));
       const html = cached(reference);
-      if (html) show([html]);
+      show(html ? [html] : []);
       return;
     }
     const filter = this.getAttribute("filter", "");
     this.titles = filter ? wiki.filterTiddlers(filter, this) : [this.getVariable("currentTiddler")];
     const groups = bibliographyGroups(this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""));
-    if (groups.length === 0) return;
+    // Exports read a filtered list here (tiddly-docs/citations.ts).
+    if (filter) this.container.setAttribute("data-groups", JSON.stringify(groups));
+    if (groups.length === 0) {
+      show([]);
+      return;
+    }
 
     const showCached = () => {
       const keys = groups.flat().map((item) => item.key);
       show(cachedEntries(keys, (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined));
     };
     const api = citeBridge();
-    if (!api?.cite_render) {
+    if (!api?.cite_render || this.document.isTiddlyWikiFakeDom) {
       showCached();
       return;
     }
     const style = (wiki.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
-    this.reload = () =>
-      api.cite_render!(
+    api
+      .cite_render(
         groups,
         style || undefined,
         savedReferences(
           groups.flat().map((item) => item.key),
           (title) => wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
         ),
-      ).then(({ bibliography }) => show(bibliography.map((entry) => entry.html)));
-    this.reload().catch(showCached);
+      )
+      .then(({ bibliography }) => show(bibliography.map((entry) => entry.html)))
+      .catch(showCached);
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
@@ -89,13 +107,12 @@ class BibliographyWidget extends BaseWidget {
       changedAttributes.filter ||
       changedAttributes.entry ||
       changedTiddlers[STYLE_CONFIG] ||
+      changedTiddlers[LIBRARY_STATE] ||
       this.titles.some((title) => changedTiddlers[title])
     ) {
-      this.refreshSelf();
+      this.update();
       return true;
     }
-    // In place: a list that empties while it loads would move the page on each window focus.
-    if (changedTiddlers[LIBRARY_STATE]) void this.reload?.().catch(() => undefined);
     return false;
   }
 }

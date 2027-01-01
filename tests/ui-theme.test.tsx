@@ -24,7 +24,6 @@ const writeDuskPack = (wiki: TestWiki) => {
 };
 
 const styles = (doc: Document) => [...doc.querySelectorAll("style")].map((style) => style.textContent).join("\n");
-const toggle = (doc: Document) => doc.querySelector('[aria-label^="Switch to"]');
 
 /* The theme picked for a wiki applies to the wiki iframe and to the React shell around it. */
 describe("ui theme", () => {
@@ -60,7 +59,7 @@ describe("ui theme", () => {
     expect(document.documentElement.dataset.tiddlyTheme).toBeUndefined();
   }, 30000);
 
-  it("applies the selected style of the Tiddly theme and keeps the light/dark toggle", async () => {
+  it("applies the selected style of the Tiddly theme", async () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
     await twPutTiddler(STYLE_CONFIG_TITLE, { text: tiddlyStyleTitle("sepia") });
@@ -69,10 +68,9 @@ describe("ui theme", () => {
 
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("sepia"));
     await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("sepia"));
-    expect(toggle(iframeDoc)).not.toBeNull();
   }, 30000);
 
-  it("applies a custom theme's style and its only color scheme, and hides the toggle", async () => {
+  it("applies a custom theme's style and its only color scheme", async () => {
     localStorage.setItem(THEME_MODE_STORAGE_KEY, "true");
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
@@ -87,8 +85,8 @@ describe("ui theme", () => {
 
     await waitFor(() => expect(styles(iframeDoc)).toContain(".dusk-ember-probe"));
     await waitFor(() => expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true));
+    await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
     await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="header:search"]')).not.toBeNull());
-    expect(toggle(iframeDoc)).toBeNull();
     const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText: (title: string) => string } } }).$tw;
     expect(tw.wiki.getTiddlerText("$:/theme")).toBe(DUSK);
 

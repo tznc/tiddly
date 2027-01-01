@@ -69,7 +69,7 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
     await waitFor(() => expect(saved()).toContain("</div>\nmore\n\nend"));
 
     await newLine("transclusion");
-    await field('input[placeholder="Tiddler title"]');
+    await field('input[placeholder="Note title"]');
     await user.keyboard("Slash");
 
     await newLine("widget");
@@ -126,6 +126,18 @@ describe("fields of macro, widget, HTML and embed blocks", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(isFormOpen()).toBe(false);
     expect(saved()).toBe("{{Tasks}}\n\nEnd.");
+  });
+
+  it("leaves a click on a summary to its details, and opens the HTML from the rest of the block", async () => {
+    const { editor, user, field } = await openNote(
+      "Details",
+      "<details open>\n<summary>More</summary>\n\nHidden\n</details>\n\nEnd.",
+    );
+    await user.click(await waitFor(() => within(editor).getByText("More")));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(editor.querySelector("[data-form]") === null).toBe(true);
+    await user.click(editor.querySelector('[data-block="htmlBlock"]')!);
+    await field("textarea");
   });
 
   it("takes back a block that was just inserted with undo", async () => {

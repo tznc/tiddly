@@ -13,8 +13,9 @@ const savedFiles = (page: Page) =>
         open.onsuccess = () => {
           const db = open.result;
           if (!db.objectStoreNames.contains("wiki")) return resolve("");
-          const get = db.transaction("wiki").objectStore("wiki").get("files");
-          get.onsuccess = () => resolve((get.result as string | undefined) ?? "");
+          const range = IDBKeyRange.bound("files", "files0", false, true);
+          const get = db.transaction("wiki").objectStore("wiki").getAll(range);
+          get.onsuccess = () => resolve(JSON.stringify(get.result));
         };
         open.onerror = () => resolve("");
       }),
@@ -54,7 +55,7 @@ test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) =>
   await capture(page, {
     name: `try-storage-03-note-after-reload-${info.project.name}`,
     expectations: [
-      `After a reload the All list shows "Untitled" with its body "${NOTE}" and "Showing 2 of 2 notes".`,
+      `After a reload the All list shows "Untitled" with its body "${NOTE}" and "2 of 2 notes".`,
       'The header reads "Unsaved wiki"; nothing asks the user to sign in or pick a folder.',
     ],
   });

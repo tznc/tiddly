@@ -5,6 +5,7 @@ import {
   STORE_LINKS,
   detectPlatform,
   listPlatforms,
+  pickedPlatform,
   publishedVersion,
   releaseAssets,
 } from "./downloads.ts";
@@ -169,4 +170,10 @@ test("disables the store links until the listings go live, and puts them last", 
       .filter((p) => !p.preview)
       .every((p) => p.installers.every((i) => !i.disabled)),
   );
+});
+
+test("pickedPlatform reads a known platform from the query string", () => {
+  assert.equal(pickedPlatform("?platform=windows"), "windows");
+  assert.equal(pickedPlatform("?platform=beos"), null);
+  assert.equal(pickedPlatform(""), null);
 });

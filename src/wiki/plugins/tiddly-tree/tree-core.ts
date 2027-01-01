@@ -16,7 +16,6 @@
  */
 
 export const TREE_ROOT_TAG = "$:/tags/TreeRoot" as const;
-export const TREE_VIEW_TITLE = "$:/plugins/tiddly-tree/ui/TreeView" as const;
 
 export const TREE_PARENT_FIELD = "tree-parent" as const;
 export const TREE_ROOT_FIELD = "tree-root" as const;
@@ -52,6 +51,32 @@ export function buildNodeMap(tiddlers: readonly NodeTiddlerLike[]): TreeNodeMap 
     nodes[t.title] = { parent, root, order: parseOrder(t.fields[TREE_ORDER_FIELD]) };
   }
   return nodes;
+}
+
+/**
+ * Gives every card a place: one whose parents never lead to the tree goes in the first column. That is a card whose
+ * parent is gone (it can be in Trash), or one card of a circle of parents, which keeps the others under it.
+ */
+export function rehomeLost(nodes: TreeNodeMap, rootTitle: string): void {
+  // A tree that names itself as its tree is not a card of its own.
+  delete nodes[rootTitle];
+  const placed = new Set([rootTitle]);
+  for (const title of Object.keys(nodes)) {
+    const walk = new Set<string>();
+    let current = title;
+    while (!placed.has(current) && !walk.has(current)) {
+      walk.add(current);
+      if (!nodes[nodes[current].parent]) nodes[current].parent = rootTitle;
+      current = nodes[current].parent;
+    }
+    if (!placed.has(current)) {
+      const steps = [...walk];
+      // The first by name, so the same card is on top each time.
+      const [top] = steps.slice(steps.indexOf(current)).sort();
+      nodes[top].parent = rootTitle;
+    }
+    for (const card of walk) placed.add(card);
+  }
 }
 
 /** Children of every card in `parents`, grouped in the order of `parents`. One pass over the tree. */

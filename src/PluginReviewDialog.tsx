@@ -92,6 +92,8 @@ const PluginReviewDialog = ({ title, onClose, onDecline, onApproved }: PluginRev
       onApproved();
       onClose();
     } catch (err) {
+      // The user said no in the app's own dialog, so the review just stays.
+      if (String(err).startsWith("declined:")) return;
       const latest = await pluginReview(title).catch(() => null);
       if (!latest || latest.hash === review.hash) {
         setError(String(err));

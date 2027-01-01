@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -83,16 +83,27 @@ describe("a refused name", () => {
     expect(list()).toEqual(["Book hotel", "Some note 2", "Untitled 2"]);
   });
 
-  it.each([
-    ["Escape", (line: HTMLElement) => fireEvent.keyDown(line, { key: "Escape" })],
-    ["blur", (line: HTMLElement) => fireEvent.blur(line)],
-  ])("restores the old words on %s", (_, leave) => {
+  it("restores the old words on Escape", () => {
     open();
     const line = type("Some note", 0);
     enter(line);
-    leave(line);
+    fireEvent.keyDown(line, { key: "Escape" });
     expect(line.value).toBe("Book hotel");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["a click on another line", 1, 0, () => act(() => lines()[0].focus())],
+    ["ArrowUp", 1, 0, (line: HTMLElement) => fireEvent.keyDown(line, { key: "ArrowUp" })],
+    ["ArrowDown", 0, 1, (line: HTMLElement) => fireEvent.keyDown(line, { key: "ArrowDown" })],
+  ])("keeps the words and the message after %s", (_, from, to, leave) => {
+    open();
+    const line = type("Some note", from);
+    leave(line);
+    expect(document.activeElement).toBe(lines()[to]);
+    expect(line.value).toBe("Some note");
+    expect(screen.getByRole("alert").textContent).toBe(taken("Some note"));
+    expect(list()).toEqual(["Book hotel", "Untitled"]);
   });
 
   it.each(["Call [[Anna]] today", "[[Anna]] and [[Bo]]", "Anna]]", "[[[[Anna]]]]", "[[ ]]"])(
@@ -186,6 +197,12 @@ describe("a line typed as [[name]]", () => {
   });
 });
 
+const made = { "outline-made": "yes" };
+const shortcut = { ctrlKey: true, shiftKey: true };
+const reload = () => {
+  cleanup();
+  open();
+};
 const inTrash = (title: string) =>
   Object.keys(JSON.parse(String(tw.wiki.getTiddler("$:/TiddlyTrash")?.fields.text ?? '{"items":{}}')).items).includes(
     title,
@@ -196,16 +213,47 @@ const clear = (index: number, modifier: { ctrlKey?: boolean; shiftKey?: boolean 
 
 describe("removing a line", () => {
   it.each<[string, Record<string, string>]>([
-    ["a custom field", { price: "90" }],
+    ["text", { text: "my essay" }],
+    ["a journal tag", { text: "dear diary", tags: "Journal" }],
+    ["a tag, fields and a note that cites it", { tags: "Reference", price: "9" }],
     ["a card in its tree", {}],
-  ])("puts a linked note with only %s in Trash", (what, fields) => {
-    tw.wiki.addTiddler({ title: "Anna", ...fields });
-    if (what === "a card in its tree") tw.wiki.addTiddler({ title: "Card", "tree-root": "Anna" });
+  ])("only unlinks an existing note with %s", (_, fields) => {
+    tw.wiki.addTiddler({ title: "Essay", ...fields });
+    tw.wiki.addTiddler({ title: "Card", "tree-root": "Essay", "zettel-source": "Essay" });
+    for (const modifier of [{}, shortcut]) {
+      open();
+      fireEvent.keyDown(type("[[Essay]]"), { key: "Tab" });
+      reload();
+      clear(1, modifier);
+      expect(list("Book hotel")).toEqual([]);
+      expect(tw.wiki.getTiddler("Essay")).toBeDefined();
+      expect(inTrash("Essay")).toBe(false);
+      cleanup();
+      tw.wiki.addTiddler({ title: "Root", list: "[[Book hotel]] Untitled" });
+      tw.wiki.addTiddler({ title: "Untitled" });
+    }
+  });
+
+  it.each([{}, shortcut])("puts a note the outline made in Trash, after a reload too (%o)", (modifier) => {
+    open();
+    enter(lines()[0]);
+    fireEvent.change(lines()[1], { target: { value: "Anna" } });
+    fireEvent.blur(lines()[1]);
+    tw.wiki.addTiddler({ ...(tw.wiki.getTiddler("Anna")?.fields as Record<string, string>), text: "hi" });
+    reload();
+    clear(1, modifier);
+    expect(list()).toEqual(["Book hotel", "Untitled"]);
+    expect(inTrash("Anna")).toBe(true);
+  });
+
+  it("keeps a note the outline made once a line links it by name", () => {
+    tw.wiki.addTiddler({ title: "Anna", text: "hi", ...made });
     open();
     fireEvent.blur(type("[[Anna]]"));
+    reload();
     clear(1);
     expect(list()).toEqual(["Book hotel"]);
-    expect(inTrash("Anna")).toBe(true);
+    expect(inTrash("Anna")).toBe(false);
   });
 
   const elsewhere: [string, Record<string, string>][] = [
@@ -234,6 +282,7 @@ describe("removing a line", () => {
   });
 
   it("removes a blank note that only the story list names", () => {
+    tw.wiki.addTiddler({ title: "Book hotel", ...made });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "[[Book hotel]]" });
     open();
     clear(0);
@@ -257,4 +306,17 @@ it("leaves a named note its sub-lines when the line becomes a link", () => {
   expect(list("Book hotel")).toEqual(["Pay"]);
   expect(list("Some note")).toEqual(["Sub one"]);
   expect(values()).toEqual(["Some note", "Sub one", ""]);
+});
+
+it("keeps the unwritten names in a linked note's list", () => {
+  tw.wiki.addTiddler({ title: "Shopping", list: "[[not written yet]] eggs" });
+  tw.wiki.addTiddler({ title: "Root", list: "[[Book hotel]] Untitled later" });
+  open();
+  fireEvent.keyDown(type("[[Shopping]]"), { key: "Tab" });
+  fireEvent.keyDown(lines()[1], { key: "Enter", ctrlKey: true });
+  expect(list("Shopping")).toEqual(["not written yet", "eggs"]);
+  expect(list()).toContain("later");
+  enter(lines()[1]);
+  fireEvent.keyDown(lines()[2], { key: "Tab" });
+  expect(list("Shopping")).toEqual(["Untitled", "not written yet", "eggs"]);
 });

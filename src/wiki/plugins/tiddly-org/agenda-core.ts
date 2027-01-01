@@ -11,6 +11,7 @@ import {
   isDoneKeyword,
   parseTimestamp,
   PRIORITY_FIELD,
+  type Repeater,
   SCHEDULED_FIELD,
   shiftDate,
   type Timestamp,
@@ -50,12 +51,22 @@ const WARNING_UNIT_DAYS = { h: 0, d: 1, w: 7, m: 30, y: 365 } as const;
 /** Steps a repeating date forward; bounded so a bad repeater can't loop forever. */
 const MAX_STEPS = 5000;
 
+/** A repeat at or before the first one on or after `from`, so that old dates need no walk. */
+const repeatsBefore = (start: string, { value, unit }: Repeater, from: string): number => {
+  if (unit === "h" || value <= 0 || from <= start) return 0;
+  if (unit === "d" || unit === "w") return Math.ceil(daysBetween(start, from) / (value * (unit === "w" ? 7 : 1)));
+  const month = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  // One earlier, as a month's overflow can put a repeat in the month after its own.
+  return Math.max(0, Math.floor((month(from) - month(start)) / (value * (unit === "y" ? 12 : 1))) - 1);
+};
+
 /** Every date in [from, to] on which `ts` occurs. */
 const occurrences = (ts: Timestamp, from: string, to: string): string[] => {
   const out: string[] = [];
   const rep = ts.repeater;
-  let date = ts.date;
-  for (let n = 1; n <= MAX_STEPS && date <= to; n++) {
+  const skipped = rep ? repeatsBefore(ts.date, rep, from) : 0;
+  let date = rep && skipped ? shiftDate(ts.date, skipped * rep.value, rep.unit) : ts.date;
+  for (let n = skipped + 1; n <= skipped + MAX_STEPS && date <= to; n++) {
     if (date >= from) out.push(date);
     if (!rep || rep.unit === "h" || rep.value <= 0) break;
     // Counted from the first date: stepping from the last one would carry a month's overflow forward.
@@ -131,16 +142,16 @@ export const buildAgenda = (items: AgendaItem[], opts: AgendaOptions): AgendaDay
   }));
 };
 
+const dayCount = (days: number): string => `${days} ${days === 1 ? "day" : "days"}`;
+
 /** Short label shown before an entry, in the spirit of Org's agenda leaders. */
 export const entryLabel = (entry: AgendaEntry): string => {
-  const days = Math.abs(entry.daysDelta);
   switch (entry.kind) {
     case "scheduled-overdue":
-      return `Sched. ${days} d. ago`;
+      return `Scheduled ${dayCount(-entry.daysDelta)} ago`;
     case "deadline-overdue":
-      return `${days} d. ago`;
     case "deadline-upcoming":
-      return `In ${days} d.`;
+      return deadlineLabel(entry);
     default:
       return entry.time ?? (entry.kind === "deadline" ? "Deadline" : "Scheduled");
   }
@@ -166,6 +177,6 @@ export const deadlineWarnings = (
     .entries.filter((e) => e.kind.startsWith("deadline"))
     .sort((a, b) => a.daysDelta - b.daysDelta || a.title.localeCompare(b.title));
 
-/** "Due in 3 d." style text for a deadline warning shown outside the agenda. */
+/** "Due in 3 days" style text for a deadline that is past or ahead. */
 export const deadlineLabel = ({ daysDelta: d }: AgendaEntry): string =>
-  d < 0 ? `Overdue by ${-d} d.` : d === 0 ? "Due today" : d === 1 ? "Due tomorrow" : `Due in ${d} d.`;
+  d < 0 ? `Overdue by ${dayCount(-d)}` : d === 0 ? "Due today" : d === 1 ? "Due tomorrow" : `Due in ${dayCount(d)}`;

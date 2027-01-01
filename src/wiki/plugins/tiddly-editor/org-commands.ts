@@ -13,7 +13,9 @@ import {
   toFloating,
   TODO_KEYWORDS_CONFIG,
 } from "../tiddly-org/todo-actions";
+import { showTaskNotice } from "../tiddly-org/task-notice";
 import { readUnwrittenNote, writeUnwrittenNote } from "../unwritten-note";
+import { mountDatePicker } from "./date-picker";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -52,56 +54,44 @@ export const runOrgCommand = (title: string, command: OrgCommand, date?: string)
   if (!fields) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   const patch = orgCommandPatch(command, fields, seq, toFloating(new Date()), date);
-  if (tiddler) $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+  if (tiddler) {
+    $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
+    showTaskNotice(title, tiddler.fields);
+  }
   // A blank journal day has no note yet. Clearing a date there must not make one.
   else if (Object.values(patch).some((value) => value !== undefined))
     writeUnwrittenNote($tw, title, String(fields.text ?? ""), patch);
 };
 
-/** A small date popover at the cursor; Set writes the field, Clear removes it. */
+let closeDatePicker = () => {};
+
+/** A calendar at the cursor. Choosing a day writes the field, Clear removes it. */
 export const openDatePicker = (
-  at: { left: number; bottom: number },
+  at: { left: number; top: number; bottom: number },
   title: string,
   field: "scheduled" | "deadline",
   done: () => void,
 ): void => {
-  document.querySelector(".tiddly-org-date-picker")?.remove();
-  const current = String($tw.wiki.getTiddler(title)?.fields[field] ?? "");
-  const form = document.createElement("form");
-  form.className =
-    "tiddly-org-date-picker fixed z-[9999] flex items-center gap-1 rounded-[10px] border border-border bg-popover p-1.5 text-[13px] shadow-lg";
-  form.setAttribute("aria-label", field === "deadline" ? "Deadline" : "Scheduled");
-  form.style.top = `${at.bottom + 6}px`;
-  form.style.left = `${at.left}px`;
-  const input = document.createElement("input");
-  input.type = "date";
-  input.setAttribute("aria-label", field === "deadline" ? "Deadline date" : "Scheduled date");
-  input.value = DATE.exec(current)?.[0] ?? toFloating(new Date()).slice(0, 10);
-  const button = (label: string) => {
-    const el = document.createElement("button");
-    el.type = label === "Set" ? "submit" : "button";
-    el.textContent = label;
-    el.className = "cursor-pointer rounded-[6px] border border-border bg-transparent px-2 py-0.5";
-    return el;
-  };
-  const set = button("Set");
-  const clear = button("Clear");
-  const close = (date?: string) => {
-    if (date !== undefined) runOrgCommand(title, field, date);
-    form.remove();
-    done();
-  };
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    close(input.value);
+  closeDatePicker();
+  const day = DATE.exec(String($tw.wiki.getTiddler(title)?.fields[field] ?? ""))?.[0];
+  const unmount = mountDatePicker({
+    at,
+    label: field === "deadline" ? "Deadline" : "Scheduled",
+    selected: day ? new Date(`${day}T00:00`) : undefined,
+    onPick: (date) => {
+      runOrgCommand(title, field, date);
+      closeDatePicker();
+      done();
+    },
+    onClose: (leave) => {
+      closeDatePicker();
+      if (!leave) done();
+    },
   });
-  clear.addEventListener("click", () => close(""));
-  form.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") close();
-  });
-  form.append(input, set, clear);
-  document.body.appendChild(form);
-  input.focus();
+  closeDatePicker = () => {
+    closeDatePicker = () => {};
+    unmount();
+  };
 };
 
 export const ORG_SLASH_IDS = ["todo", "schedule", "deadline", "priority"] as const;
@@ -109,10 +99,10 @@ type OrgSlashId = (typeof ORG_SLASH_IDS)[number];
 
 export const orgSlashItems = (title: string) => {
   const titles: Record<OrgSlashId, string> = {
-    todo: "TODO",
-    schedule: "Schedule",
-    deadline: "Deadline",
-    priority: "Priority",
+    todo: "Make this note a TODO",
+    schedule: "Schedule…",
+    deadline: "Set deadline…",
+    priority: "Cycle priority",
   };
   const icons = { todo: SquareCheck, schedule: CalendarDays, deadline: CalendarClock, priority: Flag };
   return ORG_SLASH_IDS.map((id) => ({

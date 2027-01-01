@@ -1,7 +1,8 @@
 import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
+import { DateField } from "../components/date-field";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
@@ -39,6 +40,8 @@ import {
 } from "../tiddly-reminders/reminders-core";
 import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
+const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-reminders/ui/CalendarReminders";
+
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
   listEventTitles(): string[];
@@ -49,6 +52,8 @@ export interface CalendarWikiAdapter {
   /** Writes `fields` over those of the note `from`, and saves the result as `title`. */
   saveTiddler(title: string, fields: Record<string, string>, from?: string): void;
   deleteTiddler(title: string): void;
+  /** Points links in other notes at a renamed event. */
+  relinkTiddler(from: string, to: string): void;
   navigate(title: string): void;
   /** True once after the New… menu asks for an event. */
   takeNewRequest(): boolean;
@@ -100,20 +105,80 @@ function loadEvents(wiki: CalendarWikiAdapter): CalendarEvent[] {
 interface EventFormState {
   title: string;
   date: string;
+  /** The last day of the event. */
+  endDate: string;
   startTime: string;
   endTime: string;
   allDay: boolean;
   location: string;
   description: string;
   source: string;
+  /** The times the dialog last filled in on its own, to tell them from the user's. */
+  filled?: Pick<EventFormState, "startTime" | "endTime">;
 }
 
-export function blankForm(dayKey?: string): EventFormState {
+const DAY_MS = 86_400_000;
+
+/** Calendar-day arithmetic in UTC, so DST and two-digit years do not shift it. */
+function addDays(dayKey: string, days: number): string {
+  const time = Date.parse(dayKey) + days * DAY_MS;
+  return Number.isNaN(time) ? dayKey : new Date(time).toISOString().slice(0, 10);
+}
+
+type EventStart = Pick<EventFormState, "date" | "startTime">;
+
+/** Wall-clock time as if it were UTC, for the same reason as `addDays`. */
+const wallTime = (date: string, time: string) => Date.parse(`${date}T${time}Z`);
+
+/** Moves the start and takes the end along. `fromTime` is the last complete start time. */
+export function moveStart(form: EventFormState, next: Partial<EventStart>, fromTime = form.startTime): EventFormState {
+  const moved = { ...form, ...next };
+  const shift = wallTime(moved.date, moved.startTime) - wallTime(form.date, fromTime);
+  const end = wallTime(form.endDate, form.endTime) + shift;
+  if (Number.isNaN(end)) {
+    const days = (Date.parse(moved.date) - Date.parse(form.date)) / DAY_MS;
+    return { ...moved, endDate: addDays(form.endDate, days) };
+  }
+  const [endDate, endTime] = new Date(end).toISOString().split("T") as [string, string];
+  return { ...moved, endDate, endTime: endTime.slice(0, 5) };
+}
+
+const TIME_KEYS = ["date", "endDate", "startTime", "endTime", "allDay"] as const;
+
+const sameTimes = (a: EventFormState, b: EventFormState) => TIME_KEYS.every((k) => a[k] === b[k]);
+
+/** An all-day event can end on the day it starts; a timed one must end later. */
+function endsTooEarly(form: EventFormState): boolean {
+  if (form.allDay) return form.endDate < form.date;
+  const end = `${form.endDate}T${form.endTime || form.startTime || "10:00"}`;
+  return end <= `${form.date}T${form.startTime || "09:00"}`;
+}
+
+/** Today starts at the next full hour, at latest 23:00; other days at 09:00. */
+function defaultTimes(date: string): Pick<EventFormState, "startTime" | "endTime"> {
+  const now = new Date();
+  if (date !== formatDayKeyLocal(now)) return { startTime: "09:00", endTime: "10:00" };
+  const hour = Math.min(now.getHours() + 1, 23);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return { startTime: `${pad(hour)}:00`, endTime: hour === 23 ? "23:59" : `${pad(hour + 1)}:00` };
+}
+
+/** Sets the date of a new event. Times the user has not changed follow it. */
+export function withDate(form: EventFormState, date: string): EventFormState {
+  const untouched = form.startTime === form.filled?.startTime && form.endTime === form.filled.endTime;
+  if (!untouched) return moveStart(form, { date });
+  const filled = defaultTimes(date);
+  return { ...moveStart(form, { date }), ...filled, filled };
+}
+
+export function blankForm(dayKey = formatDayKeyLocal(new Date())): EventFormState {
+  const filled = defaultTimes(dayKey);
   return {
     title: "",
-    date: dayKey ?? formatDayKeyLocal(new Date()),
-    startTime: "09:00",
-    endTime: "10:00",
+    date: dayKey,
+    endDate: dayKey,
+    ...filled,
+    filled,
     allDay: false,
     location: "",
     description: "",
@@ -129,9 +194,13 @@ function localTime(value: string): string {
 }
 
 export function formFromEvent(event: CalendarEvent): EventFormState {
+  const date = event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start);
+  // An all-day end is the day after the last one.
+  const endDate = event.allDay ? addDays(event.end.slice(0, 10), -1) : dayKeyForEvent(event.end);
   return {
     title: event.title,
-    date: event.allDay ? event.start.slice(0, 10) : dayKeyForEvent(event.start),
+    date,
+    endDate: endDate > date ? endDate : date,
     startTime: event.allDay ? "09:00" : localTime(event.start) || "09:00",
     endTime: event.allDay ? "10:00" : localTime(event.end) || "10:00",
     allDay: event.allDay,
@@ -144,8 +213,8 @@ export function formFromEvent(event: CalendarEvent): EventFormState {
 export function formToDraft(form: EventFormState, previous?: CalendarEvent | null): CalendarEventDraft {
   const title = form.title.trim() || "Untitled event";
   const before = previous ? formFromEvent(previous) : null;
-  // An untouched time keeps its stored form: UTC marker, seconds, end date.
-  if (previous && before && (["date", "startTime", "endTime", "allDay"] as const).every((k) => form[k] === before[k])) {
+  // An untouched time keeps its stored form: UTC marker, seconds.
+  if (previous && before && sameTimes(form, before)) {
     return {
       title,
       start: previous.start,
@@ -157,13 +226,10 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
     };
   }
   if (form.allDay) {
-    const start = form.date;
-    const end = new Date(`${form.date}T00:00:00`);
-    end.setDate(end.getDate() + 1);
     return {
       title,
-      start,
-      end: formatDayKeyLocal(end),
+      start: form.date,
+      end: addDays(form.endDate, 1),
       allDay: true,
       location: form.location.trim(),
       description: form.description,
@@ -173,7 +239,7 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
   return {
     title,
     start: `${form.date}T${form.startTime || "09:00"}:00`,
-    end: `${form.date}T${form.endTime || form.startTime || "10:00"}:00`,
+    end: `${form.endDate}T${form.endTime || form.startTime || "10:00"}:00`,
     allDay: false,
     location: form.location.trim(),
     description: form.description,
@@ -185,6 +251,8 @@ interface EventDialogProps {
   open: boolean;
   form: EventFormState;
   isEditing: boolean;
+  /** The form as it opened on an existing event, or null for a new one. */
+  opened: EventFormState | null;
   error: string | null;
   onChange: (form: EventFormState) => void;
   onCancel: () => void;
@@ -196,19 +264,28 @@ function EventDialog({
   open,
   form,
   isEditing,
+  opened,
   error,
   onChange,
   onCancel,
   onSubmit,
   onDelete,
 }: EventDialogProps): ReactElement {
+  const lastTime = useRef(form.startTime);
+  const changeStart = (next: Partial<EventStart>) => {
+    // The time field reads "" while it is half typed.
+    lastTime.current = form.startTime || lastTime.current;
+    onChange(moveStart(form, next, lastTime.current));
+  };
+  // Untouched times keep their stored values, which can be in order when their clock times are not (autumn DST).
+  const invalid = !(opened && sameTimes(form, opened)) && endsTooEarly(form);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
         </DialogHeader>
-        <form className="flex min-h-0 flex-col" onSubmit={onSubmit}>
+        <form className="flex min-h-0 flex-col" onSubmit={(e) => (invalid ? e.preventDefault() : onSubmit(e))}>
           <DialogBody className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-title">
@@ -235,44 +312,57 @@ function EventDialog({
 
             <div className="flex gap-2">
               <div className="flex-1">
-                <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-date">
-                  Date
-                </label>
-                <Input
-                  id="cal-date"
-                  type="date"
-                  required
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Starts</span>
+                <DateField
+                  label="Starts"
+                  onChange={(date) => (isEditing ? changeStart({ date }) : onChange(withDate(form, date)))}
                   value={form.date}
-                  onChange={(e) => onChange({ ...form, date: e.currentTarget.value })}
                 />
               </div>
               {!form.allDay && (
-                <>
-                  <div className="flex-1">
-                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
-                      Start
-                    </label>
-                    <Input
-                      id="cal-start"
-                      type="time"
-                      value={form.startTime}
-                      onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
-                      End
-                    </label>
-                    <Input
-                      id="cal-end"
-                      type="time"
-                      value={form.endTime}
-                      onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
-                    />
-                  </div>
-                </>
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
+                    Start time
+                  </label>
+                  <Input
+                    id="cal-start"
+                    type="time"
+                    value={form.startTime}
+                    onChange={(e) => changeStart({ startTime: e.currentTarget.value })}
+                  />
+                </div>
               )}
             </div>
+
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <span className="mb-1 block text-xs font-semibold text-muted-foreground">Ends</span>
+                <DateField
+                  label="Ends"
+                  min={form.date}
+                  onChange={(endDate) => onChange({ ...form, endDate })}
+                  value={form.endDate}
+                />
+              </div>
+              {!form.allDay && (
+                <div className="flex-1">
+                  <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
+                    End time
+                  </label>
+                  <Input
+                    id="cal-end"
+                    type="time"
+                    value={form.endTime}
+                    onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
+                  />
+                </div>
+              )}
+            </div>
+            {invalid ? (
+              <p role="alert" className="text-xs text-destructive">
+                End must be after start
+              </p>
+            ) : null}
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-location">
@@ -509,15 +599,27 @@ function ReminderCard({
         </button>
         <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground @lg:h-5">
           {item.overdue ? (
-            <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
+            <Badge className="border-transparent bg-destructive/15 text-destructive">
+              {item.kind === "deadline" ? reminderWhen(item) : "Overdue"}
+            </Badge>
           ) : null}
           {item.kind === "reminder" && item.recurring ? <RepeatIcon aria-label="Repeats" className="shrink-0" /> : null}
-          <span>{reminderWhen(item)}</span>
+          {item.kind === "deadline" && item.overdue ? null : <span>{reminderWhen(item)}</span>}
         </div>
       </div>
     </Card>
   );
 }
+
+/**
+ * A reload makes new objects, so a card is drawn again only when a value in them differs. JSON leaves the handlers
+ * out: a card keeps the old ones, so they must not read state.
+ */
+const sameCard = (before: object, after: object) => JSON.stringify(before) === JSON.stringify(after);
+const DrawnEventCard = memo(EventCard, sameCard);
+const DrawnReminderCard = memo(ReminderCard, sameCard);
+
+export const timeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function ViewHost({ title, mount }: { title: string; mount: CalendarWikiAdapter["mountView"] }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
@@ -583,6 +685,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   );
   const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
   const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
+  const deadlineCount = reminderItems.filter((item) => item.kind === "deadline").length;
 
   const toggleReminderDone = (id: string) => {
     const store = wiki.readReminders();
@@ -594,7 +697,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   };
 
   const openReminderItem = (item: CalendarItem) => {
-    const reminder = item.kind === "reminder" ? reminderStore.items[item.id] : undefined;
+    const reminder = item.kind === "reminder" ? wiki.readReminders().items[item.id] : undefined;
     if (reminder) setEditingReminder(reminder);
     else if (item.linkedTiddler) wiki.navigate(item.linkedTiddler);
   };
@@ -603,7 +706,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder: ReminderV1 =
       editingReminder && editingReminder !== "new"
-        ? editReminder(editingReminder, text, schedule)
+        ? editReminder(editingReminder, text, schedule, new Date())
         : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
     wiki.writeReminders(upsertReminder(store, reminder));
     setEditingReminder(null);
@@ -636,14 +739,18 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const draft = formToDraft(form);
     const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
     wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
+    return null;
   };
 
-  /** Writes only what the user changed in the form; false when the event is gone. */
-  const updateEvent = (from: string): boolean => {
+  /** Writes only what the user changed in the form. Returns why it saved nothing, or null. */
+  const updateEvent = (from: string): string | null => {
     const event = parseCalendarEvent(from, wiki.getFields(from) ?? {});
-    if (!event) return false;
+    if (!event) return "This event was deleted or renamed while you were editing it. Nothing was saved.";
     const current = formFromEvent(event);
-    const draft = formToDraft(applyEdits(openedForm, form, current), event);
+    const merged = applyEdits(openedForm, form, current);
+    // The user's times over times changed meanwhile can put the end before the start.
+    if (!sameTimes(form, openedForm) && endsTooEarly(merged)) return "End must be after start";
+    const draft = formToDraft(merged, event);
     const title =
       form.title === openedForm.title ? from : uniqueEventTitle(draft.title, new Set(wiki.listTitles()), from);
     const fields = changedFields(
@@ -653,15 +760,18 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     // A renamed event keeps the UID that its old title gave it.
     if (title !== from) fields["calendar-uid"] = event.uid;
     wiki.saveTiddler(title, fields, from);
-    if (title !== from) wiki.deleteTiddler(from);
-    return true;
+    if (title !== from) {
+      wiki.deleteTiddler(from);
+      wiki.relinkTiddler(from, title);
+    }
+    return null;
   };
 
   const handleSubmit = (formEvent: FormEvent) => {
     formEvent.preventDefault();
-    if (!editingTitle) createEvent();
-    else if (!updateEvent(editingTitle)) {
-      setSaveError("This event was deleted or renamed while you were editing it. Nothing was saved.");
+    const error = editingTitle ? updateEvent(editingTitle) : createEvent();
+    if (error) {
+      setSaveError(error);
       return;
     }
     setDialogOpen(false);
@@ -712,6 +822,36 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     }
   };
 
+  const zone = timeZone();
+  const clock = `${formatDayKeyLocal(today)} ${zone}`;
+  // Typing in a dialog draws this page on each key, so the list is made again only when what it shows changes.
+  const days = useMemo(
+    () =>
+      groups.map((group) => (
+        <div key={group.dayKey} data-day={group.dayKey}>
+          <div className="sticky top-0 z-10 -mx-1 mb-2 bg-background/95 px-1 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
+            {relativeDayLabel(group.dayKey, today)}
+          </div>
+          <div className="@container space-y-2">
+            {group.entries.map((entry) =>
+              entry.type === "event" ? (
+                <DrawnEventCard key={entry.event.title} event={entry.event} onEdit={openEditDialog} />
+              ) : (
+                <DrawnReminderCard
+                  key={`${entry.item.kind}:${entry.item.id}`}
+                  item={entry.item}
+                  onToggleDone={toggleReminderDone}
+                  onOpen={openReminderItem}
+                />
+              ),
+            )}
+          </div>
+        </div>
+      )),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `clock` covers `today`; for the handlers see `sameCard`.
+    [groups, clock],
+  );
+
   return (
     <section className="mx-auto w-full max-w-[720px] bg-transparent p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -720,13 +860,15 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <div className="text-sm text-muted-foreground">
             {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
             {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
+            {deadlineCount > 0 ? ` · ${deadlineCount} deadline${deadlineCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
-          {remindersEnabled ? (
+          {/* The Reminders tab has its own form. */}
+          {remindersEnabled && shownView !== REMINDERS_TAB_TITLE ? (
             <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
               New reminder
             </Button>
@@ -796,28 +938,9 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           No events yet. Create an event{remindersEnabled ? " or a reminder" : ""}, or import an .ics calendar.
         </div>
       ) : (
-        <div className="space-y-5">
-          {groups.map((group) => (
-            <div key={group.dayKey} data-day={group.dayKey}>
-              <div className="sticky top-0 z-10 -mx-1 mb-2 bg-background/95 px-1 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
-                {relativeDayLabel(group.dayKey, today)}
-              </div>
-              <div className="@container space-y-2">
-                {group.entries.map((entry) =>
-                  entry.type === "event" ? (
-                    <EventCard key={entry.event.title} event={entry.event} onEdit={openEditDialog} />
-                  ) : (
-                    <ReminderCard
-                      key={`${entry.item.kind}:${entry.item.id}`}
-                      item={entry.item}
-                      onToggleDone={toggleReminderDone}
-                      onOpen={openReminderItem}
-                    />
-                  ),
-                )}
-              </div>
-            </div>
-          ))}
+        // Cards read times in the local time zone, so another zone draws them all again.
+        <div key={zone} className="space-y-5">
+          {days}
         </div>
       )}
 
@@ -825,6 +948,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         open={dialogOpen}
         form={form}
         isEditing={editingTitle !== null}
+        opened={editingTitle === null ? null : openedForm}
         error={saveError}
         onChange={setForm}
         onCancel={closeDialog}

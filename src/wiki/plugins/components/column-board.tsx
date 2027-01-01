@@ -34,7 +34,7 @@ export function ColumnBoard({
   anchor?: string;
 }) {
   return (
-    <div className="grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-3">
+    <div className="grid auto-cols-[minmax(9rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-1">
       {columns.map((column) => (
         <section
           aria-label={column.name}

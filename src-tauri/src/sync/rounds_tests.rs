@@ -7,24 +7,31 @@ fn t(minutes: i64) -> DateTime<Utc> {
 }
 
 #[test]
-fn the_first_wiki_goes_and_keeps_its_open_window() {
-    let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+fn a_wiki_that_synced_waits_for_the_next_hour() {
+    let a = Uuid::new_v4();
     let mut q = RoundQueue::default();
     assert_eq!(q.admit(a, t(0)), Admit::Go);
-    q.started(a, Some(t(10)));
-    assert_eq!(q.admit(a, t(5)), Admit::Go, "same wiki during its window");
-    assert_eq!(
-        q.admit(b, t(5)),
-        Admit::Go,
-        "unknown limit: the server decides"
-    );
+    q.started(a, true);
+    assert_eq!(q.admit(a, t(1)), Admit::Go, "the server says when");
+    q.limited(t(60));
+    assert!(matches!(q.admit(a, t(2)), Admit::Wait { .. }));
+}
+
+#[test]
+fn the_device_that_synced_last_lets_another_device_go_first() {
+    let a = Uuid::new_v4();
+    let mut q = RoundQueue::default();
+    q.started(a, true);
+    assert_eq!(q.limited(t(60)), t(61), "this device had the round");
+    assert!(matches!(q.admit(a, t(60)), Admit::Wait { .. }));
+    assert_eq!(q.admit(a, t(61)), Admit::Go);
+    assert_eq!(q.limited(t(120)), t(120), "another device had it");
 }
 
 #[test]
 fn a_rate_limited_wiki_waits_without_asking_the_server() {
     let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
     let mut q = RoundQueue::default();
-    q.started(a, Some(t(10)));
     assert_eq!(q.admit(b, t(11)), Admit::Go);
     q.limited(t(60));
     assert_eq!(
@@ -68,9 +75,9 @@ fn the_oldest_waiting_wiki_goes_first_when_the_hour_opens() {
         "b is first"
     );
     assert_eq!(q.admit(b, t(61)), Admit::Go);
-    q.started(b, Some(t(71)));
+    q.started(b, true);
     assert_eq!(q.status(a), (None, Some(1)), "b left the queue");
-    q.limited(t(121));
+    q.limited(t(120));
     assert_eq!(
         q.admit(c, t(72)),
         Admit::Wait {
@@ -97,7 +104,7 @@ fn paid_wikis_skip_the_queue() {
     let mut q = RoundQueue::default();
     q.limited(t(60));
     q.admit(free, t(1));
-    q.started(paid, None);
+    q.started(paid, false);
     assert_eq!(q.admit(paid, t(2)), Admit::Go);
     assert_eq!(q.status(paid), (None, None));
 }

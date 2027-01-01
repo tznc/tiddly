@@ -5,10 +5,13 @@ import { Badge } from "../components/ui/badge";
 import { Card, CardContent } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
-import { AgendaPage, useWikiVersion } from "./agenda-ui";
+import { AgendaPage, howToAdd, useAgendaView, useWikiVersion } from "./agenda-ui";
 import { effectiveTodo, type Fields } from "./org-core";
+import { ProgressPills, taskTitle, useHeadingName } from "./heading-name";
 import { useOrgHeadings } from "./org-headings";
-import { buildTodoBoard, cardName, TODO_ITEMS_FILTER } from "./todo-board";
+import { useOrgViewMode } from "./org-views";
+import { showTaskNotice } from "./task-notice";
+import { buildTodoBoard, type TodoCard, TODO_ITEMS_FILTER } from "./todo-board";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
 declare const $tw: {
@@ -24,6 +27,39 @@ declare const $tw: {
 
 const CARD_MIME = "text/x-tiddly-org-task";
 
+interface TaskCardProps {
+  card: TodoCard;
+  done: boolean;
+  dragKey: string;
+  navigate: (title: string) => void;
+}
+
+export function TaskCard({ card, done, dragKey, navigate }: TaskCardProps): ReactElement {
+  const { title, priority, heading } = card;
+  const { name = title, progress } = useHeadingName(heading);
+  return (
+    <Card
+      className={cn("cursor-grab text-[12px]", done && "opacity-70")}
+      data-todo-card={title}
+      {...dragCardProps(CARD_MIME, dragKey)}
+    >
+      <CardContent className="flex flex-wrap items-center gap-1.5 p-2.5">
+        <button
+          type="button"
+          className="group min-w-0 basis-full text-left break-words pointer-coarse:min-h-[44px]"
+          onClick={() => navigate(title)}
+          title={taskTitle(title, heading)}
+        >
+          <span className={cn("block font-medium group-hover:underline", done && "line-through")}>{name}</span>
+          {heading && <span className="block text-muted-foreground">{title}</span>}
+        </button>
+        {priority && <Badge>#{priority}</Badge>}
+        <ProgressPills progress={progress} />
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Kanban of tiddlers with a `todo` field and of `.org` headings; dropping a card sets its state like the chip does. */
 export function TodoBoard({ navigate }: { navigate: (title: string) => void }): ReactElement {
   useWikiVersion();
@@ -32,7 +68,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     const tiddler = $tw.wiki.getTiddler(title);
     return tiddler ? [{ title, fields: tiddler.fields }] : [];
   });
-  const { headings, error, cycle } = useOrgHeadings();
+  const { headings, loaded, error, cycle } = useOrgHeadings();
   // A note title has no line break, so a heading's drag key cannot be taken for one.
   const headingKey = (file: string, start: number) => `${start}\n${file}`;
   const [refused, setRefused] = useState("");
@@ -49,8 +85,10 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
     if (![...seq.active, ...seq.done].includes(keyword) && !items.some((i) => effectiveTodo(i.fields) === keyword))
       return setRefused(`The wiki has no ${keyword} state.`);
     $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()), keyword)));
+    showTaskNotice(title, tiddler.fields);
     $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
   };
+  const columns = buildTodoBoard(items, seq, headings);
   return (
     <div data-tiddly-part="org-board" className="flex flex-col gap-2">
       {(refused || error) && (
@@ -58,10 +96,13 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
           {refused || error}
         </p>
       )}
+      {loaded && columns.every((column) => column.cards.length === 0) && (
+        <p className="text-sm text-muted-foreground">{howToAdd("Set task state…")}</p>
+      )}
       <ColumnBoard
         mime={CARD_MIME}
         onDrop={setState}
-        columns={buildTodoBoard(items, seq, headings).map((column) => ({
+        columns={columns.map((column) => ({
           id: column.keyword,
           name: column.keyword,
           droppable: true,
@@ -70,29 +111,7 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
             const { heading } = card;
             const key = heading ? headingKey(card.title, heading.start) : card.title;
             const done = heading ? heading.done : column.done;
-            return (
-              <Card
-                key={key}
-                className={cn("cursor-grab text-[12px]", done && "opacity-70")}
-                data-todo-card={card.title}
-                {...dragCardProps(CARD_MIME, key)}
-              >
-                <CardContent className="flex items-center gap-1.5 p-2.5">
-                  {card.priority && <Badge>#{card.priority}</Badge>}
-                  <button
-                    type="button"
-                    className="group min-w-0 flex-1 text-left"
-                    onClick={() => navigate(card.title)}
-                    title={heading ? `${card.title}: ${heading.path.join(" / ")}` : card.title}
-                  >
-                    <span className={cn("block truncate font-medium group-hover:underline", done && "line-through")}>
-                      {cardName(card)}
-                    </span>
-                    {heading && <span className="block truncate text-muted-foreground">{card.title}</span>}
-                  </button>
-                </CardContent>
-              </Card>
-            );
+            return <TaskCard card={card} done={done} dragKey={key} key={key} navigate={navigate} />;
           }),
         }))}
       />
@@ -102,9 +121,10 @@ export function TodoBoard({ navigate }: { navigate: (title: string) => void }): 
 
 /** The Calendar page's Agenda tab: the dated agenda or the TODO board. */
 export function AgendaTab({ navigate }: { navigate: (title: string) => void }): ReactElement {
-  const [mode, setMode] = useState<"agenda" | "board">("agenda");
+  const [mode, setMode, ref] = useOrgViewMode();
+  const view = useAgendaView();
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={ref} className="flex flex-col gap-3">
       <Tabs className="gap-1 self-start border-b border-border">
         <TabsTrigger active={mode === "agenda"} onClick={() => setMode("agenda")}>
           Agenda
@@ -113,7 +133,7 @@ export function AgendaTab({ navigate }: { navigate: (title: string) => void }): 
           Board
         </TabsTrigger>
       </Tabs>
-      {mode === "board" ? <TodoBoard navigate={navigate} /> : <AgendaPage navigate={navigate} />}
+      {mode === "board" ? <TodoBoard navigate={navigate} /> : <AgendaPage navigate={navigate} view={view} />}
     </div>
   );
 }

@@ -6,12 +6,13 @@
 
 use std::collections::HashMap;
 
+use loro::LoroError;
 use rusqlite::Connection;
 use uuid::Uuid;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
-use super::change::{AssetRef, Change, Op};
+use super::change::{AssetRef, Change, Op, MAX_WALL_MS};
 use std::sync::Arc;
 
 use super::crypto::{WikiKey, KEY_LEN};
@@ -19,6 +20,7 @@ use super::identity::{verify, DeviceKeys, SIGNATURE_LEN};
 use super::keylog::Head;
 use super::local;
 use super::store;
+use super::text;
 
 /// Largest change payload the server accepts (`changes_payload_size` in
 /// supabase/migrations). Larger changes stay on this device.
@@ -182,6 +184,10 @@ pub enum SyncError {
     /// them with the recovery passphrase instead.
     KeysExist,
     Network(String),
+    /// A page of rows is over the response limit: ask for fewer.
+    ResponseTooLarge,
+    /// The server has no such asset, or hides it: both look the same.
+    AssetMissing(String),
     /// A unique value, such as a wiki slug, is already taken (errcode 23505).
     Conflict,
     /// A pulled row failed authentication.
@@ -224,6 +230,11 @@ pub trait Remote {
     fn is_viewer(&self, _wiki_id: Uuid) -> Result<bool, SyncError> {
         Ok(false)
     }
+    /// Whether the free plan's window on the wiki has closed. The server then
+    /// hides the rows that are left, so the last page looks empty.
+    fn window_closed(&self, _wiki_id: Uuid) -> Result<bool, SyncError> {
+        Ok(false)
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -237,6 +248,9 @@ pub struct SyncReport {
     /// The member is a viewer: nothing was pushed, and the queue stays.
     #[serde(rename = "viewOnly")]
     pub view_only: bool,
+    /// The free plan's window closed first: changes may be left to pull.
+    #[serde(rename = "windowClosed")]
+    pub window_closed: bool,
     /// Key log heads the writers of pulled changes saw, to compare with ours.
     #[serde(skip)]
     pub peer_heads: Vec<Head>,
@@ -261,6 +275,11 @@ pub trait LocalSide {
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError>;
     /// Records a row that cannot be opened and moves the cursor past it.
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
+    /// Whether an older version may have left notes of this wiki unqueued.
+    fn needs_backfill(&mut self) -> Result<bool, SyncError>;
+    /// Called when it does and a member who may write has pulled every row.
+    /// `first_writer` is the device that wrote the server's first row.
+    fn pulled_all(&mut self, first_writer: Uuid) -> Result<(), SyncError>;
 }
 
 pub struct PushBatch {
@@ -310,8 +329,15 @@ pub fn run_round(
         report.pushed += batch.rows.len();
         report.rejected += batch.rejected;
     }
+    let mut limit = batch_size;
     loop {
-        let rows = remote.pull(crypto.wiki_id, local.cursor()?, batch_size)?;
+        let rows = match remote.pull(crypto.wiki_id, local.cursor()?, limit) {
+            Err(SyncError::ResponseTooLarge) if limit > 1 => {
+                limit = (limit / 4).max(1);
+                continue;
+            }
+            rows => rows?,
+        };
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
         for row in &rows {
@@ -320,7 +346,8 @@ pub fn run_round(
                 .and_then(|key| {
                     let (change, head, author) = open_row(crypto, key, &wiki_id, row)?;
                     Ok((
-                        fetch_asset(remote, crypto.wiki_id, key, change)?,
+                        fetch_asset(remote, crypto.wiki_id, key, change)
+                            .map_err(|error| refuse_missing_asset(remote, crypto, row, error))?,
                         head,
                         author,
                     ))
@@ -347,10 +374,50 @@ pub fn run_round(
         }
         local.apply(&opened)?;
         report.pulled += opened.len();
-        if rows.len() < batch_size {
+        if rows.len() < limit {
+            report.window_closed = remote.window_closed(crypto.wiki_id)?;
+            // A closed window hides rows, so this was not a full pull.
+            if !report.view_only && !report.window_closed {
+                // The round's writes are done, so its report must still get out.
+                if let Err(error) = repair(local, remote, crypto) {
+                    log::warn!("sync: repair failed, the next round retries: {error:?}");
+                }
+            }
             return Ok(report);
         }
+        limit = (limit * 2).min(batch_size);
     }
+}
+
+/// Queues what an older version left unqueued, if it may have.
+fn repair(
+    local: &mut dyn LocalSide,
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+) -> Result<(), SyncError> {
+    if local.needs_backfill()? {
+        if let Some(device) = first_writer(remote, crypto)? {
+            local.pulled_all(device)?;
+        }
+    }
+    Ok(())
+}
+
+/// The device that wrote the server's first row. `None` while there is no row
+/// to tell by; a nil id if the row can never be opened.
+fn first_writer(remote: &dyn Remote, crypto: &WikiCrypto) -> Result<Option<Uuid>, SyncError> {
+    let rows = remote.pull(crypto.wiki_id, 0, 1)?;
+    let Some(row) = rows.first() else {
+        return Ok(None);
+    };
+    let opened = crypto
+        .key_for(row.key_version, row.sync_id)
+        .and_then(|key| open_row(crypto, key, crypto.wiki_id.as_bytes(), row));
+    Ok(match opened {
+        Ok((change, _, _)) => Some(change.hlc.device),
+        Err(SyncError::Corrupt(_)) => Some(Uuid::nil()),
+        Err(_) => None,
+    })
 }
 
 /// Encrypts up to `limit` queued changes for `wiki_root`.
@@ -416,6 +483,7 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
         text,
         asset: None,
         text_asset: None,
+        entries,
     } = &change.op
     else {
         return (change.clone(), None);
@@ -448,6 +516,7 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
                 bytes: bytes.len() as u64,
             }),
             text_asset: None,
+            entries: entries.clone(),
         },
     };
     (moved, Some((object, ciphertext)))
@@ -464,6 +533,7 @@ fn move_large_text_to_asset(
         text,
         asset: None,
         text_asset: None,
+        entries,
     } = &change.op
     else {
         return None;
@@ -494,6 +564,7 @@ fn move_large_text_to_asset(
                 object: object.clone(),
                 bytes: whole_text.len() as u64,
             }),
+            entries: entries.clone(),
         },
     };
     Some((moved, (object, ciphertext)))
@@ -511,6 +582,7 @@ fn fetch_asset(
         text,
         asset,
         text_asset,
+        entries,
     } = change.op
     else {
         return Ok(change);
@@ -527,6 +599,7 @@ fn fetch_asset(
                     text,
                     asset: None,
                     text_asset: None,
+                    entries,
                 },
             })
         }
@@ -557,8 +630,29 @@ fn fetch_asset(
             text,
             asset: None,
             text_asset: None,
+            entries,
         },
     })
+}
+
+/// A row that names an asset nobody uploaded can never be opened, so it is
+/// refused. A closed free sync window hides assets too, but then it also hides
+/// the row, and the error stands: the row is pulled again in the next round.
+fn refuse_missing_asset(
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+    row: &RemoteRow,
+    error: SyncError,
+) -> SyncError {
+    let SyncError::AssetMissing(object) = &error else {
+        return error;
+    };
+    match remote.pull(crypto.wiki_id, row.sync_id - 1, 1) {
+        Ok(rows) if rows.first() == Some(row) => {
+            SyncError::Corrupt(format!("row {} names missing asset {object}", row.sync_id))
+        }
+        _ => error,
+    }
 }
 
 /// [`run_round`] over one SQLite connection, writing through `apply`.
@@ -589,6 +683,14 @@ struct ConnLocal<'a> {
 }
 
 impl LocalSide for ConnLocal<'_> {
+    fn needs_backfill(&mut self) -> Result<bool, SyncError> {
+        Ok(false)
+    }
+
+    fn pulled_all(&mut self, _: Uuid) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(self.conn)?)
     }
@@ -650,6 +752,23 @@ fn open_row(
             row.sync_id
         )));
     }
+    if change.hlc.wall_ms > MAX_WALL_MS {
+        return Err(SyncError::Corrupt(format!(
+            "row {} has an impossible time",
+            row.sync_id
+        )));
+    }
+    if let Op::Put {
+        text: Some(update), ..
+    } = &change.op
+    {
+        text::check_update(update).map_err(|e| match e {
+            LoroError::IncompatibleFutureEncodingError(_) => {
+                SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id))
+            }
+            e => SyncError::Corrupt(format!("row {}: {e}", row.sync_id)),
+        })?;
+    }
     Ok((change, head, author))
 }
 
@@ -671,9 +790,19 @@ pub(crate) mod memory {
         /// The signed-in member's role is viewer: the server refuses pushes.
         pub(crate) viewer: std::cell::Cell<bool>,
         pub(crate) role_unreadable: std::cell::Cell<bool>,
+        /// Largest page of more than one row, in payload bytes.
+        pub(crate) page_bytes: std::cell::Cell<Option<usize>>,
+        /// The free sync window closed: rows and assets are hidden.
+        pub(crate) hidden: std::cell::Cell<bool>,
+        /// Closes the window at the next missing asset.
+        pub(crate) hide_after_asset: std::cell::Cell<bool>,
     }
 
     impl Remote for MemoryRemote {
+        fn window_closed(&self, _wiki: Uuid) -> Result<bool, SyncError> {
+            Ok(self.hidden.get())
+        }
+
         fn is_viewer(&self, _wiki: Uuid) -> Result<bool, SyncError> {
             if self.role_unreadable.get() {
                 return Err(SyncError::Network("no role".into()));
@@ -708,14 +837,22 @@ pub(crate) mod memory {
         }
 
         fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
-            Ok(self
+            if self.hidden.get() {
+                return Ok(Vec::new());
+            }
+            let page: Vec<RemoteRow> = self
                 .rows
                 .borrow()
                 .iter()
                 .filter(|r| r.sync_id > after)
                 .take(limit)
                 .cloned()
-                .collect())
+                .collect();
+            let bytes: usize = page.iter().map(|r| r.payload.len()).sum();
+            if limit > 1 && self.page_bytes.get().is_some_and(|max| bytes > max) {
+                return Err(SyncError::ResponseTooLarge);
+            }
+            Ok(page)
         }
 
         fn upload_asset(
@@ -732,11 +869,10 @@ pub(crate) mod memory {
         }
 
         fn download_asset(&self, _wiki: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
-            self.assets
-                .borrow()
-                .get(object)
-                .cloned()
-                .ok_or_else(|| SyncError::Network(format!("no asset {object}")))
+            self.assets.borrow().get(object).cloned().ok_or_else(|| {
+                self.hidden.set(self.hide_after_asset.get());
+                SyncError::AssetMissing(object.into())
+            })
         }
     }
 }

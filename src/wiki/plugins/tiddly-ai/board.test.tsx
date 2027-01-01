@@ -199,12 +199,16 @@ describe("AgentBoard", () => {
     await user.click(screen.getByRole("button", { name: "Card actions for Plan" }));
     await user.click(await screen.findByRole("button", { name: "Urgent" }));
     await user.type(screen.getByRole("textbox", { name: "Labels" }), "research, deep work{Enter}");
-    await user.type(screen.getByLabelText("Due date"), "2031-03-04");
+    await user.click(screen.getByRole("button", { name: /^Due date/ }));
+    await user.click(screen.getByRole("button", { name: /\b15, \d{4}$/ }));
     expect(tiddlers.get("Plan")?.fields).toMatchObject({
       "agent-priority": "urgent",
       "agent-labels": "research [[deep work]]",
-      "agent-due": "2031-03-04",
+      "agent-due": expect.stringMatching(/^\d{4}-\d{2}-15$/),
     });
+    await user.click(screen.getByRole("button", { name: /^Due date/ }));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(tiddlers.get("Plan")?.fields["agent-due"]).toBeFalsy();
   });
 
   it("filters the board by label and by priority", async () => {

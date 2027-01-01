@@ -50,7 +50,16 @@ import {
   startPage,
   START_TITLE,
 } from "./dashboard-actions";
-import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, changeTile, type Tile } from "./dashboard-core";
+import {
+  findDashboard,
+  homeTiles,
+  moveItem,
+  parseLinks,
+  readTiles,
+  changeTile,
+  type Tile,
+  type TileLink,
+} from "./dashboard-core";
 import { dragCorner, dragTile, showShape, type TileShape } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { tileChoices } from "./tile-choices";
@@ -132,7 +141,16 @@ function removeDashboardsFromStoryList(wiki: Wiki, storyTitle: string): void {
 
 // ─── Notes widget: recent + pinned notes, Google-Keep style ───────────────────
 
-interface NotesHomeInstance extends WidgetInstance {}
+const NOTES_CARD_TITLE = "$:/plugins/tiddly-home/widgets/notes";
+/** The one system tiddler that a note's preview reads: the keywords that an Org preview leaves out. */
+const PREVIEW_CONFIG_TITLE = "$:/config/tiddly-org/todo-keywords";
+
+interface NotesHomeInstance extends WidgetInstance {
+  /** The cards on screen, as a string. */
+  drawn?: string;
+  redraw(container: HTMLElement, sections?: NoteSections): void;
+  renderNotes(container: HTMLElement, sections?: NoteSections): void;
+}
 
 function NotesHomeWidget(this: NotesHomeInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
@@ -153,18 +171,21 @@ NotesHomeWidget.prototype.render = function (this: NotesHomeInstance, parent, ne
 NotesHomeWidget.prototype.execute = function () {};
 
 NotesHomeWidget.prototype.refresh = function (this: NotesHomeInstance, changedTiddlers: Record<string, boolean>) {
-  const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
-  if (significant) {
-    const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) this.redraw(container);
-  }
+  // It lists no system tiddlers.
+  const significant = Object.keys(changedTiddlers).some(
+    (title) => !title.startsWith("$:/") || title === PREVIEW_CONFIG_TITLE,
+  );
+  const container = this.domNodes[0] as HTMLElement | undefined;
+  if (!significant || !container) return false;
+  const sections = noteSections(this.wiki);
+  if (JSON.stringify(sections) !== this.drawn) this.redraw(container, sections);
   return false;
 };
 
-NotesHomeWidget.prototype.redraw = function (this: NotesHomeInstance, container: HTMLElement) {
+NotesHomeWidget.prototype.redraw = function (this: NotesHomeInstance, container: HTMLElement, sections?: NoteSections) {
   keepFocus(container, () => {
     container.replaceChildren();
-    this.renderNotes(container);
+    this.renderNotes(container, sections);
   });
 };
 
@@ -184,6 +205,18 @@ function listNoteCandidates(wiki: Wiki): HomeCandidate[] {
     });
 }
 
+type NoteSections = ReturnType<typeof noteSections>;
+
+/** What the Notes card shows. */
+function noteSections(wiki: Wiki) {
+  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki));
+  const withText = (title: string) => ({
+    title,
+    text: notePreview(wiki.getTiddler(title)?.fields ?? {}).slice(0, 200) || "(No text)",
+  });
+  return { pinned: pinned.map(withText), recent: recent.map(withText) };
+}
+
 function toggleNotePinned(wiki: Wiki, title: string): void {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
@@ -196,12 +229,15 @@ function toggleNotePinned(wiki: Wiki, title: string): void {
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
 
-NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, container: HTMLElement) {
+NotesHomeWidget.prototype.renderNotes = function (
+  this: NotesHomeInstance,
+  container: HTMLElement,
+  sections = noteSections(this.wiki),
+) {
   const wiki = this.wiki;
-  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki));
-  const mkCard = (title: string, isPinned: boolean): HTMLElement => {
-    const tiddler = wiki.getTiddler(title);
-    const fields = tiddler?.fields ?? {};
+  const { pinned, recent } = sections;
+  this.drawn = JSON.stringify(sections);
+  const mkCard = ({ title, text }: { title: string; text: string }, isPinned: boolean): HTMLElement => {
     const card = document.createElement("div");
     card.className = "home-note-card" + (isPinned ? " home-note-card-pinned" : "");
     const openBtn = tileButton(title, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }));
@@ -219,15 +255,15 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
       this.redraw(container);
     };
 
-    card.append(openBtn, tileText(notePreview(fields).slice(0, 200) || "(No text)"), pinBtn);
+    card.append(openBtn, tileText(text), pinBtn);
     return card;
   };
 
-  const addSection = (label: string, titles: string[], isPinned: boolean) => {
+  const addSection = (label: string, notes: typeof pinned, isPinned: boolean) => {
     container.appendChild(tileText(label));
     const grid = document.createElement("div");
     grid.className = `home-note-grid home-note-grid-${isPinned ? "pinned" : "recent"}`;
-    grid.append(...titles.map((title) => mkCard(title, isPinned)));
+    grid.append(...notes.map((note) => mkCard(note, isPinned)));
     container.appendChild(grid);
   };
 
@@ -239,6 +275,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
 // ─── Dashboard: Home, or the tiles listed inside the widget ───────────────────
 
 const MAX_LIST_ROWS = 10;
+const BOARD_FILTER_TITLE = "$:/plugins/tiddly-board/ViewTemplateBodyFilter";
 
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;
@@ -248,12 +285,13 @@ interface HomeGridInstance extends WidgetInstance {
   headerRoot?: Root;
   /** Drawing the tiles again would end a drag or a rename, so a change waits until it is over. */
   hold?: { changed: boolean };
-  lists: Array<{ body: HTMLElement; filter: string }>;
-  transclusions: ChildWidget[];
+  tiles: TileUpdate[];
   destroyed?: boolean;
   /** A redraw that waits for the pointer. */
   waiting?: Promise<void>;
-  refreshAroundTyping(changedTiddlers: Record<string, boolean>): boolean;
+  update(changedTiddlers: Record<string, boolean>): void;
+  /** What the tiles are made of, as a string, now and when they were drawn. */
+  layout?: { read: () => string; drawn: string; hasBoard: boolean };
   onDestroy?(): void;
 }
 
@@ -281,8 +319,7 @@ const watchPointer = () => {
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
   this.openLists = new Set();
-  this.lists = [];
-  this.transclusions = [];
+  this.tiles = [];
   this.initialise(parseTreeNode, options);
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
@@ -321,29 +358,28 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
   );
   if (significant && this.hold) this.hold.changed = true;
-  else if (significant && !this.refreshAroundTyping(changedTiddlers)) this.redraw();
+  else if (significant) this.update(changedTiddlers);
   return false;
 };
 
 /**
- * A redraw would mount a note tile's content again and lose what the user types next. While focus is
- * in one, each tile updates itself instead. The next change after focus leaves draws the whole grid.
+ * Changes only what the change can have altered, and draws the whole grid when the tiles themselves differ.
+ *
+ * A redraw would mount a note tile's content again, and lose what the user types next or how far a board
+ * is scrolled. While focus is in a note tile, each tile updates itself instead, and the next change after
+ * focus leaves draws what differs. A grid with a board does the same while its tiles stay as they are.
  */
-HomeGridWidget.prototype.refreshAroundTyping = function (
-  this: HomeGridInstance,
-  changedTiddlers: Record<string, boolean>,
-) {
-  if (!document.activeElement?.closest("[data-note-tile]")) return false;
-  if (!this.domNodes[0]?.contains(document.activeElement)) return false;
+HomeGridWidget.prototype.update = function (this: HomeGridInstance, changedTiddlers: Record<string, boolean>) {
+  const active = document.activeElement;
+  const typing = active?.closest("[data-note-tile]") && this.domNodes[0]?.contains(active);
+  const { layout } = this;
   // A change to the page itself can add, move or remove tiles.
-  if (changedTiddlers[this.getVariable("currentTiddler") ?? ""]) return false;
+  const isPageChanged = changedTiddlers[this.getVariable("currentTiddler") ?? ""];
+  if (!layout || isPageChanged || (!typing && layout.read() !== layout.drawn)) return this.redraw();
   // Title links are left out: nothing changes in them, and they cannot draw themselves again here.
-  for (const child of this.transclusions) child.refresh(changedTiddlers);
-  for (const { body, filter } of this.lists) {
-    body.replaceChildren();
-    this.renderNoteRows(body, filter);
-  }
-  return true;
+  if (typing || layout.hasBoard) for (const tile of this.tiles) tile.refresh(changedTiddlers);
+  else if (release) this.redraw();
+  else for (const tile of this.tiles) tile.redraw(changedTiddlers);
 };
 
 /** Replaces the tiles. Not while the pointer is down, because the click would be lost. */
@@ -360,8 +396,7 @@ HomeGridWidget.prototype.redraw = function (this: HomeGridInstance) {
   keepFocus(body, () => {
     for (const child of this.childWidgets) child.destroy?.();
     this.childWidgets = [];
-    this.lists = [];
-    this.transclusions = [];
+    this.tiles = [];
     body.replaceChildren();
     this.renderGrid(body);
   });
@@ -451,8 +486,8 @@ let arriving: { page: string; name: "edit" | "focus" } | undefined;
 interface EditSession {
   page: string;
   status: string;
-  /** Puts back the tile that was at `index`, among the tiles there are now. */
-  undo?: { index: number; run: (tiles: Tile[]) => void };
+  /** The tiles removed since editing began, the last one last. `run` puts one back among the tiles there are now. */
+  removed?: Array<{ index: number; name: string; show?: string; run: (tiles: Tile[], page: string) => void }>;
   focus?: [index: number, tool: string];
 }
 let session: EditSession | undefined;
@@ -469,13 +504,16 @@ HomeGridWidget.prototype.renderHeader = function (
 ) {
   const wiki = this.wiki;
   const editing = session?.page === page ? session : undefined;
+  const removed = () => (session?.page === page && session.removed) || [];
+  // The tiles can come from another note, or from a second list on the page. A change would not reach those.
+  const canEdit = findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start;
   // Read again for each change, because a rename can be saved just before the click that ended it.
   const tilesNow = (): Tile[] => {
     const listed = readTiles(findDashboard(wiki.parseTiddler(page).tree)?.children, wiki.getTiddlerText(page, ""));
     return isHome ? homeTiles(listed, widgets) : listed;
   };
   const save = (next: Tile[], status: string, focus?: EditSession["focus"]) => {
-    session = { page, status, focus };
+    session = { page, status, focus, removed: removed() };
     saveTiles(wiki, page, next);
   };
   const move = (from: number, to: number, name: string) => {
@@ -486,16 +524,18 @@ HomeGridWidget.prototype.renderHeader = function (
     const { show } = tiles[index];
     const status = `${name} removed`;
     const focus: EditSession["focus"] = [Math.min(index, tiles.length - 2), "remove"];
-    if (isHome && widgets.some((widget) => widget.title === show)) {
-      session = { page, status, focus, undo: { index, run: () => toggleWidgetHidden(wiki, show, false) } };
-      toggleWidgetHidden(wiki, show, true);
-    } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tilesNow(), index) } };
+    const isCard = isHome && widgets.some((widget) => widget.title === show);
+    const run = isCard ? () => toggleWidgetHidden(wiki, show, false) : removeTile(wiki, page, tilesNow(), index);
+    session = { page, status, focus, removed: [...removed(), { index, name, show, run }] };
+    if (isCard) toggleWidgetHidden(wiki, show, true);
   };
   const add = (tile: Tile, name: string) => {
     const status = `${name} added`;
+    // A card that is added again has nothing left to put back.
+    if (session && tile.show) session.removed = removed().filter(({ show }) => show !== tile.show);
     if (isHome && widgets.some((widget) => widget.title === tile.show)) {
       // Home shows it again in its old place.
-      session = { page, status };
+      session = { page, status, removed: removed() };
       toggleWidgetHidden(wiki, tile.show, false);
     } else save([...tilesNow(), tile], status, [tiles.length, "move"]);
   };
@@ -568,6 +608,12 @@ HomeGridWidget.prototype.renderHeader = function (
     hasHeight: Boolean(shapeOf(tiles[index]).height),
     remove: () => remove(index, name),
   }));
+  // While editing, each tile has its own remove control.
+  if (!editing && canEdit && isDashboard(wiki, page)) {
+    cards.forEach(({ gone, name }, index) => {
+      gone?.append(tileGroup("tiddly-tile-actions", [tileButton("Remove tile", () => remove(index, name))]));
+    });
+  }
   if (!this.headerRoot) {
     const header = document.createElement("div");
     header.className = "home-grid-header";
@@ -577,7 +623,6 @@ HomeGridWidget.prototype.renderHeader = function (
   const nameOnOpen = arriving?.page === page ? arriving.name : undefined;
   if (nameOnOpen) arriving = undefined;
   const moveToTrash = () => {
-    if (isStartPage(wiki, page)) setStartPage(wiki, HOME_VIEW_TITLE);
     this.invokeActionString("<$action-movetotrash $tiddler=<<dashboard>>/>", this, null, { dashboard: page });
     openAlone(HOME_VIEW_TITLE);
   };
@@ -585,22 +630,30 @@ HomeGridWidget.prototype.renderHeader = function (
     title: isHome ? HOME_TITLE : page,
     isHome,
     hasMenu: isDashboard(wiki, page),
-    // The tiles can come from another note, or from a second list on the page. A change would not reach those.
-    canEdit: findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start,
+    canEdit,
     isStart: isStartPage(wiki, page),
     nameOnOpen,
     rename: (name, keepFocus) => {
       const next = name.trim();
+      // Another device or a menu can have removed it while the name was being typed.
+      if (!wiki.tiddlerExists(page) || next === page) return null;
       const problem = renameDashboard(wiki, page, name);
-      if (problem || next === page) return problem;
+      if (problem) return problem;
       if (keepFocus) arriving = { page: next, name: "focus" };
-      openAlone(next);
+      if (session?.page === page) session.page = next;
+      // The click that ended the typing can have opened something else.
+      if (wiki.getTiddlerList("$:/StoryList").includes(page)) openAlone(next);
+      // The controls on screen act on the new name until the dashboard is drawn again.
+      page = next;
       return null;
     },
     duplicate: () => openForNaming(duplicateDashboard(wiki, page, tiles)),
     openAtStart: () => setStartPage(wiki, page),
     moveToTrash: wiki.isShadowTiddler(TRASH_VIEW_TITLE) ? moveToTrash : undefined,
-    reset: () => resetHome(wiki),
+    reset: () => {
+      if (session?.page === page) session.removed = [];
+      resetHome(wiki);
+    },
     addTile: {
       cards: widgets.filter(({ title }) => title !== page && !tiles.some((tile) => tile.show === title)),
       choices: () => tileChoices(wiki),
@@ -612,13 +665,17 @@ HomeGridWidget.prototype.renderHeader = function (
       session = on ? { page, status: "" } : undefined;
       this.redraw();
     },
-    undo:
-      editing?.undo &&
-      (() => {
-        const { index, run } = editing.undo;
-        session = { page, status: "Tile put back", focus: [Math.min(index, tiles.length), "move"] };
-        run(tiles);
-      }),
+    undo: editing?.removed?.length
+      ? {
+          name: editing.removed.at(-1).name,
+          run: () => {
+            const { index, run } = editing.removed.at(-1);
+            const focus: EditSession["focus"] = [Math.min(index, tiles.length), "move"];
+            session = { page, status: "Tile put back", focus, removed: editing.removed.slice(0, -1) };
+            run(tiles, page);
+          },
+        }
+      : undefined,
     status: editing?.status ?? "",
     tools: editing ? tools : [],
   });
@@ -637,39 +694,96 @@ const openForNaming = (title: string) => {
   openAlone(title);
 };
 
+/** The template that draws the note as a board when it is opened. None for other notes, or with Boards off. */
+const boardTemplate = (widget: HomeGridInstance, title: string): string | undefined =>
+  widget.wiki.filterTiddlers(
+    widget.wiki.getTiddlerText(BOARD_FILTER_TITLE, ""),
+    widget.makeFakeWidgetWithVariables({ currentTiddler: title }),
+  )[0];
+
 HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, body: HTMLElement, title: string) {
   // Without these, the note reads and writes the dashboard's fields, as its outline does.
-  const child = this.wiki.makeTranscludeWidget(title, {
+  const child = this.wiki.makeTranscludeWidget(boardTemplate(this, title) ?? title, {
     parentWidget: this,
     document,
     importPageMacros: true,
     variables: { currentTiddler: title, storyTiddler: title },
   });
   this.childWidgets.push(child);
-  this.transclusions.push(child);
   child.render(body, null);
+  return child;
 };
 
-/** Buttons that open notes: MAX_LIST_ROWS of them, and a button for the rest. */
-HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body: HTMLElement, filter: string) {
+/** A tile with any content: it is mounted again, because it may not follow every change by itself. */
+HomeGridWidget.prototype.renderContent = function (
+  this: HomeGridInstance,
+  body: HTMLElement,
+  title: string,
+): TileUpdate {
+  let child = this.renderTransclusion(body, title);
+  const refresh = (changedTiddlers: Record<string, boolean>) => child.refresh(changedTiddlers);
+  const remount = () =>
+    keepFocus(body, () => {
+      child.destroy?.();
+      this.childWidgets = this.childWidgets.filter((other) => other !== child);
+      body.replaceChildren();
+      child = this.renderTransclusion(body, title);
+    });
+  // The Notes card follows each change itself, and costs the most to mount again.
+  const isNotesCard = () =>
+    title === NOTES_CARD_TITLE && this.wiki.getTiddlerText(title, "").trim() === "<$tiddly-notes-home-widget/>";
+  return { refresh, redraw: (changed) => (isNotesCard() ? refresh(changed) : remount()) };
+};
+
+/** A tile whose content follows from `read`: it is drawn again only when that differs. */
+const drawWhenDifferent = <T>(body: HTMLElement, read: () => T, draw: (value: T) => void): TileUpdate => {
+  let drawn: string | undefined;
+  const update = () => {
+    const value = read();
+    const next = JSON.stringify(value);
+    if (next === drawn) return;
+    drawn = next;
+    keepFocus(body, () => {
+      body.replaceChildren();
+      draw(value);
+    });
+  };
+  update();
+  return { refresh: update, redraw: update };
+};
+
+/** The notes that a list shows, or why it shows none. */
+HomeGridWidget.prototype.readNoteRows = function (this: HomeGridInstance, filter: string): NoteRows {
   const wiki = this.wiki;
   try {
     wiki.parseFilter(filter);
   } catch {
-    body.appendChild(tileText("This list's filter has a mistake in it."));
-    return;
+    return "This list's filter has a mistake in it.";
   }
   // A filter can still name a deleted note, as `[[Title]]` does.
   const { items } = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
   const titles = wiki.filterTiddlers(filter, this).filter((title) => wiki.tiddlerExists(title) || !items[title]);
-  if (titles.length === 0) {
-    body.appendChild(tileText("No notes match yet."));
+  if (titles.length === 0) return "No notes match yet.";
+  return titles.map((title) => {
+    const caption = wiki.getTiddler(title)?.fields.caption;
+    return [title, typeof caption === "string" && caption ? caption : title];
+  });
+};
+
+/** Buttons that open notes: MAX_LIST_ROWS of them, and a button for the rest. */
+HomeGridWidget.prototype.renderNoteRows = function (
+  this: HomeGridInstance,
+  body: HTMLElement,
+  filter: string,
+  notes: NoteRows,
+) {
+  if (typeof notes === "string") {
+    body.appendChild(tileText(notes));
     return;
   }
-  const rows = titles.map((title) => {
-    const caption = wiki.getTiddler(title)?.fields.caption;
+  const rows = notes.map(([title, label]) => {
     const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
-    return tileButton(typeof caption === "string" && caption ? caption : title, open, "tiddly-tile-row");
+    return tileButton(label, open, "tiddly-tile-row");
   });
   const isLong = rows.length > MAX_LIST_ROWS && !this.openLists.has(filter);
   const rest = isLong ? rows.splice(MAX_LIST_ROWS) : [];
@@ -685,12 +799,16 @@ HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body
   list.append(more);
 };
 
-HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: HTMLElement, value: string) {
-  const rows = parseLinks(value).map((link) => {
+HomeGridWidget.prototype.renderLinks = function (
+  this: HomeGridInstance,
+  body: HTMLElement,
+  links: Array<TileLink & { isMissing?: boolean }>,
+) {
+  const rows = links.map((link) => {
     if ("title" in link) {
       const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: link.title });
       const row = tileButton(link.label, open, "tiddly-tile-row");
-      if (!this.wiki.getTiddler(link.title)) {
+      if (link.isMissing) {
         row.classList.add("tiddly-tile-missing");
         row.title = "No note with this name yet";
       }
@@ -708,6 +826,15 @@ HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: H
   body.appendChild(rows.length > 0 ? tileGroup("tiddly-tile-list", rows) : tileText("No links yet."));
 };
 
+/** A title and its label for each row, or a line that says why there are none. */
+type NoteRows = string | Array<[title: string, label: string]>;
+
+interface TileUpdate {
+  /** Updates the content without mounting it again. */
+  refresh(changedTiddlers: Record<string, boolean>): void;
+  redraw(changedTiddlers: Record<string, boolean>): void;
+}
+
 interface TileCard {
   card: HTMLElement;
   /** Holds the tile's controls while the dashboard is being edited. */
@@ -715,7 +842,12 @@ interface TileCard {
   name: string;
   heading: string;
   ownName: string;
+  /** The tile's content, when its note is gone. */
+  gone?: HTMLElement;
 }
+
+const isTrashed = (wiki: Wiki, title: string): boolean =>
+  Object.hasOwn(parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items, title);
 
 const shapeOf = ({ size = "", height = "" }: Tile): TileShape => ({ size, height });
 
@@ -740,21 +872,29 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
   this.renderTitle(card, heading, page, !tile.title);
   card.appendChild(body);
 
-  // Marks the content that `refreshAroundTyping` must not mount again.
+  let gone: HTMLElement | undefined;
+  // Marks the content that `update` must not mount again while the user types in it.
   if (tile.note) body.dataset.noteTile = "";
-  if (tile.list) {
-    this.lists.push({ body, filter: tile.list });
-    this.renderNoteRows(body, tile.list);
-  } else if (tile.links) this.renderLinks(body, tile.links);
-  else if (fields) this.renderTransclusion(body, source);
-  else if (tile.note) body.appendChild(tileText("This note does not exist."));
-  else body.appendChild(tileText("This tile is not available. Its plugin may be turned off."));
+  const { list, links } = tile;
+  if (list) {
+    const read = () => this.readNoteRows(list);
+    this.tiles.push(drawWhenDifferent(body, read, (notes) => this.renderNoteRows(body, list, notes)));
+  } else if (links) {
+    const read = () =>
+      parseLinks(links).map((link) => ({ ...link, isMissing: "title" in link && !wiki.getTiddler(link.title) }));
+    this.tiles.push(drawWhenDifferent(body, read, (rows) => this.renderLinks(body, rows)));
+  } else if (fields) this.tiles.push(this.renderContent(body, source));
+  else if (tile.note) {
+    body.appendChild(tileText(isTrashed(wiki, tile.note) ? "This note is in Trash." : "This note does not exist."));
+    gone = body;
+  } else body.appendChild(tileText("This tile is not available. Its plugin may be turned off."));
   const ownName = ownCaption || (page && source) || "";
-  return { card, slot, name: caption || source || "Tile", heading, ownName };
+  return { card, slot, name: caption || source || "Tile", heading, ownName, gone };
 };
 
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
   const wiki = this.wiki;
+  this.layout = undefined;
   for (let ancestor = this.parentWidget; ancestor; ancestor = ancestor.parentWidget) {
     if (!ancestor.isDashboard) continue;
     container.appendChild(tileText("A dashboard cannot show another dashboard."));
@@ -787,6 +927,19 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   if (isPage || isHome) {
     this.renderHeader(page, isHome, tiles, widgets, cards, tiles.length === 0 && isPage ? emptySlot : undefined);
   }
+  const sources = tiles.flatMap((tile) => (tile.list || tile.links ? [] : [tile.show ?? tile.note]));
+  const read = () =>
+    JSON.stringify([
+      isDashboard(wiki, page),
+      isStartPage(wiki, page),
+      listHomeWidgets(wiki),
+      sources.map((source) => {
+        const fields = wiki.getTiddler(source)?.fields;
+        if (!fields) return isTrashed(wiki, source ?? "");
+        return [fields.caption, tilePage(wiki, source, fields), boardTemplate(this, source)];
+      }),
+    ]);
+  this.layout = { read, drawn: read(), hasBoard: sources.some((source) => boardTemplate(this, source)) };
 };
 
 /** Opens the page chosen with "Open at start" when the wiki folder has loaded, unless a note was opened first. */
@@ -802,28 +955,6 @@ const openStartPage = (wiki: Wiki) => {
     if (title) openAlone(title);
   };
   wiki.addEventListener("change", onChange);
-};
-
-/**
- * Scrolls to the top when a note or page opens at the top of the river. TiddlyWiki scrolls the
- * window for this, but in the app the river has its own scroll area.
- */
-const scrollToNewTopItem = (wiki: Wiki) => {
-  let before = wiki.getTiddlerList("$:/StoryList");
-  wiki.addEventListener("change", (changes: Record<string, unknown>) => {
-    if (!changes["$:/StoryList"]) return;
-    const story = wiki.getTiddlerList("$:/StoryList");
-    // A rename puts a new title in the old one's place and deletes the old one. It opens nothing.
-    const renamed =
-      story.length === before.length &&
-      !wiki.getTiddler(before[0]) &&
-      story.slice(1).every((title, i) => title === before[i + 1]);
-    if (story[0] && !before.includes(story[0]) && !renamed) {
-      const river = document.querySelector("main");
-      if (river) river.scrollTop = 0;
-    }
-    before = story;
-  });
 };
 
 /** `<$action-new-dashboard/>` creates a dashboard and opens it with its name ready to edit. */
@@ -842,7 +973,6 @@ if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-dashboard"] = HomeGridWidget;
   // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
-  if ($tw.wiki) scrollToNewTopItem($tw.wiki);
   if ($tw.wiki) openStartPage($tw.wiki);
   watchPointer();
   if ($tw.hooks) {

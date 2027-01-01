@@ -64,6 +64,18 @@ describe("MultiSelect", () => {
     expect(onValueChange).toHaveBeenLastCalledWith(["poetry"]);
   });
 
+  it("says why it cannot create a name, in place of Create", async () => {
+    const problem = (name: string) => (name.startsWith("$") ? "Not a tag." : undefined);
+    const { user, input, onValueChange } = setup({ creatable: true, createProblem: problem });
+    await user.type(input, "$x{Enter}");
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByText("Not a tag.")).toBeTruthy();
+    expect(onValueChange).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, "x{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["x"]);
+  });
+
   it("highlights and adds nothing until the user types or moves, and ArrowDown starts at the first row", async () => {
     const { user, input, onValueChange } = setup();
     const highlighted = () => screen.queryAllByRole("option", { selected: true }).map((row) => row.textContent);
@@ -86,13 +98,49 @@ describe("MultiSelect", () => {
     expect(onValueChange).toHaveBeenLastCalledWith(["books", "work"]);
   });
 
-  it("creates a typed word that is only part of a tag, and minds the typed case", async () => {
+  it("lists unchosen matches, then Create, then chosen matches", async () => {
+    const tags = ["proj-old", "project", "books"].map((value) => ({ value, label: value }));
+    const { user, input, onValueChange } = setup({ options: tags, creatable: true, defaultValue: ["proj-old"] });
+    const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
+    await user.type(input, "proj");
+    expect(rows()).toEqual(["project", "Create “proj”", "proj-old"]);
+    await user.keyboard("{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["proj-old", "project"]);
+    await user.type(input, "proj");
+    expect(rows()).toEqual(["Create “proj”", "proj-old", "project"]);
+    await user.keyboard("{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["proj-old", "project", "proj"]);
+  });
+
+  it("lists tags that start with the typed text, then tags with a word that does, and the rest below Create", async () => {
+    const tags = ["apartment", "fine-art", "modern art", "Arthur", "a/art"].map((value) => ({ value, label: value }));
+    const { user, input, onValueChange } = setup({ options: tags, creatable: true });
+    const rows = () => screen.getAllByRole("option").map((row) => row.textContent);
+    await user.type(input, "art");
+    expect(rows()).toEqual(["Arthur", "fine-art", "modern art", "a/art", "Create “art”", "apartment"]);
+    await user.clear(input);
+    await user.type(input, "part{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["part"]);
+  });
+
+  it("adds and removes nothing on Enter when the typed text is a chosen tag", async () => {
+    const tags = ["work", "workshop"].map((value) => ({ value, label: value }));
+    const { user, input, onValueChange } = setup({ options: tags, creatable: true, defaultValue: ["work"] });
+    const highlighted = () => screen.queryAllByRole("option", { selected: true }).map((row) => row.textContent);
+    await user.type(input, "Work{Enter}");
+    expect(highlighted()).toEqual([]);
+    expect(onValueChange).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["work", "workshop"]);
+  });
+
+  it("creates a typed word that is only part of a chosen tag, and minds the typed case", async () => {
     const cased = ["books", "work", "Work"].map((value) => ({ value, label: value }));
     const { user, input, onValueChange } = setup({ options: cased, creatable: true, defaultValue: ["work"] });
-    await user.type(input, "wor{Enter}");
-    expect(onValueChange).toHaveBeenLastCalledWith(["work", "wor"]);
     await user.type(input, "Work{Enter}");
-    expect(onValueChange).toHaveBeenLastCalledWith(["work", "wor", "Work"]);
+    expect(onValueChange).toHaveBeenLastCalledWith(["work", "Work"]);
+    await user.type(input, "wor{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["work", "Work", "wor"]);
     await user.keyboard("{ArrowDown}zz{Backspace}{Backspace}{Enter}");
     expect(onValueChange).toHaveBeenCalledTimes(2);
     await user.click(screen.getByRole("button", { name: "Remove Work" }).querySelector("svg")!);

@@ -52,6 +52,18 @@ describe("changes made just before the wiki changes", () => {
     expect(existsSync(noteIn(alpha))).toBe(false);
   });
 
+  it("never go to the new wiki when the reload after a switch does not happen", async () => {
+    const { alpha, id, session, switchToAlpha } = await openWithSubwiki();
+    const { $tw } = session.iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "Refresh", text: '<meta http-equiv="refresh" content="99999">' });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Refresh"] });
+    await switchToAlpha();
+    await waitFor(async () => expect((await subwikiList()).activeSubwikiId).toBe(id));
+    addNote(session, "typed after the switch");
+    await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
+    expect(existsSync(noteIn(alpha))).toBe(false);
+  });
+
   it("keep the old wiki open when they cannot be saved", async () => {
     const { alpha, main, session, switchToAlpha } = await openWithSubwiki();
     const bridge = session.iframeWin.__TW_TAURI_BRIDGE__!;
@@ -67,9 +79,10 @@ describe("changes made just before the wiki changes", () => {
   });
 
   it("go away with a deleted sub wiki instead of moving to the main wiki", async () => {
-    const { alpha, id, main, session, switchToAlpha } = await openWithSubwiki();
+    const { alpha, id, main, switchToAlpha } = await openWithSubwiki();
     await switchToAlpha();
     await waitFor(async () => expect((await subwikiList()).activeSubwikiId).toBe(id));
+    const session = await wiki!.reload();
     const { iframeBody, iframeQueries, iframeWin, user } = session;
     iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
     addNote(session);
@@ -77,6 +90,9 @@ describe("changes made just before the wiki changes", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Delete subwiki…" }));
     await user.click(await iframeQueries.findByRole("button", { name: "Delete subwiki" }));
     await waitFor(() => expect(existsSync(alpha)).toBe(false), { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
+    expect(existsSync(noteIn(main))).toBe(false);
+    addNote(session, "typed after the delete");
     await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
     expect(existsSync(noteIn(main))).toBe(false);
   });
@@ -142,7 +158,7 @@ describe("changes made just before the wiki changes", () => {
 
   const editOrg = ({ iframeWin }: WikiOpenSession, typed: string, type = "text/x-org") => {
     const { $tw } = iframeWin as Window & { $tw?: any };
-    const textAsSaved = "#+TITLE: Org\n* A";
+    const textAsSaved = "#+TITLE: Org\n#+DATE: [2026-01-01 Thu]\n* A";
     $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Org", type, text: textAsSaved }));
     $tw.wiki.addTiddler(
       new $tw.Tiddler({ title: "Draft of 'Org'", "draft.of": "Org", type, text: textAsSaved + typed }),
@@ -161,6 +177,21 @@ describe("changes made just before the wiki changes", () => {
     iframeWin.dispatchEvent(event);
     return event.defaultPrevented;
   };
+
+  it("take back Close anyway once they are saved after all", async () => {
+    const { session } = await openWithSubwiki();
+    const put = vi
+      .spyOn(session.iframeWin.__TW_TAURI_BRIDGE__!, "tw_put_tiddler")
+      .mockRejectedValue(new Error("disk full"));
+    setCommandHandler("stay_in_window", () => {});
+    addNote(session);
+    await act(async () => emitEvent("leave-window", "close"));
+    await screen.findByRole("button", { name: "Close anyway" }, { timeout: 4000 });
+    put.mockRestore();
+    const source = session.iframeWin as unknown as Window;
+    act(() => void window.dispatchEvent(new MessageEvent("message", { source, data: { type: "tiddly:all-saved" } })));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Close anyway" })).toBeNull());
+  });
 
   it("asks before a close or reload drops typed Org source", async () => {
     const { session } = await openWithSubwiki();

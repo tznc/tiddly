@@ -20,6 +20,9 @@ export interface TwPutTiddlerResult {
   savedPath: string;
   /** The note as saved, when its file differs from what was sent. */
   fields?: Record<string, string>;
+  modified: string;
+  /** The copy that kept what was sent, when the note's file had changed on disk. */
+  conflict?: { file: string; text: string };
 }
 
 export interface ImportedTiddlerFileError {
@@ -31,6 +34,12 @@ export interface ImportTiddlerFilesResult {
   /** Titles of the tiddlers that were saved. */
   imported: string[];
   errors: ImportedTiddlerFileError[];
+  /** What a file held that was not imported, as sentences for the user. */
+  notices?: string[];
+  /** Flashcards that an Anki package made. */
+  cards?: number;
+  /** Anki notes that `cards` or a notice about edited notes speaks for. */
+  counted?: string[];
 }
 
 export interface SemanticSearchResult {
@@ -75,7 +84,7 @@ export interface GraphNode {
 export interface GraphEdge {
   source: string;
   target: string;
-  relation: "wikilink" | "tag";
+  relation: "wikilink" | "tag" | "card";
 }
 
 export interface GraphNetworkResponse {

@@ -110,9 +110,18 @@ export const openFromAll = async (
   title: string,
 ): Promise<void> => {
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-  await user.click(await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button *" }));
-  await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
+  await user.click(await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button" }));
   await waitFor(() => expect(iframeQueries.queryByLabelText("Filter notes by title")).toBeNull());
+};
+
+/** Unfolds or folds the preview of a note in All. */
+export const togglePreview = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  title: string,
+): Promise<void> => {
+  const name = await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button" });
+  await user.click(within(name.parentElement!).getByRole("button", { name: /^(Show|Hide) preview$/ }));
 };
 
 export const openNote = (iframeWin: Window, title: string): void => {
@@ -216,7 +225,7 @@ export class TestWiki {
     });
     const preload = `<script>${wikiIframeHeadPreload}${
       bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-    }${note ? `\nwindow.parent.__TIDDLY_NOTE__ = ${JSON.stringify(note).replace(/</g, "\\u003c")};` : ""}${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
+    }${note ? `\nwindow.parent.__TIDDLY_NOTE__ = ${JSON.stringify(note).replace(/</g, "\\u003c")};\nwindow.parent.__TIDDLY_NOTE_WINDOWS__ = true;` : ""}${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
     const wikiPage = inject("wikiPage");
     if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
     const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);

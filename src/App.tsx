@@ -7,8 +7,9 @@ import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import { openNotes } from "./NoteLinks";
 import { ShareDialog } from "./ShareDialog";
+import { StartProgress } from "./StartProgress";
 import Wiki from "./Wiki";
-import { useWikiDeepLinks } from "./deep-link";
+import { useWikiDeepLinks, type WikiLink } from "./deep-link";
 import {
   getSharedAppState,
   type Leave,
@@ -41,17 +42,22 @@ function App() {
   const [wikiRebuildVersion, setWikiRebuildVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
-  const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
   // Set by the native "Recent Wikis" menu item. Null keeps the picker closed.
   const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
   // The event listeners outlive the render that added them.
   const latestTransition = useRef(runTransition);
+  const loadState = async () => {
+    setError(null);
+    try {
+      setSharedAppState(await getSharedAppState());
+    } catch (reason) {
+      setError(String(reason));
+    }
+  };
   const startup = async () => {
-    // fetch app initial state
-    const state = await getSharedAppState();
-    setSharedAppState(state);
+    await loadState();
 
-    const toUnlisten = await Promise.all([
+    return Promise.all([
       listenInWindow<SharedAppState>("app-state-changed", (event) => setSharedAppState(event.payload)),
       listenInWindow<string>("open-folder", (event) => {
         void latestTransition.current(() => openDesktopPath(event.payload));
@@ -59,18 +65,17 @@ function App() {
       listenInWindow<Leave>("leave-window", (event) => void saveAndLeave(event.payload)),
       listenInWindow<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload)),
     ]);
-    setUnlistens(toUnlisten);
   };
 
   useEffect(() => {
-    startup();
-    return () => {
-      unlistens.forEach((unlisten) => unlisten?.());
-    };
+    const listening = startup();
+    return () => void listening.then((unlistens) => unlistens.forEach((unlisten) => unlisten()));
   }, []);
 
   // "Open in app" on the tiddly.app dashboard, and permalinks.
-  useWikiDeepLinks(async ({ id, isSynced, hash }) => {
+  useWikiDeepLinks(openWiki);
+
+  async function openWiki({ id, isSynced, hash }: WikiLink) {
     if (window.__TIDDLY_NOTE__ !== undefined) return;
     try {
       const next = await leaveWiki(iframeRef.current, () => (isSynced ? openSyncedWiki(id) : switchWiki(id)));
@@ -79,12 +84,17 @@ function App() {
     } catch (reason) {
       if (!choseToStay(reason)) toast.error(String(reason));
     }
-  });
+  }
 
   useEffect(
     () =>
-      onWikiMessage(({ type, title }) => {
+      onWikiMessage(({ type, title, id }) => {
         if (type === "tiddly:close-window") void saveAndLeave("close");
+        if (type === "tiddly:all-saved") toast.dismiss("leave-window");
+        // A cloud wiki picked in Settings > Account. On the web, BrowserWikisHost opens it.
+        if (type === "tiddly:open-wiki" && typeof id === "string" && import.meta.env.MODE !== "web") {
+          void openWiki({ id, isSynced: true, hash: "" });
+        }
         if (type !== "tiddly:open-note-window" || typeof title !== "string") return;
         // The new window reads the note from the wiki's folder, so the last edits go there first.
         const open = () => openNoteWindow(title);
@@ -161,6 +171,9 @@ function App() {
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Error</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Could not open the workspace</h1>
             <p className="mt-4 leading-relaxed text-muted-foreground">{error}</p>
+            <Button className="mt-6" onClick={() => void loadState()} type="button">
+              Try again
+            </Button>
           </section>
         </main>
         {recentPickerModal}
@@ -175,9 +188,9 @@ function App() {
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Starting</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Preparing your workspace</h1>
-            <p className="mt-4 leading-relaxed text-muted-foreground">
-              Loading wiki metadata and selecting the active folder.
-            </p>
+            <div className="mt-6">
+              <StartProgress step="workspace" />
+            </div>
           </section>
         </main>
         {recentPickerModal}
@@ -196,6 +209,11 @@ function App() {
               <p className="mt-4 leading-relaxed text-muted-foreground">
                 Choose an existing TiddlyWiki folder or any empty folder to provision a new wiki in place.
               </p>
+              {sharedAppState.startupError && (
+                <p role="alert" className="mt-4 text-sm leading-relaxed break-all text-destructive">
+                  {sharedAppState.startupError}
+                </p>
+              )}
               <Button
                 className="mt-6 rounded-full border-0 bg-primary px-6 py-3 text-sm text-primary-foreground shadow-lg transition-all duration-150 hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-60"
                 disabled={isMutating}
@@ -221,7 +239,7 @@ function App() {
                   {sharedAppState.recentWikis.map((wiki) => (
                     <li key={wiki.id}>
                       <Button
-                        className="grid w-full gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
+                        className="grid w-full justify-between gap-1 rounded-2xl border border-border bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
                         disabled={isMutating}
                         onClick={() => {
                           void runTransition(() => openRecentWiki(wiki.id));
@@ -307,7 +325,7 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
               <li key={wiki.id}>
                 <Button
                   className={cn(
-                    "grid w-full gap-1 rounded-2xl border border-border",
+                    "grid w-full justify-between gap-1 rounded-2xl border border-border",
                     "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none",
                   )}
                   disabled={isMutating}

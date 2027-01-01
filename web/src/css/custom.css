@@ -67,6 +67,13 @@ h3 {
   letter-spacing: var(--tracking-display);
 }
 
+/* Search hits. --weight-strong (500) is too light to stand out in small text. */
+mark {
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+
 .navbar__logo img {
   border-radius: var(--r-sm);
 }
@@ -96,6 +103,33 @@ h3 {
 .navbar__link.navbar-download.navbar__link--active {
   background: var(--ifm-color-primary-dark);
   color: var(--color-action-ink);
+}
+
+.navbar__link.navbar-sign-in {
+  margin-left: 8px;
+  padding: 5px 13px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-sm);
+}
+
+.dropdown > .navbar__link.navbar-sign-in::after {
+  content: none;
+}
+
+/* Sign-in options are buttons among the menu's links. */
+button.dropdown__link,
+button.menu__link {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.dropdown__link:hover,
+button.menu__link:hover {
+  background: var(--ifm-dropdown-hover-background-color);
 }
 
 .footer__copyright {

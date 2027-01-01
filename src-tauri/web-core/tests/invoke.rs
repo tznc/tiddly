@@ -68,6 +68,67 @@ fn saves_reads_and_deletes_a_tiddler() {
         .is_err());
 }
 
+fn save_note(core: &mut WebCore, title: &str, text: &str, tags: &str) {
+    let fields = json!({ "title": title, "text": text, "tags": tags });
+    let put = json!({ "title": title, "fields": fields });
+    call(core, "tw_put_tiddler", put);
+}
+
+#[test]
+fn graphs_the_notes_of_a_reopened_wiki() {
+    let mut core = WebCore::new().unwrap();
+    save_note(&mut core, "Beta", "Links to [[Alpha]].", "");
+    save_note(&mut core, "Alpha", "Links to [[Gamma]].", "project");
+    save_note(&mut core, "Gamma", "A leaf.", "");
+    let mut core = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+
+    let graph = call(&mut core, "graph_network", json!({}));
+    let alpha = json!({ "id": "Alpha", "title": "Alpha", "nodeType": "note", "degree": 3 });
+    assert!(
+        graph["nodes"].as_array().unwrap().contains(&alpha),
+        "{graph}"
+    );
+    assert_eq!(
+        graph["edges"],
+        json!([
+            { "source": "Alpha", "target": "Gamma", "relation": "wikilink" },
+            { "source": "Alpha", "target": "project", "relation": "tag" },
+            { "source": "Beta", "target": "Alpha", "relation": "wikilink" },
+        ])
+    );
+    assert_eq!(graph["stats"], json!({ "nodeCount": 4, "edgeCount": 3 }));
+
+    let detail = call(&mut core, "graph_node_detail", json!({ "title": "Alpha" }));
+    assert_eq!(detail["tags"], json!(["project"]));
+    assert_eq!(detail["outgoing"], json!(["Gamma"]));
+    assert_eq!(detail["backlinks"][0]["title"], "Beta");
+    let snippet = detail["backlinks"][0]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("Alpha"), "{snippet}");
+}
+
+#[test]
+fn graph_follows_edits_and_deletes() {
+    let mut core = WebCore::new().unwrap();
+    save_note(&mut core, "A", "[[B]]", "");
+    save_note(&mut core, "B", "", "");
+    let links = |core: &mut WebCore| {
+        let graph = call(core, "graph_network", json!({}));
+        let detail = call(core, "graph_node_detail", json!({ "title": "A" }));
+        assert_eq!(
+            graph["stats"]["edgeCount"],
+            detail["outgoing"].as_array().unwrap().len()
+        );
+        detail["outgoing"].clone()
+    };
+    assert_eq!(links(&mut core), json!(["B"]));
+    save_note(&mut core, "A", "no link", "");
+    assert_eq!(links(&mut core), json!([]));
+    save_note(&mut core, "A", "[[B]]", "");
+    assert_eq!(links(&mut core), json!(["B"]));
+    call(&mut core, "tw_delete_tiddler", json!({ "title": "B" }));
+    assert_eq!(links(&mut core), json!([]));
+}
+
 #[test]
 fn shows_a_plugin_with_the_hash_that_approves_it() {
     let mut core = WebCore::new().unwrap();
@@ -103,6 +164,50 @@ fn rejects_bad_arguments() {
     let mut core = WebCore::new().unwrap();
     assert!(core.invoke("tw_get_tiddler", "{}").is_err());
     assert!(core.invoke("tw_get_tiddler", "not json").is_err());
+}
+
+#[test]
+fn reopens_a_folder_with_changes_appended_to_it() {
+    let files = r#"{"tiddlers/A.tid":"title: A\n\nold","tiddlers/B.tid":"title: B","tiddlers/A.tid":"title: A\n\nnew","tiddlers/B.tid":null}"#;
+    let core = WebCore::from_files(files).unwrap();
+    let saved: Value = serde_json::from_str(&core.export_files().unwrap()).unwrap();
+    assert_eq!(saved["tiddlers/A.tid"], "title: A\n\nnew");
+    assert!(saved.get("tiddlers/B.tid").is_none());
+}
+
+#[test]
+fn hands_over_only_the_files_that_changed_since_the_last_call() {
+    let mut core = WebCore::new().unwrap();
+    for title in ["Kept", "Gone"] {
+        let fields = json!({ "title": title, "text": "text" });
+        call(
+            &mut core,
+            "tw_put_tiddler",
+            json!({ "title": title, "fields": fields }),
+        );
+    }
+    let export =
+        |core: &WebCore| -> Value { serde_json::from_str(&core.export_files().unwrap()).unwrap() };
+    let take =
+        |core: &WebCore| -> Value { serde_json::from_str(&core.take_changes().unwrap()).unwrap() };
+    // A new wiki hands over everything it holds.
+    assert_eq!(take(&core), export(&core));
+
+    let reopened = &mut WebCore::from_files(&core.export_files().unwrap()).unwrap();
+    assert_eq!(take(reopened), json!({}));
+    let fields = json!({ "title": "Kept", "text": "more" });
+    call(
+        reopened,
+        "tw_put_tiddler",
+        json!({ "title": "Kept", "fields": fields }),
+    );
+    call(reopened, "tw_delete_tiddler", json!({ "title": "Gone" }));
+    let changes = take(reopened);
+    let now = export(reopened);
+    assert_eq!(
+        changes,
+        json!({ "tiddlers/Kept.tid": now["tiddlers/Kept.tid"], "tiddlers/Gone.tid": null })
+    );
 }
 
 #[test]
@@ -391,7 +496,7 @@ fn reports_sync_status_before_sign_in() {
     let status = call(&mut core, "sync_status", json!({}));
     assert_eq!(
         status,
-        json!({ "signedIn": false, "keysReady": false, "linkedWikiId": null, "pending": 0, "nextRoundAt": null, "queuePosition": null })
+        json!({ "signedIn": false, "keysReady": false, "linkedWikiId": null, "pending": 0, "nextRoundAt": null, "queuePosition": null, "unreadableFile": null })
     );
 }
 
@@ -415,6 +520,24 @@ fn exports_and_reloads_the_sync_database() {
         .unwrap()
         .import_db(b"not a database")
         .is_err());
+}
+
+#[test]
+fn links_a_wiki_whose_saved_database_lacks_a_newer_table() {
+    use tiddly_web_core::sync::local::link_wiki;
+    let mut core = WebCore::new().unwrap();
+    let load = |saved: &[u8]| {
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.deserialize_read_exact(rusqlite::MAIN_DB, saved, saved.len(), false)
+            .unwrap();
+        db
+    };
+    let older = load(&core.export_db().unwrap());
+    older.execute_batch("DROP TABLE sync_backfilled").unwrap();
+    core.import_db(&older.serialize(rusqlite::MAIN_DB).unwrap())
+        .unwrap();
+    let db = load(&core.export_db().unwrap());
+    link_wiki(&db, "/wiki", uuid::Uuid::nil(), &[], 0).unwrap();
 }
 
 #[test]
@@ -506,4 +629,33 @@ fn signed_in() -> Value {
     let claims = r#"{"sub":"00000000-0000-4000-8000-000000000001"}"#;
     let token = format!("e30.{}.sig", base64_url(claims.as_bytes()));
     json!({ "auth": { "projectUrl": "http://127.0.0.1:9", "apiKey": "anon", "accessToken": token } })
+}
+
+#[test]
+fn exports_a_pdf_that_is_not_utf8_and_reopens_it() {
+    let mut core = WebCore::new().unwrap();
+    // "%PDF-" and then the bytes FF 00 E2 E3 CF D3.
+    let pdf = "JVBERi3/AOLjz9M=";
+    let fields = json!({ "title": "Paper.pdf", "type": "application/pdf", "text": pdf });
+    call(
+        &mut core,
+        "tw_put_tiddler",
+        json!({ "title": "Paper.pdf", "fields": fields }),
+    );
+    call(
+        &mut core,
+        "tw_put_tiddler",
+        json!({ "title": "After", "fields": { "title": "After", "text": "typed later" } }),
+    );
+
+    let mut reopened = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+
+    let got = call(
+        &mut reopened,
+        "tw_get_tiddler",
+        json!({ "title": "Paper.pdf" }),
+    );
+    assert_eq!(got["text"], pdf);
+    let note = call(&mut reopened, "tw_get_tiddler", json!({ "title": "After" }));
+    assert_eq!(note["text"], "typed later");
 }

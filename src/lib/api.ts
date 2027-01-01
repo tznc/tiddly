@@ -79,6 +79,8 @@ export interface SharedAppState {
   currentWiki: WikiSummary | null;
   recentWikis: WikiSummary[];
   mobileWikis: WikiSummary[];
+  /** Why the app started at onboarding. */
+  startupError: string | null;
 }
 
 export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
@@ -198,13 +200,24 @@ export type BabelRunRequest = {
   code: string;
   dir?: string;
   timeoutMs?: number;
+  /** Also give the value of the last expression, or of a top-level `return`. */
+  value?: boolean;
+  /** Name of the session to run in: one process per wiki, language and name, which stays open. */
+  session?: string;
+  /** Names this run for `babelStop`. */
+  runId?: string;
 };
 
 export type BabelRunResponse = {
   stdout: string;
   stderr: string;
   exitCode: number | null;
+  /** Set when the request asked for it and the code ran to its end. For a shell, the exit status. */
+  value: string | null;
   timedOut: boolean;
+  stopped: boolean;
+  /** The run ended the session it was in. */
+  sessionEnded: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -212,6 +225,9 @@ export type BabelRunResponse = {
 /** Runs a code block with a local interpreter in the wiki folder. Desktop only; refused unless allowed on this device. */
 export const babelRun = (request: BabelRunRequest) =>
   tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
+/** Stops the run with this id, and the programs it started. */
+export const babelStop = (runId: string) => tauriInvoke<void>("babel_stop", { runId });
 
 export type BabelSettings = { enabled: boolean };
 
@@ -231,6 +247,12 @@ export const babelTrustCheck = (block: BabelBlockRef) =>
 /** Trusts the block as written; any edit asks again. */
 export const babelTrustGrant = (block: BabelBlockRef) =>
   tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
+
+/** How many code blocks this device trusts. */
+export const babelTrustCount = () => tauriInvoke<number>("babel_trust_count");
+
+/** Drops the trust in every code block; resolves with how many were dropped. */
+export const babelTrustForget = () => tauriInvoke<number>("babel_trust_forget");
 
 export type BabelRunRecord = {
   title: string;
@@ -361,6 +383,9 @@ export const historyListVersions = (title: string) =>
 export const historyGetVersion = (title: string, versionId: number) =>
   tauriInvoke<TwFields>("history_get_version", withWindowLabel({ title, versionId }));
 
+export const historyRename = (from: string, to: string) =>
+  tauriInvoke<void>("history_rename", withWindowLabel({ from, to }));
+
 export const historyRestoreVersion = (title: string, versionId: number) =>
   tauriInvoke<TwPutTiddlerResult>("history_restore_version", withWindowLabel({ title, versionId }));
 
@@ -437,6 +462,8 @@ export const openDirectory = (path: string) => tauriInvoke<void>("open_directory
 /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
 export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
 
+export const pickApkgFiles = () => tauriInvoke<string[]>("pick_apkg_files");
+
 /** Native file dialog for tiddly-cite library files; `[]` when cancelled. */
 export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliography_files");
 
@@ -488,7 +515,15 @@ export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: str
 /** --- Documents (tiddly-docs) ------------------------------------------- */
 
 /** One section of a document; `format` is a Weavon reader (`json` = Pandoc AST). */
-export type DocSection = { title?: string | null; format: string; source: string };
+export type DocSection = {
+  title?: string | null;
+  format: string;
+  source: string;
+  /** For `org`: a data URI for each link target that names an image tiddler. */
+  images?: Record<string, string>;
+  /** The note of a Markdown section with a reference list: its filter's `currentTiddler`. */
+  owner?: string;
+};
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
 export type DocExportResult = { target: string; path: string | null; error: string | null };
@@ -506,34 +541,6 @@ export const docsExport = (request: DocRequest, targets: string[], folder: strin
 /** Writes `data`, a note's fields as `tid`, `json` or `csv`, to `<fileStem>.<target>` in `folder`. */
 export const docsSaveData = (target: string, data: string, folder: string, fileStem: string) =>
   tauriInvoke<DocExportResult>("docs_save_data", { target, data, folder, fileStem });
-
-/** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
-
-export type AgentProvider = "cursor" | "claude" | "codex";
-
-export interface TerminalSessionInfo {
-  sessionId: string;
-  provider: AgentProvider;
-  cwd: string;
-}
-
-export const terminalSpawn = (provider: AgentProvider, cwd: string, cols: number, rows: number) =>
-  tauriInvoke<TerminalSessionInfo>("terminal_spawn", {
-    provider,
-    cwd,
-    cols,
-    rows,
-  });
-
-export const terminalWrite = (sessionId: string, data: string) =>
-  tauriInvoke<void>("terminal_write", { sessionId, data });
-
-export const terminalResize = (sessionId: string, cols: number, rows: number) =>
-  tauriInvoke<void>("terminal_resize", { sessionId, cols, rows });
-
-export const terminalKill = (sessionId: string) => tauriInvoke<void>("terminal_kill", { sessionId });
-
-export const terminalList = () => tauriInvoke<TerminalSessionInfo[]>("terminal_list");
 
 /** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
@@ -650,6 +657,8 @@ export interface SyncStatus {
   nextRoundAt: string | null;
   /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
   queuePosition: number | null;
+  /** A file that cannot be read; sync waits for it. */
+  unreadableFile?: string | null;
 }
 
 export interface SyncReport {
@@ -661,6 +670,8 @@ export interface SyncReport {
   rejected: number;
   /** The member is a viewer: nothing was pushed. */
   viewOnly?: boolean;
+  /** The free plan's window closed first: changes may be left to pull. */
+  windowClosed?: boolean;
 }
 
 export type SyncErrorCode =
@@ -747,7 +758,7 @@ export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_sa
 
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string, number: string) =>
-  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
+  tauriInvoke<string | null>("sync_confirm_identity", withWindowLabel({ userId, number }));
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 
