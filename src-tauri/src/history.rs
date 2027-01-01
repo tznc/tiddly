@@ -249,20 +249,23 @@ fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> 
         return Ok(());
     }
     // The text of a note is escaped in the JSON, so only the `type` field can match.
-    let drawing: bool = connection
-        .query_row(
-            "SELECT instr(fields_json, ?2) > 0 FROM tiddler_history WHERE id = ?1",
-            params![versions[0].0, format!("\"type\":\"{EXCALIDRAW_TYPE}\"")],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    let mut spare = if drawing { MAX_KEPT_BEFORE_BREAK } else { 0 };
+    let drawing_type = format!("\"type\":\"{EXCALIDRAW_TYPE}\"");
+    let is_drawing = |id: i64| -> Result<bool, String> {
+        connection
+            .query_row(
+                "SELECT instr(fields_json, ?2) > 0 FROM tiddler_history WHERE id = ?1",
+                params![id, drawing_type],
+                |row| row.get(0),
+            )
+            .map_err(|error| error.to_string())
+    };
+    let mut spare = MAX_KEPT_BEFORE_BREAK;
     let mut pruned = 0;
     for pair in versions.windows(2).skip(MAX_VERSIONS_PER_TITLE - 1) {
         let [(_, next), (id, at)] = pair else {
             continue;
         };
-        if spare > 0 && is_break(at, next) {
+        if spare > 0 && is_break(at, next) && is_drawing(*id)? {
             spare -= 1;
             continue;
         }
@@ -791,6 +794,15 @@ mod tests {
         rename(&connection, "/wiki", "Old", "New").unwrap();
         assert_eq!(texts(&connection, "New").len(), 11);
         assert_eq!(texts(&connection, "New")[10], "0");
+    }
+
+    #[test]
+    fn a_save_as_another_type_drops_no_older_drawing() {
+        let connection = memory_connection();
+        save_at(&connection, "D", DRAWING, 0);
+        draw(&connection, "D", DRAWING, 3600, 40);
+        save_at(&connection, "D", "text/plain", 3700);
+        assert_eq!(texts(&connection, "D").last().unwrap(), "0");
     }
 
     #[test]
