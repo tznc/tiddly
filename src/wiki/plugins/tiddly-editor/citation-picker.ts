@@ -75,43 +75,14 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
 
 /**
  * The Markdown serializer escapes `[`, `]` and `_` in text, which would turn `[@key]` into
- * `\[@key\]`: no longer a Pandoc citation. This undoes that inside citation groups only, and
- * writes the `\@` kept by `keepEscapedAt` back as it was.
+ * `\[@key\]`: no longer a Pandoc citation. This undoes that inside citation groups only.
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
     // Code is matched first and left alone: a `\[` there was typed.
-    /\\`|(`+)[^]+?\1|\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]|\\\\@/g,
-    (match, ticks?: string, inner?: string) => {
-      if (inner !== undefined) return `[${inner.replace(/\\_/g, "_").replaceAll("\\\\@", "\\@")}]`;
-      return ticks || match === "\\`" ? match : "\\@";
-    },
+    /\\`|(`+)[^]+?\1|\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\]/g,
+    (match, _ticks, inner?: string) => (inner === undefined ? match : `[${inner.replace(/\\_/g, "_")}]`),
   );
-
-type InlineState = { src: string; pos: number; pending: string };
-type MarkdownIt = {
-  inline: {
-    ruler: { before(name: string, rule: string, run: (state: InlineState, silent: boolean) => boolean): void };
-  };
-};
-
-const escapeKept = new WeakSet<MarkdownIt>();
-
-/**
- * Markdown reads `\@` as a plain `@`, which the editor would then show as a citation and save
- * without the Pandoc escape. Both characters stay text instead.
- */
-const keepEscapedAt = (md: MarkdownIt): void => {
-  // tiptap-markdown runs the setup before every parse.
-  if (escapeKept.has(md)) return;
-  escapeKept.add(md);
-  md.inline.ruler.before("escape", "cite_escape", (state, silent) => {
-    if (!state.src.startsWith("\\@", state.pos)) return false;
-    if (!silent) state.pending += "\\@";
-    state.pos += 2;
-    return true;
-  });
-};
 
 /** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */
 export const insertCitation = (editor: TiptapEditor, range: Range, text: string): void => {
@@ -203,7 +174,6 @@ export const createCitationExtension = () => {
   };
   return Extension.create({
     name: "citationPicker",
-    addStorage: () => ({ markdown: { parse: { setup: keepEscapedAt } } }),
     // A `.bib` or the sources can have changed while the user was elsewhere.
     onFocus: forget,
     addKeyboardShortcuts() {

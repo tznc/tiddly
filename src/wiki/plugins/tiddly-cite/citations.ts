@@ -7,8 +7,8 @@ import type { CiteItem } from "../../bridge";
 /** A citation key: starts with a letter, digit or `_`; internal punctuation allowed, as in Pandoc. */
 export const KEY = String.raw`[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_:.#$%&+?<>~/-]*[\p{L}\p{M}\p{N}_])?`;
 
-/** As in Pandoc, the `@` (or `-@`) of a group part starts it or follows a space, so e-mails do not cite. */
-const PART = new RegExp(String.raw`^(.*?)(?<!\S)(-?)@(${KEY})(.*)$`, "su");
+/** The `@` (or `-@`) of a group part does not follow a word, so e-mails do not cite. */
+const PART = new RegExp(String.raw`^(.*?)(?<![\p{L}\p{M}\p{N}_@.\-/\\])(-?)@(${KEY})(.*)$`, "su");
 
 /**
  * Either a bracketed group holding at least one `@` (not a Markdown link or `[[link]]`), or a bare
@@ -25,7 +25,10 @@ export const CITATION_PATTERN = new RegExp(
  */
 export const stripCode = (text: string): string =>
   text
-    .replace(/^(?:[ \t>]|[-*+] |\d+\. )*(`{3,}(?=[^`\n]*$)|~{3,})[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))/gm, " ")
+    .replace(
+      /^(?:[ \t>]|[-*+] |\d+[.)] )*(`{3,}(?=[^`\n]*$)|~{3,})[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))/gm,
+      " ",
+    )
     .replace(/(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g, " ");
 
 /** The items of a bracketed group's inner text, or null when a part cites nothing. */

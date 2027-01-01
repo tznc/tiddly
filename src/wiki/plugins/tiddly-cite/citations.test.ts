@@ -59,6 +59,10 @@ describe("findCitations", () => {
     expect(findCitations("[see -@a; @b]")).toHaveLength(1);
   });
 
+  it.each(["[as in (@a)]", "[e.g.,@a]", '["@a"]', "[see *@a*]"])("reads a key after punctuation: %s", (text) => {
+    expect(findCitations(text).flatMap((citation) => citation.items.map((item) => item.key))).toEqual(["a"]);
+  });
+
   it("leaves URL paths and escaped @ alone", () => {
     const text = String.raw`https://social.example/@Lee \@Smith [\@Smith] [see \@Smith]`;
     expect(findCitations(text)).toEqual([]);
@@ -90,6 +94,10 @@ describe("stripCode", () => {
       "@e",
     ].join("\n");
     expect(keys(text)).toEqual(["real1", "real2"]);
+  });
+
+  it("drops a fenced block in a list numbered with brackets", () => {
+    expect(keys("1) ```\n   @a\n   ```\n@b")).toEqual(["b"]);
   });
 
   it("keeps citations between backticks that open no code span", () => {
