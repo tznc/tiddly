@@ -676,7 +676,8 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
 
   useEffect(() => {
     if (!focusId.current) return;
-    pageRef.current?.querySelector<HTMLElement>(`[data-reminder-id="${CSS.escape(focusId.current)}"]`)?.focus();
+    const row = pageRef.current?.querySelector<HTMLElement>(`[data-reminder-id="${CSS.escape(focusId.current)}"]`);
+    (row ?? pageRef.current)?.focus();
     focusId.current = null;
   }, [version]);
 
@@ -703,6 +704,13 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     refresh();
   };
 
+  /** For a reminder that leaves its place: the next row takes the focus, or the one before it. */
+  const focusNext = (reminder: ReminderV1) => {
+    const rows = reminder.done ? groups.completed : [...groups.overdue, ...groups.today, ...groups.upcoming];
+    const index = rows.findIndex((r) => r.id === reminder.id);
+    focusId.current = (rows[index + 1] ?? rows[index - 1] ?? reminder).id;
+  };
+
   const handleToggleDone = (reminder: ReminderV1) => {
     if (reminder.done) {
       writeStore(upsertReminder(readStore(), restoreReminder(reminder)));
@@ -710,9 +718,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       return;
     }
     const now = new Date();
-    const open = [...groups.overdue, ...groups.today, ...groups.upcoming].map((r) => r.id);
-    const index = open.indexOf(reminder.id);
-    focusId.current = open[index + 1] ?? open[index - 1] ?? reminder.id;
+    focusNext(reminder);
     const next = markReminderDone(reminder, now);
     writeStore(upsertReminder(readStore(), next));
     refresh();
@@ -728,11 +734,14 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   };
 
   const handleSnooze = (reminder: ReminderV1, until: string) => {
+    // If the row stays, the menu gives the focus back to its Snooze button.
+    focusNext(reminder);
     writeStore(upsertReminder(readStore(), snoozeReminder(reminder, until)));
     refresh();
   };
 
   const handleDelete = (reminder: ReminderV1) => {
+    focusNext(reminder);
     writeStore(removeReminder(readStore(), reminder.id));
     refresh();
   };
@@ -771,7 +780,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
 
   return (
-    <div ref={pageRef} className="mx-auto flex max-w-2xl flex-col gap-4">
+    <div ref={pageRef} tabIndex={-1} className="mx-auto flex max-w-2xl flex-col gap-4 outline-none">
       {dueCount > 0 && <div className="text-sm text-muted-foreground">{dueCount} due</div>}
 
       <QuickAdd
