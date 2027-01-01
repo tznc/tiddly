@@ -42,4 +42,4 @@ Finding ids are area plus position in `results.json`.
 | drawing-saves | hunt10 | src-tauri/src/history.rs | built on claude/perf-drawing-history, waits for the owner |
 | reminders | views16 | tiddly-reminders/reminders-ui.tsx | #1476 |
 | journal | views17 | tiddly-journal | in progress |
-| open-notes | refresh8 type10 type11 | toolbar and view templates | in progress |
+| open-notes | refresh8 type10 | toolbar and view templates | not built |

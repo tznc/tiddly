@@ -569,6 +569,7 @@
     },
     "long-notes": {
       "findings": [
+        "type11",
         "type7"
       ],
       "confirmed": true,
@@ -589,6 +590,11 @@
           "what": "Script time, typed key in a 100 kB note",
           "before": "18 ms",
           "after": "7.5 ms"
+        },
+        {
+          "what": "Typing in a 500-row table, time per key",
+          "before": "50 ms",
+          "after": "37 ms"
         }
       ],
       "left": [],
@@ -1042,6 +1048,25 @@
         "Not checked in WebKit"
       ],
       "state": "draft"
+    },
+    "open-notes": {
+      "findings": [
+        "refresh8",
+        "type10"
+      ],
+      "confirmed": true,
+      "review": "not built: the cost is the page refresh of TiddlyWiki for each open note",
+      "numbers": [
+        {
+          "what": "Script per autosave with 1, 20 and 50 notes open",
+          "before": "35, 57-64 and 101-106 ms",
+          "after": "not changed"
+        }
+      ],
+      "left": [
+        "Skipping the second refresh after a save would cut up to about 45% with 50 notes open, but the date shown could lag behind the file"
+      ],
+      "state": "declined"
     }
   },
   "measuredAt": "origin/main e8fcca0",
