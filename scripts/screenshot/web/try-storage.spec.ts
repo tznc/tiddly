@@ -13,8 +13,9 @@ const savedFiles = (page: Page) =>
         open.onsuccess = () => {
           const db = open.result;
           if (!db.objectStoreNames.contains("wiki")) return resolve("");
-          const get = db.transaction("wiki").objectStore("wiki").get("files");
-          get.onsuccess = () => resolve((get.result as string | undefined) ?? "");
+          const range = IDBKeyRange.bound("files", "files0", false, true);
+          const get = db.transaction("wiki").objectStore("wiki").getAll(range);
+          get.onsuccess = () => resolve(JSON.stringify(get.result));
         };
         open.onerror = () => resolve("");
       }),
