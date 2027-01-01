@@ -196,13 +196,15 @@ export function computeDueDate(reminder: ReminderV1, _now: Date): Date {
   }
   if (schedule.type === "interval") {
     const anchor = new Date(schedule.anchorAt);
-    const stepMs = Math.max(1, schedule.everyDays) * 24 * 60 * 60 * 1000;
+    const everyDays = Math.max(1, schedule.everyDays);
     const reference = reminder.lastCompletedAt ? new Date(reminder.lastCompletedAt) : null;
     if (!reference || anchor.getTime() > reference.getTime()) {
       return anchor;
     }
-    const stepsNeeded = Math.ceil((reference.getTime() - anchor.getTime() + 1) / stepMs);
-    return new Date(anchor.getTime() + stepsNeeded * stepMs);
+    // Counts calendar days, not 24 hours, so a clock change does not move the time of day.
+    let steps = Math.floor((reference.getTime() - anchor.getTime()) / (everyDays * 24 * 60 * 60 * 1000));
+    while (addDays(anchor, steps * everyDays).getTime() <= reference.getTime()) steps += 1;
+    return addDays(anchor, steps * everyDays);
   }
   // weekly
   const { hours, minutes } = parseTimeOfDay(schedule.time);
