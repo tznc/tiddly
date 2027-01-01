@@ -38,6 +38,7 @@ function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
       className="rounded-[8px] border border-border bg-foreground/2 p-2"
     >
       <textarea
+        data-complete="|"
         value={source}
         onChange={(event) => updateAttributes({ source: event.target.value })}
         rows={Math.max(3, source.split("\n").length)}
