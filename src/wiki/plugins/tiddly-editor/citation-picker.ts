@@ -50,8 +50,7 @@ const year = (item: PickerItem): string => {
 
 export const itemLabel = (item: PickerItem): string => {
   const who = [authors(item), year(item)].filter(Boolean).join(" ");
-  // Maths in a title carries CSL's case protection markup.
-  const title = typeof item.title === "string" ? item.title.replace(/<span class="nocase">|<\/span>/g, "") : "";
+  const title = typeof item.title === "string" ? item.title : "";
   return [who, title].filter(Boolean).join(" · ") || item.id;
 };
 
