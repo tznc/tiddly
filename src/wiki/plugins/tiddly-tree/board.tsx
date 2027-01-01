@@ -835,14 +835,19 @@ function Column({
             {canAdd && (
               <button
                 type="button"
-                className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                aria-label={
+                  parent === rootTitle
+                    ? undefined
+                    : `+ Add ${cards.length > 0 ? "card" : "child card"} under “${firstLine(parent).slice(0, 40)}”`
+                }
+                className="flex items-center justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground pointer-coarse:min-h-[44px]"
                 // Keeps the editor open until the click. Closing it on the press would move the button away.
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => handlersRef.current?.addChild(parent)}
               >
                 {cards.length > 0 ? "+ Add card" : "+ Add child card"}
                 {cards.includes(selectedTitle) && (
-                  <kbd aria-hidden className="font-sans">
+                  <kbd aria-hidden className="font-sans pointer-coarse:hidden">
                     ⌘Enter
                   </kbd>
                 )}
@@ -901,12 +906,12 @@ const Card = memo(function Card(props: CardProps): ReactElement {
       }}
       aria-current={selected || undefined}
       className={
-        "rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
+        "rounded-lg border border-border bg-background px-3.5 py-2.5 text-[13px] leading-[1.45] text-foreground" +
         " focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
         (selected || editing
-          ? "border-l-primary shadow-md forced-colors:outline-2 forced-colors:outline-[Highlight]"
-          : `border-l-transparent shadow-sm forced-colors:border-l-[Canvas] ${dimmed ? "opacity-70 hover:opacity-100" : ""}`)
+          ? "border-l-primary inset-shadow-[3px_0_0_var(--primary)] shadow-md forced-colors:outline-2 forced-colors:outline-[Highlight]"
+          : `shadow-sm ${editing ? "" : "hover:border-foreground/30"} ${dimmed ? "opacity-70 hover:opacity-100" : ""}`)
       }
       onPointerMove={({ pointerType, nativeEvent }: ReactPointerEvent) => {
         // Selecting a card scrolls the column. A card that slides under a still pointer is not hovered.
