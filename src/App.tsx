@@ -9,7 +9,7 @@ import { openNotes } from "./NoteLinks";
 import { ShareDialog } from "./ShareDialog";
 import { StartProgress } from "./StartProgress";
 import Wiki from "./Wiki";
-import { useWikiDeepLinks } from "./deep-link";
+import { useWikiDeepLinks, type WikiLink } from "./deep-link";
 import {
   getSharedAppState,
   type Leave,
@@ -25,6 +25,7 @@ import {
   WikiSummary,
 } from "./lib/api";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
+import { forgetUnsaved, unsavedToast } from "./wiki/bridge";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 import { listenInWindow } from "./lib/listen-in-window";
 
@@ -73,7 +74,9 @@ function App() {
   }, []);
 
   // "Open in app" on the tiddly.app dashboard, and permalinks.
-  useWikiDeepLinks(async ({ id, isSynced, hash }) => {
+  useWikiDeepLinks(openWiki);
+
+  async function openWiki({ id, isSynced, hash }: WikiLink) {
     if (window.__TIDDLY_NOTE__ !== undefined) return;
     try {
       const next = await leaveWiki(iframeRef.current, () => (isSynced ? openSyncedWiki(id) : switchWiki(id)));
@@ -82,12 +85,16 @@ function App() {
     } catch (reason) {
       if (!choseToStay(reason)) toast.error(String(reason));
     }
-  });
+  }
 
   useEffect(
     () =>
-      onWikiMessage(({ type, title }) => {
+      onWikiMessage(({ type, title, id }) => {
         if (type === "tiddly:close-window") void saveAndLeave("close");
+        // A cloud wiki picked in Settings > Account. On the web, BrowserWikisHost opens it.
+        if (type === "tiddly:open-wiki" && typeof id === "string" && import.meta.env.MODE !== "web") {
+          void openWiki({ id, isSynced: true, hash: "" });
+        }
         if (type !== "tiddly:open-note-window" || typeof title !== "string") return;
         // The new window reads the note from the wiki's folder, so the last edits go there first.
         const open = () => openNoteWindow(title);
@@ -119,10 +126,12 @@ function App() {
       if (choseToStay(reason)) return;
       void stayInWindow();
       toast.error(String(reason).replace(/^Error: /, ""), {
-        id: "leave-window",
+        // The same notice as for a failed save, so there is one.
+        id: unsavedToast(),
+        description: undefined,
         duration: Number.POSITIVE_INFINITY,
         action: { label: leave === "close" ? "Close anyway" : "Reload anyway", onClick: () => void leaveWindow(leave) },
-        cancel: { label: "Cancel", onClick: () => {} },
+        cancel: { label: "Cancel", onClick: forgetUnsaved },
       });
     }
   }

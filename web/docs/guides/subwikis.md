@@ -13,6 +13,10 @@ Use a subwiki when a collection should have its own wiki root under the main fol
 3. Choose **Create**. Reopen the title menu and select **Archive**. Confirm the heading before editing.
 4. Create a test note and check its file under the subwiki’s own `tiddlers/` directory. Select the main wiki title from the same menu to return.
 
+## Rename a wiki
+
+Select the wiki title in the top bar and choose **Rename wiki…**. This renames the open wiki, main or subwiki. Its folder keeps its name.
+
 ## Move or export a collection
 
 With the subwiki active choose **Configure subwiki…**. Check any path change carefully. Changing the location can move the folder and an existing target can block the move. Include the main wiki configuration and all nested folders in your backup.

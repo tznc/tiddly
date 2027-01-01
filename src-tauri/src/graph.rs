@@ -3,7 +3,8 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Params};
+use serde::Serialize;
 
 use crate::app_core::{indexable_text, org_link_aliases, org_words, ORG_TYPE};
 use crate::sync::store::atomic;
@@ -11,7 +12,8 @@ use crate::TwFields;
 
 const GRAPH_SCHEMA_VERSION: i64 = 1;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNode {
     pub id: String,
     pub title: String,
@@ -19,27 +21,31 @@ pub struct GraphNode {
     pub degree: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphEdge {
     pub source: String,
     pub target: String,
     pub relation: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNetworkResponse {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub stats: GraphStats,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphStats {
     pub node_count: usize,
     pub edge_count: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNodeDetailResponse {
     pub title: String,
     pub tags: Vec<String>,
@@ -47,7 +53,8 @@ pub struct GraphNodeDetailResponse {
     pub backlinks: Vec<GraphBacklink>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphBacklink {
     pub title: String,
     pub snippet: String,
@@ -97,6 +104,15 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Runs a statement that a loop repeats, compiling its SQL once.
+fn execute_cached(connection: &Connection, sql: &str, params: impl Params) -> Result<(), String> {
+    connection
+        .prepare_cached(sql)
+        .and_then(|mut statement| statement.execute(params))
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 pub fn full_reindex(
     connection: &Connection,
     wiki_root: &str,
@@ -123,48 +139,46 @@ pub fn full_reindex(
     )
     .map_err(|error| error.to_string())?;
 
-    let mut docs: BTreeMap<String, (Vec<String>, Vec<String>, String)> = BTreeMap::new();
+    let mut docs: BTreeMap<&str, (Vec<String>, HashSet<String>)> = BTreeMap::new();
     for (title, fields) in notes {
         if !is_user_note(title, fields) {
             continue;
         }
         insert_aliases(&tx, wiki_root, title, fields)?;
         insert_card_edge(&tx, wiki_root, title, fields)?;
-        let text = indexable_text(fields);
         docs.insert(
-            title.clone(),
+            title,
             (
                 parse_tag_list(fields.get("tags")),
-                extract_bracket_links(&text).into_iter().collect(),
-                text,
+                extract_bracket_links(&indexable_text(fields)),
             ),
         );
     }
 
     for title in docs.keys() {
-        tx.execute(
+        execute_cached(
+            &tx,
             "INSERT INTO graph_nodes (wiki_root, title, node_type) VALUES (?1, ?2, 'note')",
             params![wiki_root, title],
-        )
-        .map_err(|error| error.to_string())?;
+        )?;
     }
 
-    for (title, (tags, links, _)) in &docs {
+    for (title, (tags, links)) in &docs {
         for tag in tags {
-            tx.execute(
+            execute_cached(
+                &tx,
                 "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'tag')",
                 params![wiki_root, title, tag],
-            )
-            .map_err(|error| error.to_string())?;
+            )?;
         }
         for linked in links {
             let linked = &resolve_alias(&tx, wiki_root, linked)?;
-            if docs.contains_key(linked) {
-                tx.execute(
+            if docs.contains_key(linked.as_str()) {
+                execute_cached(
+                    &tx,
                     "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'wikilink')",
                     params![wiki_root, title, linked],
-                )
-                .map_err(|error| error.to_string())?;
+                )?;
             }
         }
     }
@@ -534,12 +548,12 @@ fn insert_card_edge(
 /// The note an `id:`/`denote:` link points at; any other link is a title already.
 fn resolve_alias(connection: &Connection, wiki_root: &str, link: &str) -> Result<String, String> {
     let owner = connection
-        .query_row(
-            "SELECT title FROM graph_aliases WHERE wiki_root = ?1 AND alias = ?2",
-            params![wiki_root, link],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
+        .prepare_cached("SELECT title FROM graph_aliases WHERE wiki_root = ?1 AND alias = ?2")
+        .and_then(|mut query| {
+            query
+                .query_row(params![wiki_root, link], |row| row.get::<_, String>(0))
+                .optional()
+        })
         .map_err(|error| error.to_string())?;
     Ok(owner.unwrap_or_else(|| link.to_string()))
 }

@@ -16,7 +16,7 @@ import { ChevronRight } from "lucide-react";
 
 import { Button } from "../components/ui/button";
 import { confirmInWiki } from "../lib/confirm";
-import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { SAVE_NOW_EVENT, sendOnLeave } from "../lib/save-now";
 import { cardsOf, savedCardsOf } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { fromBoard, toBoard } from "./card-text";
@@ -311,6 +311,9 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     openEditor(title, overrideText);
   };
 
+  // The cards this board wrote. A page that goes sends those that are not on disk.
+  const writtenRef = useRef(new Set<string>());
+
   const saveDraft = (): void => {
     // A card deleted while it was being edited must not come back.
     if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
@@ -322,9 +325,10 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
-      if (below) createCard(rootTitle, below, stored, type ?? "text/vnd.tiddlywiki");
+      if (below) writtenRef.current.add(createCard(rootTitle, below, stored, type ?? "text/vnd.tiddlywiki"));
     }
     writeNodeFields(editingTitle, { text });
+    writtenRef.current.add(editingTitle);
     savedTextRef.current = text;
   };
 
@@ -338,11 +342,16 @@ export function Board({ rootTitle }: BoardProps): ReactElement {
   };
   useEffect(() => {
     const save = (): void => saveDraftRef.current();
+    const onLeave = (event: Event): void => {
+      save();
+      sendOnLeave(event, writtenRef.current);
+    };
+    const leaving = ["beforeunload", "pagehide"];
     window.addEventListener(SAVE_NOW_EVENT, save);
-    window.addEventListener("pagehide", save);
+    for (const name of leaving) window.addEventListener(name, onLeave);
     return () => {
       window.removeEventListener(SAVE_NOW_EVENT, save);
-      window.removeEventListener("pagehide", save);
+      for (const name of leaving) window.removeEventListener(name, onLeave);
       window.clearTimeout(saveTimerRef.current);
       save();
     };

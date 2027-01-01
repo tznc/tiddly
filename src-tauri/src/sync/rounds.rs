@@ -73,6 +73,11 @@ impl RoundQueue {
         }
     }
 
+    /// Whether the wiki's last round needed no window.
+    pub fn is_paid(&self, wiki: Uuid) -> bool {
+        self.paid.contains(&wiki)
+    }
+
     /// The server refused a round until `next_at`. Returns when this device
     /// asks again.
     pub fn limited(&mut self, next_at: DateTime<Utc>) -> DateTime<Utc> {
