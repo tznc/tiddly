@@ -86,5 +86,6 @@ if (import.meta.main) {
   // Keeps the worker alive until Stripe answers, without holding the response.
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
   const meter = metering && runtime ? (usageId: number) => runtime.waitUntil(meterCall(metering, usageId)) : undefined;
-  Deno.serve((req) => handleRequest(req, { getUserId, deps: { ...dbDeps(db), meter }, keys }));
+  const waitUntil = runtime && ((p: Promise<unknown>) => runtime.waitUntil(p));
+  Deno.serve((req) => handleRequest(req, { getUserId, deps: { ...dbDeps(db), meter, waitUntil }, keys }));
 }
