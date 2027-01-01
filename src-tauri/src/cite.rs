@@ -51,13 +51,22 @@ pub(crate) fn read_library(text: &str, format: BibFormat) -> AppResult<(Vec<Valu
     let (mut items, skipped) = match format {
         BibFormat::CslJson => read_csl_json(text)?,
         _ => {
-            let text = match format {
-                BibFormat::Ris => Cow::Owned(add_ris_ids(text)),
-                _ => keep_case_beside_maths(text),
+            let read = |text: &str| match parse(text, format) {
+                Ok(items) => Ok((items, 0)),
+                Err(error) => read_by_entry(text, format).ok_or(error),
             };
-            match parse(&text, format) {
-                Ok(items) => (items, 0),
-                Err(error) => read_by_entry(&text, format).ok_or(error)?,
+            if format == BibFormat::Ris {
+                read(&add_ris_ids(text))?
+            } else {
+                let prepared = keep_case_beside_maths(text);
+                let (mut items, skipped) = read(&prepared)?;
+                if matches!(prepared, Cow::Owned(_)) && !items.iter().all(has_title) {
+                    // A dollar that was taken for a price by mistake can empty a title.
+                    if let Ok((plain, _)) = read(text) {
+                        fill_titles(&mut items, plain);
+                    }
+                }
+                (items, skipped)
             }
         }
     };
@@ -65,6 +74,24 @@ pub(crate) fn read_library(text: &str, format: BibFormat) -> AppResult<(Vec<Valu
     items.retain(|item| item["id"].as_str().is_some_and(|id| !id.is_empty()));
     let keyless = read - items.len();
     Ok((items, skipped + keyless))
+}
+
+fn has_title(item: &Value) -> bool {
+    item["title"]
+        .as_str()
+        .is_some_and(|title| !title.is_empty())
+}
+
+/// Gives the items without a title the one that the same entry has in `plain`.
+fn fill_titles(items: &mut [Value], plain: Vec<Value>) {
+    if items.len() != plain.len() {
+        return;
+    }
+    for (item, plain) in items.iter_mut().zip(plain) {
+        if !has_title(item) && has_title(&plain) && item["id"] == plain["id"] {
+            item["title"] = plain["title"].clone();
+        }
+    }
 }
 
 /// Gives each RIS record without an `ID` a key made from its content. Weavon would number records
@@ -232,6 +259,11 @@ fn is_price(before: &str, body: &str, after: &str) -> bool {
     if rest.replace(r"\%", "").contains(['\\', '^', '_']) {
         return false;
     }
+    // In `C$60$` the number is maths. In `$10$^{*}$` the second dollar opens the maths.
+    let opens = after.starts_with(['^', '_']);
+    if rest.is_empty() && body.len() == amount.len() && !opens {
+        return false;
+    }
     let digits = amount.starts_with(|c: char| c.is_ascii_digit());
     if ends_with_currency(before) && (digits || ends_with_currency(body)) {
         return true;
@@ -239,8 +271,7 @@ fn is_price(before: &str, body: &str, after: &str) -> bool {
     if !digits {
         return false;
     }
-    // In `$10$^{*}$` the second dollar opens the maths.
-    if after.starts_with(['^', '_']) {
+    if opens {
         return true;
     }
     if rest.trim().is_empty() {
@@ -252,7 +283,10 @@ fn is_price(before: &str, body: &str, after: &str) -> bool {
     let spaced = body.ends_with(char::is_whitespace);
     (body.len() > amount.len() && !spaced)
         || (spaced && after.starts_with(|c: char| !c.is_whitespace()))
-        || (after.starts_with(|c: char| c.is_ascii_digit())
+        || (after
+            .trim_start_matches(' ')
+            .starts_with(|c: char| c.is_ascii_digit())
+            && (spaced || !after.starts_with(' '))
             && (rest.contains(char::is_whitespace) || rest.ends_with(['-', '–', '—', '/'])))
         || (rest.contains(char::is_whitespace) && words.count() > 1)
 }
@@ -1286,6 +1320,7 @@ mod tests {
             "US$-denominated and A$-denominated debt",
             "Pricing of US$-denominated debt",
             "US$ 20,000 a year",
+            "From $ 5 to $ 10",
             "The $/£ exchange rate",
         ] {
             assert_eq!(bib_title(title), title);
@@ -1306,6 +1341,9 @@ mod tests {
             ("Rank of $2\n\\times 2$ matrices", "Rank of 2"),
             ("Flux of $10^{-3}\n\\pm 1$ and $x$", "and x"),
             ("The $$K$$3 case", "3 case"),
+            ("C$60$ and C$70$ films", "C60 and C70 films"),
+            ("Receptors A$1$ and A$2$ in mice", "A1 and A2 in"),
+            ("Structure of A$3$B with $x$ = 2", "A3B with x ="),
             ("Studies of $p p\n\\to X$ 7 TeV and $b$ jets", "and b jets"),
         ] {
             let title = bib_title(tex);
@@ -1351,6 +1389,12 @@ mod tests {
             .map(|item| item["issued"]["date-parts"][0][0].clone());
         let expected = [Value::Null, json!(1973), json!(1999)];
         assert_eq!(years.collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn dollars_that_cannot_be_told_apart_do_not_empty_the_title() {
+        let title = bib_title("Images at $0.5\"$ resolution");
+        assert!(title.contains("resolution"), "{title}");
     }
 
     #[test]
