@@ -908,8 +908,9 @@ describe("inbox integration", () => {
     expect(iframeQueries.queryByRole("button", { name: /^Show more/ })).toBeNull();
   });
 
-  it("redraws once for each click, and not for a change that does not concern it", async () => {
+  it("redraws once for each click, and not for a change that does not concern it, apart from saves", async () => {
     const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    vi.spyOn($tw.syncer, "processTaskQueue").mockReturnValue(undefined);
     manyNotes($tw, 120);
     $tw.wiki.addTiddler({ title: "Filed", text: "a", tag: "archive" });
     await show();
