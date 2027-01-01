@@ -1,6 +1,6 @@
 ---
 description: "Expand Org-style triple-brace expressions in the context of the current tiddler."
-title: "Org macros plugin API for TiddlyWiki"
+title: "Org macros plugin for TiddlyWiki"
 sidebar_label: "Org macros"
 ---
 

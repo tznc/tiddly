@@ -1,6 +1,6 @@
 ---
 description: "Display sharing and presence controls in builds with a connected collaboration service."
-title: "Collaboration plugin API for TiddlyWiki"
+title: "Collaboration plugin for TiddlyWiki"
 sidebar_label: "Collaboration"
 ---
 

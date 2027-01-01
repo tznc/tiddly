@@ -1,6 +1,6 @@
 ---
 description: "Read a nested outline as a collection of tiddlers, one per bullet."
-title: "Bullets plugin API for TiddlyWiki"
+title: "Bullets plugin for TiddlyWiki"
 sidebar_label: "Bullets"
 ---
 

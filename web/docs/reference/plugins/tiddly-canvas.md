@@ -1,6 +1,6 @@
 ---
 description: "Read positions from a canvas data tiddler and trace links back to their source notes."
-title: "Canvas plugin API for TiddlyWiki"
+title: "Canvas plugin for TiddlyWiki"
 sidebar_label: "Canvas"
 ---
 

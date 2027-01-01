@@ -481,7 +481,7 @@ test("docs: search fields, service guides and widget names", async ({ page }) =>
   const query = page.getByRole("searchbox", { name: "Find a task, widget or field" });
   const matches = page.getByRole("list", { name: "Search results" });
   await query.fill("action-cyclepriority");
-  await expect(matches.getByRole("link", { name: "Org-mode plugin API for TiddlyWiki" })).toBeVisible();
+  await expect(matches.getByRole("link", { name: "Org-mode plugin for TiddlyWiki" })).toBeVisible();
   await query.fill("recovery key");
   await expect(matches.locator('a[href*="/docs/service/"]').first()).toBeVisible();
   await query.fill("no_matching_symbol");

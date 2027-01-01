@@ -1,6 +1,6 @@
 ---
 description: "Use the All view to browse notes or reproduce its initial selection in a custom list."
-title: "All tiddlers plugin API for TiddlyWiki"
+title: "All tiddlers plugin for TiddlyWiki"
 sidebar_label: "All tiddlers"
 ---
 

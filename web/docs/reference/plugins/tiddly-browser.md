@@ -1,6 +1,6 @@
 ---
 description: "Open web pages beside your notes in Tiddly. Quote, link and clip them, with links back to the exact place."
-title: "Web browser plugin API for TiddlyWiki"
+title: "Web browser plugin for TiddlyWiki"
 sidebar_label: "Web browser"
 ---
 

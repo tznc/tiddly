@@ -1,6 +1,6 @@
 ---
 description: "Query a tree by root, identify immediate children and preserve sibling order."
-title: "Trees plugin API for TiddlyWiki"
+title: "Trees plugin for TiddlyWiki"
 sidebar_label: "Trees"
 ---
 
