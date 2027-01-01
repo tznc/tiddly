@@ -38,11 +38,16 @@ const useLayout = (model: GraphModel, aspect: number): { layout: Layout | null; 
   const [late, setLate] = useState<Layout | null>(null);
   useEffect(() => {
     if (!large) return;
-    // The layout blocks the page, so the first frame is left to paint the message.
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setLate({ model, aspect, positions: layoutGraph(model, aspect) }));
+    // The layout blocks the page, so the first frame is left to paint the message. The wait is for the page to
+    // reach its width: the details panel narrows it just after it opens, which would lay the graph out twice.
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => setLate({ model, aspect, positions: layoutGraph(model, aspect) }), 100);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
   }, [model, aspect, large]);
   const layout = small ?? late;
   return { layout, pending: layout?.model !== model || layout.aspect !== aspect };

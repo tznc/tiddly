@@ -93,6 +93,44 @@ const seriesData = (
   }),
 });
 
+type NodeItem = { id: string; label: { show: boolean } };
+type NodeLabel = {
+  ignore: boolean;
+  currentStates: string[];
+  ensureState: (name: string) => { ignore?: boolean };
+  clearStates: (noAnimation: boolean) => void;
+  useStates: (states: string[], noAnimation: boolean) => void;
+  markRedraw: () => void;
+};
+type NodeData = {
+  count: () => number;
+  getRawDataItem: (index: number) => NodeItem;
+  getItemGraphicEl: (index: number) => { childAt: (index: number) => { getTextContent: () => NodeLabel } };
+};
+type Model = { getSeriesByIndex: (index: number) => { getData: () => NodeData } };
+
+/**
+ * Shows and hides the labels of the nodes already drawn. `setOption` would build every node and link again,
+ * which freezes a large graph. The item is changed too, so a redraw by the chart keeps the labels.
+ */
+const relabel = (chart: echarts.ECharts, labels: Set<string>): void => {
+  const data = (chart as unknown as { getModel: () => Model }).getModel().getSeriesByIndex(0).getData();
+  for (let index = 0; index < data.count(); index += 1) {
+    const item = data.getRawDataItem(index);
+    const show = labels.has(item.id);
+    if (item.label.show === show) continue;
+    item.label.show = show;
+    const label = data.getItemGraphicEl(index).childAt(0).getTextContent();
+    const states = [...label.currentStates];
+    if (states.length) label.clearStates(true);
+    label.ignore = !show;
+    // The name of a highlighted node always shows.
+    label.ensureState("emphasis").ignore = false;
+    if (states.length) label.useStates(states, true);
+    label.markRedraw();
+  }
+};
+
 /** The drawing. It is one image to a screen reader; the page around it lists the same notes as text. */
 export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function GraphChart(
   { model, positions, selected, label, onSelect, onOpen },
@@ -101,6 +139,8 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const hovered = useRef("");
+  /** What the chart was last given. While it stays, only labels can differ. */
+  const drawn = useRef<unknown[]>([]);
   const theme = useGraphTheme();
   const widths = useMemo(
     () =>
@@ -122,6 +162,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     const [top, bottom] = width < 640 ? [124, 132] : [76, 96];
     const free = height - top - bottom;
     const zoom = fitZoom(points, width - 2 * Math.min(88, width * 0.16), free);
+    drawn.current = [model, positions, selected, theme];
     chart.setOption({
       series: [
         {
@@ -159,11 +200,11 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
       if (x < 0 || y < 0 || x > chart.getWidth() || y > chart.getHeight()) return [];
       return [{ id, x, y, degree, radius: nodeRadius(degree) * nodeScale, width: widths.get(id) ?? 0 }];
     });
-    chart.setOption({
-      series: [
-        { id: SERIES_ID, ...seriesData(model, positions, theme, selected, pickLabels(spots, active, neighbours)) },
-      ],
-    });
+    const labels = pickLabels(spots, active, neighbours);
+    const given = [model, positions, selected, theme];
+    if (given.every((value, index) => value === drawn.current[index])) return relabel(chart, labels);
+    drawn.current = given;
+    chart.setOption({ series: [{ id: SERIES_ID, ...seriesData(model, positions, theme, selected, labels) }] });
   };
 
   // The chart lives as long as the page, so its listeners read the newest props from here.
@@ -178,7 +219,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     chart.on("click", ({ dataType, name }) => latest.current.onSelect(dataType === "node" ? name : ""));
     chart.on("dblclick", ({ dataType, name }) => dataType === "node" && latest.current.onOpen(name));
     chart.getZr().on("click", (event) => !event.target && latest.current.onSelect(""));
-    // Picking labels again costs a full redraw, so a large graph waits until the zoom or drag pauses.
+    // Picking labels again costs a repaint, so a large graph waits until the zoom or drag pauses.
     let relabel = 0;
     const relabelSoon = (): void => {
       window.clearTimeout(relabel);
