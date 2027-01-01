@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { runFor, streamLines, tidFile, tidPath } from "./fake-agent.ts";
 
 if (process.argv.includes("--version")) {
-  console.log("0.0.0-demo (Claude Code)");
+  console.log(process.env.DEMO_AGENT_VERSION ?? "0.0.0-demo (Claude Code)");
   process.exit(0);
 }
 const pace = Number(process.env.DEMO_AGENT_PACE ?? 1);
