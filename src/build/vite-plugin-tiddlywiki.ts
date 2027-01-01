@@ -938,6 +938,15 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
   }
 
   async function generateGraphTiddler() {
+    const worker = await esbuildBuild({
+      entryPoints: [path.join(path.dirname(graphSourceFile), "layout-worker.ts")],
+      bundle: true,
+      format: "iife",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+    });
     const result = await esbuildBuild({
       entryPoints: [graphSourceFile],
       bundle: true,
@@ -947,7 +956,10 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
-      define: { "process.env.NODE_ENV": '"production"' },
+      define: {
+        "process.env.NODE_ENV": '"production"',
+        __GRAPH_LAYOUT_WORKER__: JSON.stringify(worker.outputFiles[0].text),
+      },
     });
 
     const code = result.outputFiles[0].text;
