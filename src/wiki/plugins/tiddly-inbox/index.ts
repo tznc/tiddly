@@ -843,7 +843,9 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       b.title = label;
       b.dataset.inboxKey = label;
       b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
-      b.className = "tc-btn-invisible" + (danger ? " tc-popup-keep" : "");
+      // The stylesheet hides these until the row is used. A class keeps that rule from restyling the whole page.
+      const quiet = ["Trash", "Snooze", "Tags"].includes(label) ? " tiddly-inbox-quiet" : "";
+      b.className = "tc-btn-invisible" + quiet + (danger ? " tc-popup-keep" : "");
       b.onclick = onClick;
       return b;
     };
