@@ -236,6 +236,7 @@ class TiddlyEditorWidget extends BaseWidget {
         tiddler={tiddler}
         note={note}
         readonly={readonly}
+        readNames={() => readNames(this)}
         onSave={this.onSave}
         onOpenNote={this.openNote}
       />

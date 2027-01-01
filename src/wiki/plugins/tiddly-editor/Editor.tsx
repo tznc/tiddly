@@ -58,6 +58,8 @@ import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
+import type { Names } from "./completion-core";
+import { createTextCompletion } from "./completion-text";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { SrsMarker } from "./srs-marker";
@@ -93,6 +95,8 @@ interface EditorProps {
   /** The note as already read by `readRichNote`. */
   note?: RichNote;
   readonly?: boolean;
+  /** The names that completion offers in the text. */
+  readNames?: () => Names;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
   /** Opens the note a link points to. */
@@ -756,7 +760,7 @@ export function applyOutside(editor: TiptapEditor, content: JSONContent, before:
 }
 
 export default function Editor(props: EditorProps) {
-  const { tiddlerTitle, tiddler, note, readonly = false, onSave, onOpenNote } = props;
+  const { tiddlerTitle, tiddler, note, readonly = false, readNames, onSave, onOpenNote } = props;
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
@@ -798,7 +802,10 @@ export default function Editor(props: EditorProps) {
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
-    extensions: noteExtensions(tiddlerTitle, markdown, opened.text),
+    extensions: [
+      ...noteExtensions(tiddlerTitle, markdown, opened.text),
+      ...(readNames ? [createTextCompletion(markdown, readNames)] : []),
+    ],
     content: opened.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);

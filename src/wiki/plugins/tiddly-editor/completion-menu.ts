@@ -3,7 +3,7 @@
 // It works on any field with `data-complete`. The value is the source around the field's text, with `|` in
 // the place of that text: a field for the name of a macro has "<<|>>", and a whole block of source has "|".
 import { complete } from "./completion";
-import type { Completion, Completions, Names } from "./completion-core";
+import type { Completion, Names } from "./completion-core";
 import { menuRowClass } from "./menu-row";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
@@ -59,23 +59,26 @@ const fieldOf = (target: EventTarget | null): Field | null => {
   return field?.matches?.("[data-complete]") && !field.readOnly ? field : null;
 };
 
-/** Offers completion in the fields in `root`. Returns what stops it. `readNames` runs each time the menu opens. */
-export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() => void) => {
-  const { ownerDocument: document } = root;
+/** The list of names under the caret. `take` gets the one that the user chose. */
+export const createMenu = (take: (option: Completion) => void) => {
   let menu: HTMLElement | null = null;
-  let open: (Completions & { field: Field; names: Names }) | null = null;
+  let open: {
+    options: Completion[];
+    owner: HTMLElement;
+    caret: () => Pick<DOMRect, "left" | "top" | "bottom">;
+  } | null = null;
   let selected = 0;
-  let taking = false;
 
   const close = () => {
-    for (const name of ["aria-controls", "aria-activedescendant"]) open?.field.removeAttribute(name);
+    for (const name of ["aria-controls", "aria-activedescendant"]) open?.owner.removeAttribute(name);
+    document.removeEventListener("scroll", place, { capture: true });
     menu?.remove();
     menu = open = null;
   };
 
   const place = () => {
     if (!menu || !open) return;
-    const rect = caretRect(open.field);
+    const rect = open.caret();
     const below = rect.bottom + 4;
     const fits = below + menu.offsetHeight <= window.innerHeight;
     menu.style.top = `${fits ? below : Math.max(8, rect.top - 4 - menu.offsetHeight)}px`;
@@ -88,12 +91,67 @@ export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() 
       row.className = `${menuRowClass(i === index)} truncate`;
       row.setAttribute("aria-selected", String(i === index));
     });
-    open?.field.setAttribute("aria-activedescendant", `${MENU_ID}-${index}`);
+    open?.owner.setAttribute("aria-activedescendant", `${MENU_ID}-${index}`);
   };
 
-  const take = ({ insert, caret }: Completion) => {
-    const { field, from, to } = open!;
+  const choose = (option: Completion) => {
     close();
+    take(option);
+  };
+
+  return {
+    close,
+    isOpen: () => open !== null,
+    /** Shows `options` at the caret of `owner`, which keeps the focus. */
+    open(owner: HTMLElement, options: Completion[], caret: NonNullable<typeof open>["caret"]) {
+      close();
+      open = { options, owner, caret };
+      menu = document.createElement("div");
+      menu.id = MENU_ID;
+      menu.setAttribute("role", "listbox");
+      menu.setAttribute("aria-label", "Suggestions");
+      menu.className =
+        "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover py-1 font-mono text-sm shadow-lg";
+      for (const [index, item] of options.entries()) {
+        const row = menu.appendChild(document.createElement("div"));
+        row.id = `${MENU_ID}-${index}`;
+        row.setAttribute("role", "option");
+        row.textContent = item.label;
+        row.addEventListener("pointermove", () => index !== selected && select(index));
+        row.addEventListener("click", () => choose(item));
+      }
+      menu.addEventListener("mousedown", (event) => event.preventDefault());
+      document.body.append(menu);
+      document.addEventListener("scroll", place, { capture: true, passive: true });
+      owner.setAttribute("aria-controls", MENU_ID);
+      select(0);
+      place();
+    },
+    /** True when the menu used the key. */
+    onKey(event: KeyboardEvent): boolean {
+      if (!open || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+      const size = open.options.length;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        select((selected + (event.key === "ArrowDown" ? 1 : size - 1)) % size);
+        menu?.children[selected].scrollIntoView?.({ block: "nearest" });
+      } else if (event.key === "Enter" || event.key === "Tab") choose(open.options[selected]);
+      else if (event.key === "Escape") close();
+      else {
+        if (/^(Arrow|Home|End|Page)/.test(event.key)) close();
+        return false;
+      }
+      return true;
+    },
+  };
+};
+
+/** Offers completion in the fields in `root`. Returns what stops it. `readNames` runs each time the menu opens. */
+export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() => void) => {
+  let found: { field: Field; names: Names; from: number; to: number } | null = null;
+  let taking = false;
+
+  const menu = createMenu(({ insert, caret }) => {
+    const { field, from, to } = found!;
     taking = true;
     field.setSelectionRange(from, to);
     typeText(field, insert);
@@ -101,69 +159,35 @@ export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() 
     taking = false;
     // `tag[` goes on to the notes.
     update(field);
-  };
-
-  const draw = (found: NonNullable<typeof open>) => {
-    close();
-    open = found;
-    menu = document.createElement("div");
-    menu.id = MENU_ID;
-    menu.setAttribute("role", "listbox");
-    menu.setAttribute("aria-label", "Suggestions");
-    menu.className =
-      "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-border bg-popover py-1 font-mono text-sm shadow-lg";
-    for (const [index, item] of found.options.entries()) {
-      const row = menu.appendChild(document.createElement("div"));
-      row.id = `${MENU_ID}-${index}`;
-      row.setAttribute("role", "option");
-      row.textContent = item.label;
-      row.addEventListener("pointermove", () => index !== selected && select(index));
-      row.addEventListener("click", () => take(item));
-    }
-    // The focus stays in the field.
-    menu.addEventListener("mousedown", (event) => event.preventDefault());
-    document.body.append(menu);
-    found.field.setAttribute("aria-controls", MENU_ID);
-    select(0);
-    place();
-  };
+  });
 
   /** Opens, changes or closes the menu for what is at the caret. `asked` is true for Ctrl+Space. */
   const update = (field: Field, asked = false) => {
     const { selectionStart: caret, selectionEnd, value } = field;
-    if (caret === null || caret !== selectionEnd) return close();
+    if (caret === null || caret !== selectionEnd) return menu.close();
     const [before, after] = field.dataset.complete!.split("|");
-    const names = open?.names ?? readNames();
-    const found = complete(before + value + after, before.length + caret, names);
-    const typed = found && value.slice(found.from - before.length, caret);
+    const names = menu.isOpen() && found ? found.names : readNames();
+    const next = complete(before + value + after, before.length + caret, names);
+    const typed = next && value.slice(next.from - before.length, caret);
     // A space or a bracket of its own does not open the menu, or Enter would type a name in place of a new line.
     const starts = typed || /(?:<[$/]?|<<|\{\{|\[|\\)$/.test(before + value.slice(0, caret));
-    if (!found || (!asked && !starts) || found.options.some(({ insert }) => insert === typed)) return close();
-    draw({ ...found, from: found.from - before.length, to: caret, field, names });
+    if (!next || (!asked && !starts) || next.options.some(({ insert }) => insert === typed)) return menu.close();
+    found = { from: next.from - before.length, to: caret, field, names };
+    menu.open(field, next.options, () => caretRect(field));
   };
 
   const onInput = (event: Event) => {
     const field = fieldOf(event.target);
     if (!field || taking || (event as InputEvent).isComposing) return;
     // Deleting text narrows an open menu, but opens none. Nor does a paste or Undo.
-    if (open || ((event as InputEvent).inputType ?? "insertText") === "insertText") update(field);
+    if (menu.isOpen() || ((event as InputEvent).inputType ?? "insertText") === "insertText") update(field);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
     const field = fieldOf(event.target);
     if (!field || event.isComposing || event.keyCode === 229) return;
-    const size = open?.options.length ?? 0;
     if (event.key === " " && event.ctrlKey) update(field, true);
-    else if (!open || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      select((selected + (event.key === "ArrowDown" ? 1 : size - 1)) % size);
-      menu?.children[selected].scrollIntoView?.({ block: "nearest" });
-    } else if (event.key === "Enter" || event.key === "Tab") take(open.options[selected]);
-    else if (event.key === "Escape") close();
-    else {
-      if (/^(Arrow|Home|End|Page)/.test(event.key)) close();
-      return;
-    }
+    else if (!menu.onKey(event)) return;
     // The block around the field has its own use for these keys.
     event.preventDefault();
     event.stopPropagation();
@@ -171,15 +195,13 @@ export const offerCompletion = (root: HTMLElement, readNames: () => Names): (() 
 
   root.addEventListener("input", onInput, true);
   root.addEventListener("keydown", onKeyDown, true);
-  root.addEventListener("mousedown", close, true);
-  root.addEventListener("focusout", close);
-  document.addEventListener("scroll", place, { capture: true, passive: true });
+  root.addEventListener("mousedown", menu.close, true);
+  root.addEventListener("focusout", menu.close);
   return () => {
-    close();
+    menu.close();
     root.removeEventListener("input", onInput, true);
     root.removeEventListener("keydown", onKeyDown, true);
-    root.removeEventListener("mousedown", close, true);
-    root.removeEventListener("focusout", close);
-    document.removeEventListener("scroll", place, { capture: true });
+    root.removeEventListener("mousedown", menu.close, true);
+    root.removeEventListener("focusout", menu.close);
   };
 };
