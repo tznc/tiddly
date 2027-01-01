@@ -78,7 +78,7 @@ Without the native renderer, the bibliography uses the cached `cite-entry` field
 
 ## Export
 
-PDF, Word, HTML, LaTeX, Typst, OpenDocument and EPUB exports, and the live preview, contain formatted citations in your citation style. The reference list is where `<<bibliography>>` is, or at the end when the note has none. Markdown export keeps `[@key]` for Pandoc. Export is in the desktop app only.
+PDF, Word, HTML, LaTeX, Typst, OpenDocument and EPUB exports, and the live preview, contain formatted citations in your citation style. The reference list is where `<<bibliography>>` is, or at the end when the note has none. Markdown export keeps `[@key]` for Pandoc. Citations in Org notes stay as written. Export is in the desktop app only.
 
 ## Editor
 
