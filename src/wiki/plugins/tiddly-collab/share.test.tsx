@@ -83,6 +83,15 @@ describe("tiddly-collab share dialog", () => {
     expect(b.collab_cancel_invite).toHaveBeenCalledWith("i-1");
   });
 
+  it("says nothing when you say no to an invite in the app's own dialog", async () => {
+    const b = bridge({ collab_invite: vi.fn(() => Promise.reject("declined: you did not confirm")) });
+    const user = await open();
+    await user.type(screen.getByLabelText("Email"), "new@example.com");
+    await user.click(screen.getByRole("button", { name: "Invite" }));
+    expect(b.collab_invite).toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shares the key with invitees who accepted as soon as the owner opens it", async () => {
     const b = bridge({
       collab_wiki_invites: vi.fn(async () => [{ id: "i-1", email: "sam@example.com", role: "viewer", accepted: true }]),

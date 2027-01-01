@@ -782,7 +782,7 @@ export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_sa
 
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string, number: string) =>
-  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
+  tauriInvoke<string | null>("sync_confirm_identity", withWindowLabel({ userId, number }));
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 
