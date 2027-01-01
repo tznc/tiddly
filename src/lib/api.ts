@@ -698,6 +698,8 @@ export interface SyncReport {
   rejected: number;
   /** The member is a viewer: nothing was pushed. */
   viewOnly?: boolean;
+  /** The free plan's window closed first: changes may be left to pull. */
+  windowClosed?: boolean;
 }
 
 export type SyncErrorCode =

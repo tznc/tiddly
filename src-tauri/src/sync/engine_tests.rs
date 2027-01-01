@@ -703,6 +703,17 @@ fn a_role_that_cannot_be_read_does_not_stop_a_push() {
 }
 
 #[test]
+fn a_round_reports_a_window_that_closed_before_the_last_page() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "hello", 10);
+    assert!(!a.sync(&remote, &key).unwrap().window_closed);
+    remote.hidden.set(true);
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.window_closed), (0, true));
+}
+
+#[test]
 fn a_page_over_the_response_limit_is_pulled_in_smaller_pages() {
     let remote = FakeRemote::default();
     let key = wiki_key();
