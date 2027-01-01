@@ -50,6 +50,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
         text: None,
         asset: None,
         text_asset: None,
+        entries: Default::default(),
     }
 }
 

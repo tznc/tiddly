@@ -142,8 +142,9 @@ class BrowserPlugin(private val activity: Activity) : Plugin(activity) {
     val density = activity.resources.displayMetrics.density
     val px = { value: Double -> (value * density).roundToInt() }
     page.layoutParams = FrameLayout.LayoutParams(px(bounds.width), px(bounds.height)).apply {
-      leftMargin = app.left + px(bounds.x)
-      topMargin = app.top + px(bounds.y)
+      // The parent's padding already moves this view as it moves the app's.
+      leftMargin = px(bounds.x)
+      topMargin = px(bounds.y)
     }
   }
 

@@ -14,7 +14,7 @@ Display links between tiddlers using the app’s graph service.
 
 ## Graph view
 
-The view title is `$:/plugins/tiddly-graph/ui/GraphView`. The widget module supplies `tiddly-graph-manager` and `tiddly-graph-page`. Use the view link below to reuse the built-in page. The React page and inspector exports are internal components.
+The view title is `$:/plugins/tiddly-graph/ui/GraphView`. The widget module supplies `tiddly-graph-manager` and `tiddly-graph-page`. A card of a [tree](./tiddly-tree.md) is joined to its parent card or tree. Use the view link below to reuse the built-in page. The React page and inspector exports are internal components.
 
 ## Runtime dependency
 

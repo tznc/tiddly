@@ -6,7 +6,7 @@ import { zip } from "./zip";
 
 const NOT_SAVED = "wiki-not-saved";
 
-/** Reads the wiki folder: JSON, path to text. */
+/** Reads the wiki folder: JSON, path to file (see zip.ts). */
 type Files = () => Promise<string | undefined>;
 
 /** Downloads the wiki folder as a zip, or as it is saved when that is not a folder. */

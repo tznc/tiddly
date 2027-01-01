@@ -337,6 +337,7 @@ impl AppCore {
             write_subwikis_for_main_root(&main_root, &subwikis)?;
             self.window_wiki.insert(window.clone(), store_id);
             self.window_active_subwiki.insert(window, entry_id);
+            self.track_open_wikis();
             return Ok(());
         }
 
@@ -377,6 +378,17 @@ impl AppCore {
         };
         let source_root = resolve_root(from_id)?;
         let target_root = resolve_root(to_id)?;
+        // An open store of the source takes the move in here: a later rescan would take it
+        // for an outside delete, and keep copies. Outside edits until now get theirs first.
+        let open: Vec<String> = self
+            .wiki_stores
+            .iter()
+            .filter(|(_, store)| store.wiki_root() == source_root)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &open {
+            self.reload_wiki_and_record_external_edits(id)?;
+        }
         let mut source_store = WikiStore::new(source_root)?;
         source_store.reload_from_disk()?;
         let mut target_store = WikiStore::new(target_root)?;
@@ -394,6 +406,12 @@ impl AppCore {
         moved.remove("title");
         target_store.save_tiddler(target_title, moved)?;
         source_store.delete_tiddler(title)?;
+        for id in open {
+            let store = self.wiki_store_by_id_mut(&id)?;
+            let edits = store.reload_with_external_edits()?;
+            let wiki_root = store.wiki_root().display().to_string();
+            self.record_edits(&wiki_root, edits)?;
+        }
         Ok(())
     }
 

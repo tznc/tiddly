@@ -4,7 +4,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 // Pragmas (\rules, \import, \define, \function, \procedure, \widget) never render
 // visible output in TW, so unlike the other opaque blocks there's nothing to delegate
 // to the real renderer for — it's raw source in both states.
-function PragmaBlockView({ node, updateAttributes }: NodeViewProps) {
+function PragmaBlockView({ node, updateAttributes, editor }: NodeViewProps) {
   const source = String(node.attrs.source ?? "");
   return (
     <NodeViewWrapper
@@ -14,6 +14,7 @@ function PragmaBlockView({ node, updateAttributes }: NodeViewProps) {
       <div className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Pragma</div>
       <textarea
         value={source}
+        readOnly={!editor.isEditable}
         onChange={(event) => updateAttributes({ source: event.target.value })}
         rows={Math.max(2, source.split("\n").length)}
         className="w-full resize-y bg-transparent font-mono text-sm text-foreground outline-none"

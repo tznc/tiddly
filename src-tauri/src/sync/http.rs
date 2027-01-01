@@ -5,6 +5,9 @@
 
 use std::time::Duration;
 
+/// The error of [`Http::send`] when a response is over its `max_body`.
+pub const BODY_TOO_LARGE: &str = "the response body is too large";
+
 /// Default response body limit, the same as ureq's `read_to_string`.
 pub const MAX_BODY_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -79,7 +82,10 @@ impl Http for UreqHttp {
             .with_config()
             .limit(max_body)
             .read_to_vec()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| match e {
+                ureq::Error::BodyExceedsLimit(_) => BODY_TOO_LARGE.into(),
+                e => e.to_string(),
+            })?;
         Ok(HttpResponse { status, body })
     }
 }
@@ -112,7 +118,7 @@ impl Http for XhrHttp {
         let status = xhr.status().map_err(js)?;
         let bytes = js_sys::Uint8Array::new(&xhr.response().map_err(js)?);
         if u64::from(bytes.length()) > max_body {
-            return Err(format!("response body is over {max_body} bytes"));
+            return Err(BODY_TOO_LARGE.into());
         }
         Ok(HttpResponse {
             status,

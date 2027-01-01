@@ -16,7 +16,6 @@ export {
   Dialog,
   DialogBody,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -36,7 +35,7 @@ export {
 export { Input } from "../components/ui/input";
 export { Label } from "../components/ui/label";
 export { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-export { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+export { Popover, PopoverTrigger } from "../components/ui/popover";
 export { Progress } from "../components/ui/progress";
 export { Spinner } from "../components/ui/spinner";
 export { Switch } from "../components/ui/switch";
@@ -44,6 +43,7 @@ export { Tabs, TabsTrigger } from "../components/ui/tabs";
 export { Textarea } from "../components/ui/textarea";
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 
+export { DialogContent, PopoverContent } from "./portals";
 export { type PluginProps, type PluginWiki, widget } from "./widget";
 
 export { React };

@@ -1,26 +1,25 @@
 title: $:/plugins/tiddly-editor/SourceNote
 
 \whitespace trim
-\procedure source-button(label, param)
-<div class="mb-2 flex justify-end">
+\procedure source-button(label, param, note, row)
+<div class=`mb-2 flex flex-wrap items-center justify-end gap-2 $(row)$`>
+<span class="mr-auto text-sm text-muted-foreground empty:hidden"><<note>></span>
 <$button message="tm-tiddly-source" param=<<param>> class="tiddly-source-button inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-input bg-background px-4 text-sm text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-[32px] md:px-3"><<label>></$button>
 </div>
 \end
 <div class="tiddly-source-note py-3.75">
 <%if [<tiddly-source-mode>match[edit]] %>
-<<source-button Done close>>
+<<source-button Done close row:"sticky top-0 z-10 bg-card py-2">>
 <label>
 <span class="sr-only">Note source</span>
 <$edit-text tiddler=<<currentTiddler>> field="text" tag="textarea" class="block w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-sm leading-[1.65] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" autoHeight="yes" minHeight="240px"/>
 </label>
 <%else%>
 <%if [<tiddly-source-mode>match[view]] %>
-<<source-button Edit open>>
+<<source-button "Edit code" open "This note has formatting the editor cannot show. Edit it as code.">>
 <%endif%>
-<div class=<<tiddly-text-styles>>>
-<div class="-mx-1 overflow-x-auto px-1 text-base leading-[1.65] text-foreground [&>:first-child]:mt-0 [&_p]:my-1.5 [&_dt]:font-semibold [&_dd]:pl-6 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-foreground/8 [&_pre]:p-3 [&_table]:my-2 [&_table]:border-collapse [&_:is(td,th)]:border [&_:is(td,th)]:border-border [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-1 [&_th]:bg-foreground/3 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline">
+<div class=`-m-1 overflow-x-auto p-1 $(tiddly-text-styles)$`>
 <$transclude $tiddler=<<currentTiddler>> $mode="block"/>
-</div>
 </div>
 <%endif%>
 </div>
