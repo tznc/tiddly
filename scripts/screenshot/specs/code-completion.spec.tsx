@@ -64,6 +64,18 @@ it("completes code at the cursor, and opens details in place", async () => {
     await page.keyboard.press("Enter");
     expect(await names()).toContain("Macro");
     await capture("05-titles", "After 'tag[', the menu offers the titles of the notes.");
+
+    note = await openNote(page, "Text", "Read this next.");
+    await note.locator(".ProseMirror p").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" See [[ma");
+    expect(await names()).toContain("Macro");
+    await capture("06-text", "In the text of a note, a menu right below '[[ma' offers the note 'Macro'.");
+    await page.keyboard.press("Enter");
+    await note.getByRole("link", { name: "Macro" }).waitFor();
+    await page.keyboard.type(" and <<to");
+    expect(await names()).toContain("toc");
+    await capture("07-text-macro", "'Macro' is a link now, and '<<to' in the same line offers the toc macros.");
   } finally {
     await page.close();
     await server.close();

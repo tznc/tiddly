@@ -37,6 +37,8 @@ In a note's plain source and in HTML, widget, macro, transclusion and pragma blo
 | `{{` or `[[` | Note titles |
 | `\` at the start of a line | Pragmas |
 
+In the text of a note, the menu opens only for `[[`, `{{` and, in a wikitext note, `<<`. Markdown has no macro calls.
+
 Enter or Tab takes the selected name, the arrow keys move, and Escape closes the menu. Ctrl+Space opens it.
 
 ## Links

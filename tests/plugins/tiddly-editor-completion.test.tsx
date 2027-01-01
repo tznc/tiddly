@@ -71,6 +71,19 @@ describe("completion of the code in a note", () => {
     await waitFor(() => expect(saved()).toContain('<$list filter="[tagging[]">'));
   });
 
+  it("completes links, and the macros of the wiki, in the text of a note", async () => {
+    const { find, user, rows, saved } = await openNote("Text", "\\procedure greet(who) Hi\n\nText.");
+    const editor = await find(".ProseMirror");
+    (editor as unknown as { editor: { commands: { focus(at: string): void } } }).editor.commands.focus("end");
+    await waitFor(() => expect(editor.ownerDocument.activeElement === editor).toBe(true));
+    await user.keyboard(" [[[[te");
+    expect(rows()).toContain("Text");
+    await user.keyboard("xt{Enter} and <<gre");
+    expect(rows()).toEqual(["greet"]);
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(saved()).toContain("Text. [[Text]] and <<greet >>"));
+  });
+
   it("completes the plain source of a note", async () => {
     const { find, user, rows, saved } = await openNote("Source", "A ''<<now>>'' b.");
     await user.click(await find(".tiddly-source-button"));
