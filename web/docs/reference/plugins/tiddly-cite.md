@@ -10,6 +10,8 @@ Cite sources from Zotero or library files, format them in a citation style and b
 
 **Plugin**  `$:/plugins/tiddly-cite`
 
+Citations is in the desktop app only. On tiddly.app its switch in Settings is disabled, and notes there show the citation syntax as you wrote it.
+
 **Current build** · The citation syntax needs the parser. Keep the original keys when you move notes to a wiki without it.
 
 For setup steps, see [cite sources with Zotero](../../guides/cite-with-zotero.md).
@@ -47,7 +49,7 @@ The first time a note cites a key, Tiddly creates a reference tiddler with the t
 | Field | Value |
 | --- | --- |
 | `cite-key` | The citation key |
-| `cite-csl` | The CSL JSON of the source, used as the saved copy |
+| `cite-csl` | The CSL JSON of the source, used as the saved copy. It leaves out `note`, `annote`, `abstract` and `keyword`, so your private notes are not published. The plugin also removes them from the copies on existing reference tiddlers, even when the source is not available |
 | `cite-entry`, `cite-intext`, `cite-style` | The formatted reference, the in-text citation and the style that made them |
 | `cite-authors`, `cite-year`, `cite-title` | Author, year and title. The offline bibliography sorts by author and year |
 | `cite-doi`, `cite-url` | Present when the source has them |
@@ -62,10 +64,10 @@ Text from a library is shown as plain text with its citation formatting. It is n
 
 ## Source panel
 
-Each reference tiddler shows a **Source** panel under its body:
+Each reference tiddler shows a **Source** panel above its body. The body follows the **Your notes** heading.
 
 - **Source**: the formatted reference.
-- **PDF**: the tiddler named in `cite-pdf`, or else `<citekey>.pdf` if it exists. **Read beside notes** opens it with `<$action-pdf-open-beside>` from the [PDF plugin](./tiddly-pdf.md). Without a PDF, a list lets you link one of the wiki's PDF tiddlers.
+- **PDF**: the tiddler named in `cite-pdf`, or else `<citekey>.pdf` if it exists. **Read beside notes** opens it with `<$action-pdf-open-beside>` from the [PDF plugin](./tiddly-pdf.md). Without a PDF, choose one of the wiki's PDF tiddlers from the list and select **Link**.
 - **Annotations**: the PDF's `pdf-annotation` tiddlers in page order.
 - **Literature notes**: tiddlers whose `zettel-source` is the PDF or the reference.
 - **Notes that cite this source**: non-system tiddlers whose text contains `@citekey`.
@@ -96,7 +98,7 @@ Open **Citation settings** from the command palette or from the picker. The dial
 | Config tiddler | Value |
 | --- | --- |
 | `$:/config/tiddly-cite/style` | A bundled style id, or the path of a `.csl` file. Empty means `apa`. |
-| `$:/config/tiddly-cite/auto-bibliography` | `yes` lists the references under every note that cites a source. |
+| `$:/config/tiddly-cite/auto-bibliography` | `yes` lists the references under every note that cites a source, also on the Journal page. |
 
 Bundled styles: `apa` (APA 7th edition), `chicago-author-date`, `harvard-cite-them-right`, `ieee` and `nlm-citation-sequence` (Vancouver).
 

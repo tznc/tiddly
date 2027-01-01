@@ -20,8 +20,9 @@ const savedNotes = (page: Page) =>
       new Promise<string>((resolve) => {
         const open = indexedDB.open("tiddly-web");
         open.onsuccess = () => {
-          const get = open.result.transaction("wiki").objectStore("wiki").get("files");
-          get.onsuccess = () => resolve(String(get.result));
+          const range = IDBKeyRange.bound("files", "files0", false, true);
+          const get = open.result.transaction("wiki").objectStore("wiki").getAll(range);
+          get.onsuccess = () => resolve(JSON.stringify(get.result));
         };
       }),
   );

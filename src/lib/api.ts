@@ -542,34 +542,6 @@ export const docsExport = (request: DocRequest, targets: string[], folder: strin
 export const docsSaveData = (target: string, data: string, folder: string, fileStem: string) =>
   tauriInvoke<DocExportResult>("docs_save_data", { target, data, folder, fileStem });
 
-/** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
-
-export type AgentProvider = "cursor" | "claude" | "codex";
-
-export interface TerminalSessionInfo {
-  sessionId: string;
-  provider: AgentProvider;
-  cwd: string;
-}
-
-export const terminalSpawn = (provider: AgentProvider, cwd: string, cols: number, rows: number) =>
-  tauriInvoke<TerminalSessionInfo>("terminal_spawn", {
-    provider,
-    cwd,
-    cols,
-    rows,
-  });
-
-export const terminalWrite = (sessionId: string, data: string) =>
-  tauriInvoke<void>("terminal_write", { sessionId, data });
-
-export const terminalResize = (sessionId: string, cols: number, rows: number) =>
-  tauriInvoke<void>("terminal_resize", { sessionId, cols, rows });
-
-export const terminalKill = (sessionId: string) => tauriInvoke<void>("terminal_kill", { sessionId });
-
-export const terminalList = () => tauriInvoke<TerminalSessionInfo[]>("terminal_list");
-
 /** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
 /** `claude` / `codex` use the CLI login; the rest call the provider API with a BYOK key and need `model`. */
@@ -786,7 +758,7 @@ export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_sa
 
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string, number: string) =>
-  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
+  tauriInvoke<string | null>("sync_confirm_identity", withWindowLabel({ userId, number }));
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 

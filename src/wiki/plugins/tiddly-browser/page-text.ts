@@ -14,6 +14,8 @@ const BLOCKS = new Set(
 /** Longest part of a quote that a link spells out. */
 const PART = 60;
 const CONTEXT = 30;
+/** Most context a link takes on each side to tell repeated blocks apart. It ends up in a note. */
+const MAX_CONTEXT = 300;
 
 /** Part of a quote. Code is as the page wrote it, other text has one line per block. */
 export type Block = { text: string; isCode: boolean };
@@ -221,6 +223,34 @@ const blocksOf = ({ text, code }: PageIndex, start: number, end: number): Block[
   return blocks.some(({ isCode }) => isCode) ? blocks : undefined;
 };
 
+const isAt = (index: PageIndex, quote: Quote, start: number, end: number): boolean => {
+  const found = findQuote(index, quote);
+  return found?.[0] === start && found[1] === end;
+};
+
+/** The quote with as little more text around it as makes it name this passage, or as it was. */
+const widen = (index: PageIndex, quote: Quote, start: number, end: number): Quote => {
+  const before = flat(index.text.slice(Math.max(0, start - MAX_CONTEXT - 2), start).trimEnd());
+  const after = flat(index.text.slice(end, end + MAX_CONTEXT + 2).trimStart());
+  const around = (max: number): Quote => ({ ...quote, prefix: tail(before, max), suffix: head(after, max) });
+  const fits = (wider: Quote) => isAt(index, wider, start, end);
+  if (!fits(around(MAX_CONTEXT))) return quote;
+  // More context only ever rules out more places, so halving finds the least that does.
+  let [low, high] = [CONTEXT + 1, MAX_CONTEXT];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (fits(around(middle))) high = middle;
+    else low = middle + 1;
+  }
+  const both = around(low);
+  return (
+    [
+      { ...both, suffix: quote.suffix },
+      { ...both, prefix: quote.prefix },
+    ].find(fits) ?? both
+  );
+};
+
 export type Place = { text: string; quote: Quote; blocks?: Block[] };
 
 export const describeRange = (index: PageIndex, range: Range): Place | null => {
@@ -233,13 +263,12 @@ export const describeRange = (index: PageIndex, range: Range): Place | null => {
   [, end] = wordAround(index.text, end - 1);
   const text = index.text.slice(start, end);
   const parts = text.split("\n");
-  const quote: Quote = { start: parts[0] };
+  let quote: Quote = { start: parts[0] };
   if (parts.length > 1 || text.length > 2 * PART) {
     quote.start = head(parts[0], PART);
     quote.end = tail(parts[parts.length - 1], PART);
   }
-  const found = findQuote(index, quote);
-  if (found?.[0] !== start || found[1] !== end) {
+  if (!isAt(index, quote, start, end)) {
     // A passage that fills its line is told apart by the line before and the line after.
     const before = index.text.slice(0, start).trimEnd();
     const after = index.text.slice(end).trimStart();
@@ -247,6 +276,7 @@ export const describeRange = (index: PageIndex, range: Range): Place | null => {
     const suffix = head(after.split("\n", 1)[0], CONTEXT);
     if (prefix) quote.prefix = prefix;
     if (suffix) quote.suffix = suffix;
+    if (!isAt(index, quote, start, end)) quote = widen(index, quote, start, end);
   }
   const blocks = blocksOf(index, start, end);
   return blocks ? { text, quote, blocks } : { text, quote };

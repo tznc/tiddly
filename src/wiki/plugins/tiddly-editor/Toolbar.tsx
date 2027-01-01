@@ -466,7 +466,7 @@ export function Toolbar({ editor }: ToolbarProps) {
             : covers
               ? // Not `invisible`: Alt+F10 must still reach it.
                 "pointer-events-none opacity-0 motion-safe:transition-opacity motion-safe:duration-100"
-              : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 group-focus-within/editor:pointer-events-auto group-focus-within/editor:visible group-focus-within/editor:translate-y-0 group-focus-within/editor:opacity-100 motion-safe:group-focus-within/editor:transition-[opacity,translate] motion-safe:group-focus-within/editor:duration-150"
+              : "pointer-events-none invisible translate-y-2 opacity-0 motion-safe:transition-[opacity,translate,visibility] motion-safe:duration-100 [[class*='group/editor']:focus-within_&]:pointer-events-auto [[class*='group/editor']:focus-within_&]:visible [[class*='group/editor']:focus-within_&]:translate-y-0 [[class*='group/editor']:focus-within_&]:opacity-100 motion-safe:[[class*='group/editor']:focus-within_&]:transition-[opacity,translate] motion-safe:[[class*='group/editor']:focus-within_&]:duration-150"
         }`}
       >
         <div className="flex items-center border-r border-border pr-2 max-sm:pr-1">

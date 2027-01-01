@@ -30,7 +30,7 @@ import { type BrowserState, closeBrowser, openBrowser } from "./browser-state";
 import { cropPng } from "./crop";
 import { type Asset, type FromPage, type PageMode, parsePageMessage, type ToPage } from "./messages";
 import { imageMarkup, linkMarkup, quoteMarkup } from "./note-markup";
-import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer, takesText } from "./notes";
+import { addClip, addToNote, isInRiver, lastNavigation, notesCiting, notesToOffer, onRename, takesText } from "./notes";
 import { buildRef, pageKey, pageUrl, parseRef, routeUrl, typedAddress, withoutUser } from "./page-ref";
 import type { Place } from "./page-text";
 import { type BrowserBridge, useNativeView } from "./use-native-view";
@@ -100,8 +100,10 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const place = useRef<HTMLDivElement>(null);
   const noteHandle = useNoteColumn(pane);
   const [url, setUrl] = useState(state.href);
-  /** Where our script last ran, or "" before it has. */
+  /** Where our script runs, or "" while it does not: before the first page, and from a new load on. */
   const shownUrl = useRef("");
+  /** The last page that reported ready, kept over loads. */
+  const readyUrl = useRef("");
   const [typed, setTyped] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -126,6 +128,13 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const offers = notesToOffer(url);
   const note = choice !== null && (choice === NEW_NOTE || offers.includes(choice)) ? choice : (offers[0] ?? NEW_NOTE);
   const pageName = title || (pageUrl(url) && new URL(url).hostname);
+  const shownNote = useRef(note);
+  shownNote.current = note;
+  // The shown note stays picked under its new title, or the next quote goes to another note.
+  useEffect(
+    () => onRename((from, to) => setChoice((now) => (from === now || from === shownNote.current ? to : now))),
+    [],
+  );
 
   const send = useCallback((message: ToPage) => void bridge?.browser_send(message).catch(() => {}), [bridge]);
   const choose = (next: PageMode) => {
@@ -160,6 +169,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   useEffect(() => {
     setView("page");
     setStatus("");
+    // Half typed text in the box would name another page than the one that opens.
+    setTyped(null);
   }, [state.asked]);
 
   useEffect(() => {
@@ -191,7 +202,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const onPage = async (message: FromPage) => {
     if (message.type === "ready") {
       // A page that has its own note starts with it, unless the picked note is about this page too.
-      const isOtherPage = pageKey(message.url) !== pageKey(shownUrl.current);
+      const isOtherPage = pageKey(message.url) !== pageKey(readyUrl.current);
       const citing = notesCiting(message.url);
       const own = citing.filter(({ title }) => takesText(title));
       if (isOtherPage && own.length > 0) {
@@ -203,9 +214,11 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       setUrl(message.url);
       setStatus("");
       setSelection(null);
+      // A link to it would name the new page, which may not show it.
+      setAsset(null);
       stopTool();
       send({ type: "marks", refs: citing.flatMap(({ refs }) => refs) });
-      shownUrl.current = message.url;
+      shownUrl.current = readyUrl.current = message.url;
       if (target.current) send({ type: "goto", ref: target.current });
       target.current = "";
     }
@@ -246,6 +259,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
         setIsLoading(event.type === "loading");
         // The page before can finish late. A new load ends the wait at once, for it may be a redirect.
         setWanted((asked) => (event.type === "loaded" && pageKey(asked) !== pageKey(event.url) ? asked : ""));
+        // A page that fails to load never reports ready, and a link to the one before has to load it again.
+        if (event.type === "loading") shownUrl.current = "";
         if (!pageUrl(event.url)) return;
         setUrl(event.url);
         if (event.type === "loading") {

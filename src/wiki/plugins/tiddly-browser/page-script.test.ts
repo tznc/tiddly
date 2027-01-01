@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildRef } from "./page-ref";
 
 const posts: { type: string; [key: string]: unknown }[] = [];
@@ -164,8 +164,13 @@ const watchLayer = () => {
     return (layer = attach.call(this, init));
   });
 };
-const clip = async (from: [number, number], to: [number, number]) => {
-  Range.prototype.getBoundingClientRect = () => ({ top: 500, left: 0, height: 10 }) as DOMRect;
+const oneRect = () => ({ top: 500, left: 0, right: 100, width: 100, height: 10 }) as DOMRect;
+const clip = async (
+  from: [number, number],
+  to: [number, number],
+  rects = oneRect as Range["getBoundingClientRect"],
+) => {
+  Range.prototype.getBoundingClientRect = rects;
   send({ type: "mode", mode: "clip" });
   const at = (type: string, [clientX, clientY]: [number, number]) =>
     layer!.querySelector(".clip")!.dispatchEvent(new MouseEvent(type, { clientX, clientY }));
@@ -279,4 +284,47 @@ it("sends a clip of a long passage with its quote and without the words", async 
   const { place } = (await clip([0, 450], [100, 550]))!;
   expect(place).toMatchObject({ quote: { start: expect.stringContaining("y") } });
   expect(sentBytes()).toBeLessThan(256 * 1024);
+});
+
+/** jsdom has no layout: an element's `data-box` (left, top, width) stands for it and for the text in it. */
+describe("a clip of a page laid out in columns", () => {
+  const boxOf = (element: Element | null) => {
+    const [left, top, width] = element?.getAttribute("data-box")?.split(" ").map(Number) ?? [0, 0, 0];
+    return { left, top, width, right: left + width, height: width && 20 } as DOMRect;
+  };
+  const clipPage = async (html: string, from: [number, number], to: [number, number]) => {
+    document.body.innerHTML = html;
+    document.elementsFromPoint = () => [];
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return boxOf(this.closest("[data-box]"));
+    });
+    const { place } = (await clip(from, to, function (this: Range) {
+      return boxOf(this.startContainer.parentElement!.closest("[data-box]"));
+    }))!;
+    return (place as { quote: object } | null)?.quote;
+  };
+  const line = (text: string, left: number, top: number, width: number) =>
+    `<p data-box="${left} ${top} ${width}">${text}</p>`;
+  const columns = ["left", "middle", "right"]
+    .map((name, column) => [0, 1].map((row) => line(`${name} ${row}`, column * 300, 100 + row * 40, 280)).join(""))
+    .join("");
+
+  it.each([
+    ["the middle column", [320, 90], [560, 200], { start: "middle 0", end: "middle 1" }],
+    ["the right column", [620, 90], [860, 200], { start: "right 0", end: "right 1" }],
+    ["all columns", [0, 90], [900, 200], { start: "left 0", end: "right 1" }],
+  ] as const)("takes a clip of %s without the columns beside it", async (_, from, to, quote) => {
+    expect(await clipPage(columns, [...from], [...to])).toEqual(quote);
+  });
+
+  it("takes a clip from the middle of a wide paragraph, past a short line of the same column", async () => {
+    const narrow = `<h3 data-box="0 140 800"><span style="display:inline" data-box="0 140 60">Short</span></h3>`;
+    const html = line("first wide", 0, 100, 800) + narrow + line("second wide", 0, 180, 800);
+    expect(await clipPage(html, [400, 90], [600, 220])).toEqual({ start: "first wide", end: "second wide" });
+  });
+
+  it("takes the column of a clip that also holds the end of a title above the columns", async () => {
+    const html = line("The title", 0, 60, 900) + columns;
+    expect(await clipPage(html, [620, 50], [860, 200])).toEqual({ start: "right 0", end: "right 1" });
+  });
 });

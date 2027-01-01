@@ -1,5 +1,5 @@
 //! Crate root of `tiddly-web-core` (see web-core/Cargo.toml): the modules of
-//! the desktop crate that need no Tauri, terminal, OS keychain or MCP server.
+//! the desktop crate that need no Tauri, OS keychain or MCP server.
 //! The desktop crate (lib.rs) declares the same modules; this file is not
 //! part of it.
 

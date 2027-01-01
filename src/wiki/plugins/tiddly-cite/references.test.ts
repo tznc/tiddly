@@ -7,6 +7,7 @@ import {
   citedKeys,
   REFERENCE_TAG,
   referenceFields,
+  stripPrivateFields,
   syncReferences,
   type ReferenceWiki,
 } from "./references";
@@ -54,6 +55,20 @@ describe("referenceFields", () => {
       "cite-style": "apa.csl",
       "zotero-key": "ABCD1234",
     });
+  });
+
+  it("keeps private notes, abstracts and keywords out of the saved copy", () => {
+    const item = {
+      ...smith,
+      note: "secret",
+      annote: "secret",
+      abstract: "secret",
+      keyword: "secret",
+    };
+
+    const fields = referenceFields(item, "(x)", "", "");
+
+    expect(JSON.parse(fields["cite-csl"])).toEqual(smith);
   });
 
   it("leaves out fields the item does not have", () => {
@@ -163,6 +178,58 @@ describe("syncReferences", () => {
       style: "",
     });
     expect(library).not.toHaveBeenCalled();
+  });
+});
+
+describe("stripPrivateFields", () => {
+  const secret = {
+    note: "secret",
+    annote: "secret",
+    abstract: "secret",
+    keyword: "secret",
+  };
+
+  it("removes them from a saved copy whose source is gone, and keeps everything else", () => {
+    const note = {
+      title: "@smith2024",
+      tags: REFERENCE_TAG,
+      text: "My notes",
+      modified: "20261220120000000",
+    };
+    const { wiki, tiddlers } = fakeWiki({
+      "@smith2024": {
+        ...note,
+        "cite-csl": JSON.stringify({ ...smith, ...secret }),
+      },
+    });
+
+    stripPrivateFields(["@smith2024"], wiki);
+
+    expect(tiddlers.get("@smith2024")).toEqual({
+      ...note,
+      "cite-csl": JSON.stringify(smith),
+    });
+  });
+
+  it.each([JSON.stringify(smith), '{ "id": "spaced" }', '{"note": broken', "null", ""])(
+    "does not rewrite %j",
+    (csl) => {
+      const { wiki } = fakeWiki({ "@x": { title: "@x", tags: REFERENCE_TAG, "cite-csl": csl } });
+
+      stripPrivateFields(["@x", "@absent"], wiki);
+
+      expect(wiki.putFields).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe("stripPrivateFields on other notes", () => {
+  it("leaves a note that is not a reference tiddler", () => {
+    const { wiki } = fakeWiki({ mine: { title: "mine", "cite-csl": '{"note":"mine"}' } });
+
+    stripPrivateFields(["mine"], wiki);
+
+    expect(wiki.putFields).not.toHaveBeenCalled();
   });
 });
 
