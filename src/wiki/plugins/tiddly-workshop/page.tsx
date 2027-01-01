@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
+import { confirmInWiki } from "../lib/confirm";
 import { onShellMessage } from "../lib/messages";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Button } from "../components/ui/button";
@@ -23,6 +24,7 @@ import {
   draftStatus,
   type DraftWiki,
   foreignName,
+  listDamaged,
   listDrafts,
   newDraft,
   otherVersion,
@@ -51,6 +53,11 @@ export interface WorkshopStore {
   /** Whether the wiki still loads. Until then a draft can be missing here. */
   loading: () => boolean;
   drafts: () => Draft[];
+  /** Drafts that cannot be read, by slug, with their text. */
+  damaged: () => ReturnType<typeof listDamaged>;
+  copyText: (text: string) => void;
+  /** Deletes a draft that cannot be read. Its plugin stays. */
+  removeDamaged: (slug: string) => void;
   create: (name: string, tag?: string) => Draft;
   /** The saved text of a draft, to notice when another window or a sync changed it. */
   saved: (slug: string) => string | undefined;
@@ -134,7 +141,7 @@ const markTurnedOn = (value: string | null) => {
 const KEPT_KEY = "tiddly.workshop.kept:";
 
 /** Of the wiki's own tools: SHA-256, because a crafted pack must not match a choice the user made. */
-declare const $tw: { utils: { sha256: (text: string) => string } };
+declare const $tw: { utils: { sha256: (text: string) => string; copyToClipboard: (text: string) => void } };
 
 /** What the app shell gives the wiki: the bridge, and the plugins this wiki booted with. */
 interface Shell {
@@ -222,6 +229,12 @@ export const wikiStore = (
       if (pack) wiki.addTiddler(withoutTiddlers(pack, slug, extraTitlesOf(slug).titles));
     },
     drafts: () => listDrafts(wiki),
+    damaged: () => listDamaged(wiki),
+    copyText: (text) => $tw.utils.copyToClipboard(text),
+    removeDamaged: (slug) => {
+      // A sync can have repaired it while the question was open.
+      if (listDamaged(wiki).some((draft) => draft.slug === slug)) wiki.deleteTiddler(DRAFT_PREFIX + slug);
+    },
     saved: (slug) => savedDraft(wiki, slug),
     mark: ({ slug }) => {
       const pack = packFields(wiki, slug);
@@ -785,6 +798,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const needsTag = name.trim() !== "" && slugify(name) === slugify("");
 
   const drafts = store.drafts();
+  const damaged = store.damaged();
   const foreign = deleting && store.foreign(deleting);
   return (
     <section aria-label="Plugin workshop" className="mx-auto flex w-full max-w-[800px] flex-col gap-6 text-foreground">
@@ -834,7 +848,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
           {failure}
         </p>
       )}
-      {drafts.length > 0 && (
+      {drafts.length + damaged.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0 max-md:[&_button]:min-h-[44px]">
           {drafts.map((draft) => (
             <li key={draft.slug} className="flex items-center gap-2 rounded-md border border-border p-2">
@@ -849,6 +863,34 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
                 Edit
               </Button>
               <Button variant="ghost" aria-label={`Delete ${nameOf(draft)}`} onClick={() => setDeleting(draft)}>
+                Delete
+              </Button>
+            </li>
+          ))}
+          {damaged.map(({ slug, text }) => (
+            <li key={`damaged ${slug}`} className="flex items-center gap-2 rounded-md border border-border p-2">
+              <div className="min-w-0 flex-1 px-1">
+                <div className="truncate text-sm font-medium">{slug}</div>
+                <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Badge className="shrink-0">Cannot be read</Badge>
+                  <span>Its file is damaged. Copy the text to keep your code, then delete the draft.</span>
+                </div>
+              </div>
+              <Button aria-label={`Copy the text of ${slug}`} onClick={() => store.copyText(text)}>
+                Copy text
+              </Button>
+              <Button
+                variant="ghost"
+                aria-label={`Delete the draft of ${slug}`}
+                onClick={async () => {
+                  const isSure = await confirmInWiki({
+                    title: `Delete the draft of “${slug}”?`,
+                    text: "This deletes the text that is left of it. You cannot undo it.",
+                    action: "Delete draft",
+                  });
+                  if (isSure) store.removeDamaged(slug);
+                }}
+              >
                 Delete
               </Button>
             </li>

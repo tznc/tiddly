@@ -4,6 +4,7 @@ import {
   DRAFT_PREFIX,
   draftFields,
   draftStatus,
+  listDamaged,
   listDrafts,
   newDraft,
   otherVersion,
@@ -78,6 +79,14 @@ describe("workshop drafts", () => {
     expect(listDrafts(wikiOf(...bad, nested))).toEqual([]);
     const partly = { title: `${DRAFT_PREFIX}half`, text: '{"source":"x","assets":[null,{"name":1}],"notes":"no"}' };
     expect(listDrafts(wikiOf(partly))).toMatchObject([{ slug: "half", name: "half", assets: [], notes: [] }]);
+  });
+
+  it("lists a draft it cannot read, and holds back its plugin so that no edit replaces the text", () => {
+    const pack = buildWorkshopPack(draft);
+    const cut = { ...draftFields(draft), text: draftFields(draft).text.slice(0, 40) };
+    const wiki = wikiOf(cut, pack, draftFields({ ...draft, slug: "fine" }));
+    expect(listDamaged(wiki)).toEqual([{ slug: "reading-list", text: cut.text }]);
+    expect(listDrafts(wiki).map(({ slug }) => slug)).toEqual(["fine"]);
   });
 
   it("knows where a plugin stands", () => {

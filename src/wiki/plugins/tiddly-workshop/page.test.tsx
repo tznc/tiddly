@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONFIRM_EVENT, type ConfirmEvent } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
@@ -76,6 +77,48 @@ describe("WorkshopPage", () => {
     await user.click(screen.getByRole("button", { name: "Delete Clock" }));
     await user.click(await screen.findByRole("button", { name: "Delete plugin" }));
     expect([...tiddlers.keys()].filter((title) => title.endsWith("clock"))).toEqual([]);
+  });
+});
+
+describe("a draft that cannot be read", () => {
+  afterEach(cleanup);
+  const TITLE = "$:/config/Tiddly/Workshop/diary";
+  const open = () => {
+    const copyToClipboard = vi.fn();
+    vi.stubGlobal("$tw", { utils: { sha256: sha256LikeTheWikis, copyToClipboard } });
+    const { tiddlers, wiki } = wikiOf();
+    wiki.addTiddler(buildWorkshopPack(newDraft(wiki, "Diary")));
+    wiki.addTiddler({ title: TITLE, text: '{"name":"Diary","source":"export def' });
+    const store = wikiStore(wiki, {}, () => {});
+    const paint = () => <WorkshopPage store={store} />;
+    const { rerender } = render(paint());
+    return { tiddlers, copyToClipboard, repaint: () => rerender(paint()), user: userEvent.setup() };
+  };
+
+  it("is listed, and its text can be copied", async () => {
+    const { copyToClipboard, user } = open();
+    expect(row("diary").getByText("Cannot be read")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Copy the text of diary" }));
+    expect(copyToClipboard).toHaveBeenCalledWith('{"name":"Diary","source":"export def');
+  });
+
+  it("is deleted only after a question, and leaves the installed plugin to edit", async () => {
+    const { tiddlers, repaint, user } = open();
+    const answers = [false, true];
+    const answerAsTheShellDoes = (event: Event) => {
+      event.preventDefault();
+      (event as ConfirmEvent).detail.answer(answers.shift()!);
+    };
+    window.addEventListener(CONFIRM_EVENT, answerAsTheShellDoes);
+    const remove = () => user.click(screen.getByRole("button", { name: "Delete the draft of diary" }));
+    await remove();
+    expect(tiddlers.has(TITLE)).toBe(true);
+    await remove();
+    window.removeEventListener(CONFIRM_EVENT, answerAsTheShellDoes);
+    repaint();
+    expect(tiddlers.has(TITLE)).toBe(false);
+    expect(screen.getByRole("button", { name: "Edit Diary" })).toBeTruthy();
   });
 });
 
