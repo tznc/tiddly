@@ -221,6 +221,44 @@ describe("buildDocRequest", () => {
     });
   });
 
+  describe("a plugin's tag in a Markdown note", () => {
+    const TAG = "<$user-reading-list/>";
+    const source = (text: string, drawn = "") => {
+      const wiki = fakeWiki({ Plan: { type: "text/x-markdown", text } });
+      wiki.renderText = (_output, _type, tag, options) => {
+        expect(tag.trim()).toMatch(/^<\$user-/);
+        expect(options?.variables?.["tiddly-export-format"]).toBe("markdown");
+        return drawn;
+      };
+      return buildDocRequest(wiki, "Plan")
+        .sections.map((section) => section.source)
+        .join("");
+    };
+
+    it.each([
+      TAG,
+      '<$user-reading-list tag="a > b"/>',
+      "<$user-reading-list></$user-reading-list>",
+      "<$user-books.Chart/>",
+    ])("leaves nothing, unless the plugin exports something: %j", (tag) => {
+      expect(source(`Before\n\n${tag}\n\nAfter`)).toMatch(/^Before\n+After$/);
+      const list = '<div data-export-markdown="yes">**Books**\n\n- Dune &amp; Emma</div>';
+      expect(source(`Before\n\n${tag}\n\nAfter`, list)).toMatch(/^Before\n+\*\*Books\*\*\n\n- Dune & Emma\n+After$/);
+      expect(source(`- a\n\n  ${tag}`, list)).toMatch(/^- a\n+ {2}\*\*Books\*\*\n\n {2}- Dune & Emma$/);
+    });
+
+    it("keeps the text that a widget without the UI kit writes, as text", () => {
+      expect(source(`Before\n\n${TAG}`, "<p>2 * 3</p>")).toMatch(/^Before\n+2 \\\* 3$/);
+    });
+
+    it.each([`\`\`\`\n${TAG}\n\`\`\``, `Inline ${TAG}`, `a\n\n    ${TAG}`, "<$user-a></$user-b>"])(
+      "is left as written in a sample or a sentence: %j",
+      (text) => {
+        expect(source(text)).toBe(text);
+      },
+    );
+  });
+
   it("renders wikitext blocks through TiddlyWiki with the body's pragmas and its own currentTiddler", () => {
     const wiki = fakeWiki({
       Paper: {

@@ -12,8 +12,8 @@ declare const $tw: {
 
 type Root = { constructor: unknown; widgetClasses: Record<string, unknown> };
 
-/** Widgets that are only controls: a document loses nothing without them. */
-const CONTROLS = /(-button|-cmdk|-share|-presence|-editing)$/;
+/** Widgets that are only controls, which a document loses nothing without, and a user's plugins, which say what they export. */
+const LEFT_OUT = /^user-|(-button|-cmdk|-share|-presence|-editing)$/;
 
 const plainName = (widget: string): string =>
   widget
@@ -46,7 +46,7 @@ const guard = (name: string, Widget: TwWidgetClass): TwWidgetClass =>
         }
         const self = this as unknown as Rendering;
         self.parentDomNode = parent;
-        if (!CONTROLS.test(name)) {
+        if (!LEFT_OUT.test(name)) {
           const note = self.document.createElement("em");
           note.textContent = `(${plainName(name)} widget: not included in this export)`;
           const line = self.parseTreeNode.isBlock ? self.document.createElement("p") : null;

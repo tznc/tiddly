@@ -1,5 +1,6 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
+import { EXPORT_FORMAT_VARIABLE, EXPORT_MARKDOWN_ATTRIBUTE } from "../lib/plugin-export";
 import { CANVAS_TAG, parseLayout, readCanvasLinks } from "../tiddly-canvas/canvas-core";
 import { markCitations } from "./citations";
 import { imageSource } from "../tiddly-editor/note-image";
@@ -170,7 +171,13 @@ const codeLines = (html: string): string =>
   html.replace(/<pre[^]*?<\/pre>/g, (code) => code.replace(/<br\s*\/?>/g, "\n"));
 
 /** `trees` are the trees that the document already writes, so a board of one of them adds nothing. */
-const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: string[]): DocSection => ({
+const renderWikitext = (
+  wiki: DocWiki,
+  owner: string,
+  text: string,
+  trees: string[],
+  variables: Record<string, string> = {},
+): DocSection => ({
   title: null,
   format: "html",
   // Rendering to a string does not import global procedures, so `<<bibliography>>` would vanish.
@@ -179,7 +186,7 @@ const renderWikitext = (wiki: DocWiki, owner: string, text: string, trees: strin
       "text/html",
       "text/vnd.tiddlywiki",
       wiki.getTiddler(CITE_MACROS) ? `\\import ${CITE_MACROS}\n${text}` : text,
-      { variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees) } },
+      { variables: { currentTiddler: owner, [TREES_VARIABLE]: JSON.stringify(trees), ...variables } },
     ),
   ),
 });
@@ -201,30 +208,31 @@ const expandCards = (wiki: DocWiki, root: string, path: string[], redraw: Redraw
   return treeCards(wiki, root).flatMap((card) => expand(wiki, card, inside, redraw));
 };
 
-/** A code block or a comment, which are skipped, or a board that has its lines to itself. */
-const MARKDOWN_BOARDS =
-  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$tiddly-board(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$tiddly-board>))[ \t]*$/gm;
+/** A code block or a comment, which are skipped, or a board or a user's plugin that has its lines to itself. */
+const MARKDOWN_WIDGETS =
+  /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|$(?![\s\S]))|<!--[\s\S]*?-->|^( {0,3})(<\$(tiddly-board|user-[\w.-]+)(?:\s(?:"[^"]*"|'[^']*'|<<[^<>]*>>|[^'"<>])*)?(?:\/>|><\/\$\4>))[ \t]*$/gm;
 
 /** Markdown would read this text after a list as a part of the list. In a list item, it can be the next item. */
 const JOINS_LIST = /^\s*\n(?: {2}|\t| ?(?:[-*+]|\d+[.)])[ \t])/;
 
 const escapeMarkdown = (text: string): string => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
 
-/** Markdown with its boards written out as headings and lists. The rest stays one text, so its footnotes still work. */
-const writeBoards = (wiki: DocWiki, owner: string, text: string, trees: string[]): string =>
-  text.replace(MARKDOWN_BOARDS, (part, _fence, indent, board, at: number) => {
-    if (!board) return part;
+/** Markdown with its boards written out, and its plugin tags replaced by what each plugin exports. The rest stays one text, so its footnotes still work. */
+const writeWidgets = (wiki: DocWiki, owner: string, text: string, trees: string[]): string =>
+  text.replace(MARKDOWN_WIDGETS, (part, _fence, indent, tag, name, at: number) => {
+    if (!tag) return part;
     const { body } = new DOMParser().parseFromString(
-      renderWikitext(wiki, owner, `${board}\n`, trees).source,
+      renderWikitext(wiki, owner, `${tag}\n`, trees, { [EXPORT_FORMAT_VARIABLE]: "markdown" }).source,
       "text/html",
     );
     const marks: Record<string, string> = { H3: "\n### ", LI: "- " };
+    const isBoard = name === "tiddly-board";
     const lines = [...body.querySelectorAll("h3, li, p")].flatMap((element) => {
       const line = `${marks[element.tagName] ?? ""}${escapeMarkdown(element.textContent ?? "")}`;
       return element.matches("h3 + ul > li:first-child") ? ["", line] : [line];
     });
-    const drawn = lines
-      .join("\n")
+    const given = body.querySelector(`[${EXPORT_MARKDOWN_ATTRIBUTE}]`)?.textContent;
+    const drawn = (isBoard ? lines.join("\n") : (given ?? escapeMarkdown(body.textContent ?? "")))
       .trim()
       .replace(/^(?=.)/gm, indent);
     return `\n${drawn}\n${!indent && JOINS_LIST.test(text.slice(at + part.length)) ? "\n<!-- -->\n" : ""}`;
@@ -296,7 +304,7 @@ const expand = (wiki: DocWiki, title: string, path: string[], redraw: Redraw): D
         const drawn = drawTables(
           wiki,
           title,
-          withPictures(wiki, writeBoards(wiki, title, source, trees).trim(), redraw),
+          withPictures(wiki, writeWidgets(wiki, title, source, trees).trim(), redraw),
         );
         // A list filter in Markdown needs to know whose note it is in.
         return drawn.map((part) => (part.source.includes("bibliography") ? { ...part, owner: title } : part));
