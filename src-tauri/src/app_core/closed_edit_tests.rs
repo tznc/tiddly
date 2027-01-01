@@ -1,4 +1,4 @@
-use super::{btree_map, AppCore, PlatformMode, DEFAULT_DESKTOP_WINDOW_LABEL as L};
+use super::{btree_map, AppCore, PlatformMode, DEFAULT_DESKTOP_WINDOW_LABEL as L, SYNC_BATCH_SIZE};
 use crate::sync::crypto::WikiKey;
 use crate::sync::engine::{memory::MemoryRemote, WikiCrypto};
 use crate::sync::local;
@@ -81,6 +81,32 @@ impl Device {
 
     fn sync(&mut self, remote: &MemoryRemote, crypto: &WikiCrypto) {
         self.core.sync_wiki_for_window(L, remote, crypto).unwrap();
+    }
+
+    /// Replaces the file of "Note" with `text` under its header.
+    fn set_text(&self, text: &str) {
+        let file = self.wiki.join("tiddlers/Note.tid");
+        let old = std::fs::read_to_string(&file).unwrap();
+        let header = old.split_once("\n\n").unwrap().0;
+        std::fs::write(file, format!("{header}\n\n{text}")).unwrap();
+    }
+
+    /// The rest of the sync, after which both devices must hold `text`.
+    fn both_hold(&mut self, other: &mut Self, r: &MemoryRemote, c: &WikiCrypto, text: &str) {
+        self.sync(r, c);
+        other.sync(r, c);
+        self.sync(r, c);
+        assert_eq!(self.text("Note"), text);
+        assert_eq!(other.text("Note"), text);
+    }
+
+    /// Whether history has a version of "Note" with this text.
+    fn kept_text(&self, text: &str) -> bool {
+        let conn = self.core.connection().unwrap();
+        let sql = "SELECT count(*) FROM tiddler_history
+                   WHERE title = 'Note' AND json_extract(fields_json, '$.text') = ?1";
+        let versions: i64 = conn.query_row(sql, [text], |row| row.get(0)).unwrap();
+        versions > 0
     }
 
     fn edit_file(&self, from: &str, to: &str) {
@@ -182,10 +208,103 @@ fn an_older_offline_edit_loses_to_a_newer_remote_one_and_is_kept() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     a.put("Note", &[("text", "one\n"), ("tags", "newer")]);
     a.sync(&remote, &crypto);
-    b.restart(|_| {});
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    b.restart(|dir| std::fs::write(dir.join("A.tid"), "title: A\n\nlater").unwrap());
     b.sync(&remote, &crypto);
     a.sync(&remote, &crypto);
+    assert_eq!(a.text("A"), "later");
     assert_eq!(a.get("Note").unwrap()["tags"], "newer");
     assert_eq!(b.get("Note").unwrap()["tags"], "newer");
     assert!(b.kept("offline"));
+}
+
+#[test]
+fn a_crash_between_the_file_write_and_the_commit_repeats_no_text() {
+    let (_temp, mut a, mut b, remote, crypto) = pair();
+    a.save("Note", "one\ntwo\n");
+    a.sync(&remote, &crypto);
+    let conn = b.core.connection().unwrap();
+    let crash = "CREATE TRIGGER crash BEFORE INSERT ON sync_hashes
+                 BEGIN SELECT RAISE(ABORT, 'crash'); END";
+    conn.execute_batch(crash).unwrap();
+    assert!(b.core.sync_wiki_for_window(L, &remote, &crypto).is_err());
+    conn.execute_batch("DROP TRIGGER crash").unwrap();
+    drop(conn);
+    b.restart(|_| {});
+    assert_eq!(b.text("Note"), "one\ntwo\n");
+    b.both_hold(&mut a, &remote, &crypto, "one\ntwo\n");
+}
+
+#[test]
+fn a_folder_sync_that_brought_all_or_part_of_a_remote_edit_repeats_no_text() {
+    let (all, part) = ("one\ntwo\nthree\n", "one\ntwo\n");
+    let (typing, typed) = ("one\nHello wor", "one\nHello world\n");
+    for (saves, file, while_closed, between) in [
+        ([all, all], all, true, 0),
+        ([all, all], part, true, 0),
+        ([part, all], part, false, 0),
+        ([part, "one\n2\n"], part, true, 0),
+        ([typing, typed], typing, false, 0),
+        ([part, all], all, true, SYNC_BATCH_SIZE + 1),
+    ] {
+        let (_temp, mut a, mut b, remote, crypto) = pair();
+        a.save("Note", saves[0]);
+        for other in 0..between {
+            a.save(&format!("Other {other}"), "x");
+        }
+        a.save("Note", saves[1]);
+        a.sync(&remote, &crypto);
+        let rows = remote.rows.borrow().len();
+        b.restart(|_| {});
+        b.set_text(file);
+        if while_closed {
+            b.restart(|_| {});
+            remote.hidden.set(true);
+            b.sync(&remote, &crypto);
+            remote.hidden.set(false);
+        }
+        b.both_hold(&mut a, &remote, &crypto, saves[1]);
+        assert_eq!(remote.rows.borrow().len(), rows, "{saves:?} {file:?}");
+        assert!(b.kept_text(file));
+    }
+}
+
+#[test]
+fn a_folder_sync_that_brought_one_outside_edit_to_both_devices_repeats_no_text() {
+    let (_temp, mut a, mut b, remote, crypto) = pair();
+    for device in [&mut a, &mut b] {
+        device.set_text("one\ntwo\n");
+        device.restart(|_| {});
+    }
+    a.both_hold(&mut b, &remote, &crypto, "one\ntwo\n");
+}
+
+#[test]
+fn offline_edits_on_two_devices_both_stay_and_upload_later() {
+    let (_temp, mut a, mut b, remote, crypto) = pair();
+    a.save("Note", "from A\none\n");
+    b.set_text("one\nfrom B\n");
+    b.restart(|_| {});
+    remote.offline.set(true);
+    for _ in 0..2 {
+        assert!(b.core.sync_wiki_for_window(L, &remote, &crypto).is_err());
+        assert_eq!(b.text("Note"), "one\nfrom B\n");
+        b.restart(|_| {});
+    }
+    remote.offline.set(false);
+    a.sync(&remote, &crypto);
+    b.both_hold(&mut a, &remote, &crypto, "from A\none\nfrom B\n");
+}
+
+#[test]
+fn an_untouched_crlf_note_keeps_its_line_ends_without_hashes() {
+    let (_temp, mut a, mut b, remote, crypto) = pair();
+    a.save("Note", "one\r\ntwo\r\n");
+    a.sync(&remote, &crypto);
+    let rows = remote.rows.borrow().len();
+    a.forget_hashes();
+    a.restart(|_| {});
+    a.sync(&remote, &crypto);
+    b.sync(&remote, &crypto);
+    assert_eq!(remote.rows.borrow().len(), rows);
 }

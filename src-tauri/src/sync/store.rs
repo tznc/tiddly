@@ -350,6 +350,11 @@ pub fn too_large(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<String>>
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
+/// The newest clock of any field of the tiddler.
+pub fn newest_clock(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<Hlc>> {
+    Ok(field_clocks(conn, wiki_root, title)?.into_values().max())
+}
+
 /// The clock of each Trash entry, by entry id.
 pub fn trash_clocks(conn: &Connection, wiki_root: &str) -> StoreResult<BTreeMap<String, Hlc>> {
     let clocks = field_clocks(conn, wiki_root, trash::TITLE)?;
