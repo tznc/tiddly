@@ -919,6 +919,30 @@ describe("bundler: tiddly-cite text from a library", () => {
     await vi.waitFor(() => expect(element.textContent).toBe("after"));
     expect(shown.querySelector(selector)).toBe(element);
   });
+
+  it("keeps the newest citation when an older reply arrives last", async () => {
+    const replies: ((text: string) => void)[] = [];
+    const bridge = {
+      cite_render: () =>
+        new Promise((resolve) =>
+          replies.push((text) => resolve({ citations: [text], bibliography: [], missing: [], warning: null })),
+        ),
+    };
+    const attributes = { items: JSON.stringify([{ key: "lee" }]) };
+    const shown = await render("$:/plugins/tiddly-cite/cite.js", "tiddly-cite", attributes, bridge);
+    const win = window as unknown as { __TW_TAURI_BRIDGE__?: unknown };
+    win.__TW_TAURI_BRIDGE__ = bridge;
+    for (const count of [2, 3]) {
+      shown.widget.refresh({ "$:/temp/tiddly-cite/library": true });
+      await vi.waitFor(() => expect(replies).toHaveLength(count));
+    }
+    delete win.__TW_TAURI_BRIDGE__;
+    replies[2]("new");
+    await vi.waitFor(() => expect(shown.querySelector(".tiddly-cite")?.textContent).toBe("new"));
+    replies[1]("old");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(shown.querySelector(".tiddly-cite")?.textContent).toBe("new");
+  });
 });
 
 describe("bundler: tiddly-cite source panel", () => {
