@@ -219,8 +219,21 @@ mod mem {
     type Nodes = BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)>;
 
     /// An in-memory file system, for the web core and tests: path -> (bytes, or `None` for a dir; mtime). `/` always exists.
+    /// The second field holds the paths changed since the last `take_changed`,
+    /// repeats included: a set would slow down loading a large wiki.
     #[derive(Default)]
-    pub(crate) struct MemFs(Mutex<Nodes>);
+    pub(crate) struct MemFs(Mutex<Nodes>, Mutex<Vec<PathBuf>>);
+
+    impl MemFs {
+        /// The paths written, removed or moved since the last call.
+        pub(crate) fn take_changed(&self) -> Vec<PathBuf> {
+            std::mem::take(&mut self.1.lock().unwrap())
+        }
+
+        fn changed(&self, path: &Path) {
+            self.1.lock().unwrap().push(path.to_path_buf());
+        }
+    }
 
     /// The wall clock via chrono, which reads `Date.now()` on wasm, where
     /// `SystemTime::now` panics.
@@ -259,6 +272,7 @@ mod mem {
                 return fail(ErrorKind::NotFound, path);
             }
             nodes.insert(path.to_path_buf(), (Some(contents.to_vec()), now()));
+            self.changed(path);
             Ok(())
         }
         fn create_dir_all(&self, path: &Path) -> io::Result<()> {
@@ -276,6 +290,7 @@ mod mem {
             match nodes.get(path) {
                 Some((Some(_), _)) => {
                     nodes.remove(path);
+                    self.changed(path);
                     Ok(())
                 }
                 Some((None, _)) => fail(ErrorKind::IsADirectory, path),
@@ -345,7 +360,10 @@ mod mem {
                 .collect();
             for path in moved {
                 let node = nodes.remove(&path).expect("listed above");
-                nodes.insert(to.join(path.strip_prefix(from).expect("under from")), node);
+                let target = to.join(path.strip_prefix(from).expect("under from"));
+                self.changed(&path);
+                self.changed(&target);
+                nodes.insert(target, node);
             }
             Ok(())
         }

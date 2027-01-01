@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review";
-import { formatInterval, pendingLines, SELECTED_DECK_STATE } from "./deck";
-import { gradeCard, type SrsGrade } from "./srs-core";
+import { pendingLines, SELECTED_DECK_STATE } from "./deck";
+import type { SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
-import { inOtherNote, isReviewKey, watchPresses } from "./review-keys";
+import { ReviewCard } from "./review-card";
+import { inOtherNote, watchPresses } from "./review-keys";
 import { useRecheck } from "./use-recheck";
 import {
   countDeckCards,
@@ -31,13 +32,6 @@ declare const $tw: {
   };
   utils: { htmlEncode(text: string): string };
 };
-
-const GRADES: { grade: SrsGrade; label: string; key: string }[] = [
-  { grade: "again", label: "Again", key: "1" },
-  { grade: "hard", label: "Hard", key: "2" },
-  { grade: "good", label: "Good", key: "3" },
-  { grade: "easy", label: "Easy", key: "4" },
-];
 
 function renderCardText(source: string, text: string): string {
   const type = String(fieldsOf(source).type || "text/vnd.tiddlywiki");
@@ -150,7 +144,6 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
 
 function ReviewSession({ navigate, filter }: { navigate: (title: string) => void; filter?: string }): ReactElement {
   const [review, setReview] = useState(() => loadReview(new Date(), filter));
-  const [revealed, setRevealed] = useState(false);
   const [reviewed, setReviewed] = useState(0);
   const { queue } = review;
   const current = queue[0];
@@ -158,51 +151,21 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
   // Not while a card is on screen: a reload could swap it for another one.
   useRecheck(current ? null : review, reload);
 
-  const previews = useMemo(() => {
-    if (!current) return {} as Record<SrsGrade, string>;
-    const now = new Date();
-    return Object.fromEntries(
-      GRADES.map(({ grade }) => [
-        grade,
-        formatInterval(now, gradeCard(current.state, grade, now, { fuzz: false }).state.due),
-      ]),
-    ) as Record<SrsGrade, string>;
-  }, [current]);
-
   const grade = useCallback(
     (value: SrsGrade) => {
-      if (!current || !revealed) return;
+      if (!current) return;
       if (saveReview(current, value, new Date())) setReviewed((n) => n + 1);
-      setRevealed(false);
       reload();
     },
-    [current, revealed, reload],
+    [current, reload],
   );
 
-  const openSource = useCallback(
-    (title: string) => {
-      navigate(title);
-      focusOpenedNote(title);
-    },
-    [navigate],
-  );
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!current || !isReviewKey(event)) return;
-      if (event.key === " " && !revealed) {
-        event.preventDefault();
-        setRevealed(true);
-      } else if (event.key === "o") {
-        openSource(current.source);
-      } else {
-        const match = GRADES.find((g) => g.key === event.key);
-        if (match) grade(match.grade);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [current, revealed, grade, openSource]);
+  const source = current?.source;
+  const openSource = useCallback(() => {
+    if (!source) return;
+    navigate(source);
+    focusOpenedNote(source);
+  }, [navigate, source]);
 
   if (!current) {
     const pending = pendingLines(review, new Date(), NEW_CARDS_PER_DAY);
@@ -231,45 +194,17 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
         <Badge>{queue.length} due</Badge>
         {reviewed > 0 && <span>{reviewed} reviewed</span>}
       </div>
-      <Card>
-        <CardContent className="flex flex-col gap-4 p-6" onClick={openCardLink}>
-          <div
-            className="tiddly-srs-question text-lg"
-            dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.question) }}
-          />
-          {revealed && (
-            <>
-              <hr className="border-border" />
-              <div
-                className="tiddly-srs-answer"
-                dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.answer) }}
-              />
-            </>
-          )}
-          <button
-            type="button"
-            className="self-start text-xs text-muted-foreground underline-offset-2 hover:underline"
-            onClick={() => openSource(current.source)}
-          >
-            {/* An outline line's title holds the answer. */}
-            {current.card.kind === "outline" ? "From an outline line" : `From ${current.source}`} (O)
-          </button>
-        </CardContent>
-      </Card>
-      {revealed ? (
-        <div className="grid grid-cols-4 gap-2">
-          {GRADES.map(({ grade: value, label, key }) => (
-            <Button key={value} onClick={() => grade(value)}>
-              <span>{label}</span>
-              <span className="ml-1 text-xs text-muted-foreground">
-                {previews[value]} · {key}
-              </span>
-            </Button>
-          ))}
-        </div>
-      ) : (
-        <Button onClick={() => setRevealed(true)}>Show answer (Space)</Button>
-      )}
+      <ReviewCard
+        question={current.card.question}
+        answer={current.card.answer}
+        toHtml={(text) => renderCardText(current.source, text)}
+        // An outline line's title holds the answer.
+        from={current.card.kind === "outline" ? "From an outline line" : `From ${current.source}`}
+        state={current.state}
+        onGrade={grade}
+        onOpenSource={openSource}
+        onClickCard={openCardLink}
+      />
     </div>
   );
 }
