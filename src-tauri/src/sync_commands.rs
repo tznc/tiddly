@@ -184,7 +184,7 @@ pub fn sync_confirm_identity(
     user_id: Uuid,
     number: String,
     state: State<'_, AppHost>,
-) -> CommandResult<Option<String>> {
+) -> CommandResult<Option<(String, bool)>> {
     let mut session = lock(&state.sync)?;
     Ok(session
         .confirm_identity(&state.secrets, user_id, &number)
@@ -318,7 +318,7 @@ pub fn collab_add_accepted(
     number: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
-) -> CommandResult<Option<String>> {
+) -> CommandResult<Option<(String, bool)>> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
     Ok(session

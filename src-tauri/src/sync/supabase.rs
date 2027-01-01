@@ -739,11 +739,13 @@ impl SupabaseRemote {
         let body = self.post_json("rpc/my_wiki_invites", json!({}), "return=representation")?;
         let mut invites: Vec<MyInvite> = serde_json::from_str(&body)
             .map_err(|e| SyncError::Network(format!("bad invites: {e}")))?;
-        for invite in &mut invites {
+        // Only for the safety number: a failure leaves it out, not the invites.
+        for invite in invites.iter_mut().filter(|invite| invite.accepted) {
             let args = json!({ "p_invite_id": invite.id });
-            let body = self.post_json("rpc/wiki_invite_sender", args, "return=representation")?;
-            invite.invited_by = serde_json::from_str(&body)
-                .map_err(|e| SyncError::Network(format!("bad invite sender: {e}")))?;
+            invite.invited_by = self
+                .post_json("rpc/wiki_invite_sender", args, "return=representation")
+                .ok()
+                .and_then(|body| serde_json::from_str(&body).ok().flatten());
         }
         Ok(invites)
     }

@@ -23,6 +23,8 @@ const editor = {
   isMe: false,
 };
 
+const number = "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890";
+
 const bridge = (overrides: Record<string, unknown> = {}) => {
   const b = {
     collab_members: vi.fn(async () => [owner, editor]),
@@ -31,10 +33,7 @@ const bridge = (overrides: Record<string, unknown> = {}) => {
     collab_cancel_invite: vi.fn(async () => {}),
     collab_add_accepted: vi.fn(async () => null),
     collab_remove_member: vi.fn(async () => {}),
-    sync_safety_number: vi.fn(async () => [
-      "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
-      false,
-    ]),
+    sync_safety_number: vi.fn(async () => [number, false]),
     sync_confirm_identity: vi.fn(async () => null),
     ...overrides,
   };
@@ -89,22 +88,16 @@ describe("tiddly-collab share dialog", () => {
   const accepted = vi.fn(async () => [
     { id: "i-1", email: "sam@example.com", role: "viewer", accepted: true, acceptedBy: "u-sam" },
   ]);
-  const number = "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890";
   const waitingInvite = async () => within((await screen.findByText("sam@example.com")).closest("li")!);
 
-  it("adds nobody on opening, and shows who waits for the owner", async () => {
-    // Also an invite played back after its person was removed: it only waits again.
+  it("adds one person only when the owner confirms their safety number, never on opening", async () => {
+    // An invite played back after its person was removed also only waits again.
     const b = bridge({ collab_wiki_invites: accepted });
-    await open();
+    const user = await open();
     const invite = await waitingInvite();
     expect(invite.getByText(/Accepted, waiting for you to add them/)).toBeTruthy();
     expect(b.collab_add_accepted).not.toHaveBeenCalled();
-  });
-
-  it("adds one person only when the owner confirms their safety number", async () => {
-    const b = bridge({ collab_wiki_invites: accepted });
-    const user = await open();
-    await user.click((await waitingInvite()).getByRole("button", { name: "Compare and add" }));
+    await user.click(invite.getByRole("button", { name: "Compare and add" }));
     expect(await screen.findByText(/Compare this number with sam@example.com/)).toBeTruthy();
     await screen.findByText(number);
     expect(b.collab_add_accepted).not.toHaveBeenCalled();
@@ -115,8 +108,10 @@ describe("tiddly-collab share dialog", () => {
   });
 
   it("shows the new number instead of adding with one that changed", async () => {
-    const sync_safety_number = vi.fn(async () => [number, true]).mockResolvedValueOnce([number, false]);
-    bridge({ collab_wiki_invites: accepted, sync_safety_number, collab_add_accepted: vi.fn(async () => "44444") });
+    // A server that lies only on a re-read: asked again, it shows the old identity.
+    const sync_safety_number = vi.fn(async () => [number, false]);
+    const collab_add_accepted = vi.fn(async () => ["44444", true]);
+    bridge({ collab_wiki_invites: accepted, sync_safety_number, collab_add_accepted });
     const user = await open();
     await user.click((await waitingInvite()).getByRole("button", { name: "Compare and add" }));
     await screen.findByText(number);
@@ -124,6 +119,7 @@ describe("tiddly-collab share dialog", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/changed since you opened it, so nobody was added/);
     expect(screen.getByText("44444")).toBeTruthy();
     expect(screen.getByText(/differs from the one you trusted before/)).toBeTruthy();
+    expect(sync_safety_number).toHaveBeenCalledTimes(1);
   });
 
   it("reads the invites again when the add fails", async () => {
@@ -171,7 +167,7 @@ describe("tiddly-collab share dialog", () => {
     const b = bridge({
       sync_safety_number: vi.fn(async () => ["11111 22222 33333", false]),
       sync_confirm_identity: vi.fn(async (_userId: string, shown: string) =>
-        shown === "44444 55555 66666" ? null : "44444 55555 66666",
+        shown === "44444 55555 66666" ? null : ["44444 55555 66666", false],
       ),
     });
     const user = await open();

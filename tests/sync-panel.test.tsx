@@ -204,6 +204,19 @@ describe("SyncPanel", () => {
     await vi.waitFor(() => expect(a.safetyNumber).toHaveBeenCalledOnce());
     expect(screen.queryByText(/Read this number/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/has no identity/)).toBeNull();
+  });
+
+  it("says why an accepted invite has no number", async () => {
+    const a = actions();
+    const invite = { wikiId: "w9", role: "editor" as const, accepted: true, id: "i-1" };
+    a.listInvites = vi.fn(async () => [{ ...invite, invitedByEmail: "olive@example.com", invitedBy: "u-olive" }]);
+    a.safetyNumber = vi.fn(async () => {
+      throw new Error("Could not reach the sync server.");
+    });
+    renderPanel(withStatus({}), a);
+
+    expect((await screen.findByText("Could not reach the sync server.")).className).toContain("text-xs");
   });
 
   it("approves a new device with the code it shows", async () => {

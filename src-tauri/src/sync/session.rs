@@ -980,9 +980,9 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
         shown: &str,
-    ) -> Result<Option<String>, SyncError> {
+    ) -> Result<Option<(String, bool)>, SyncError> {
         let (theirs, number) = self.identity_with_number(secrets, user_id)?;
-        if number != shown {
+        if number.0 != shown {
             return Ok(Some(number));
         }
         self.pin(secrets, user_id, theirs)?;
@@ -996,7 +996,7 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
     ) -> Result<String, SyncError> {
-        Ok(self.identity_with_number(secrets, user_id)?.1)
+        Ok(self.safety_check(secrets, user_id)?.0)
     }
 
     /// The safety number, and whether another identity was trusted before.
@@ -1005,18 +1005,16 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
     ) -> Result<(String, bool), SyncError> {
-        let (identity, number) = self.identity_with_number(secrets, user_id)?;
-        let pin = self.pins(secrets)?.remove(&user_id);
-        Ok((number, pin.is_some_and(|pin| pin != identity)))
+        Ok(self.identity_with_number(secrets, user_id)?.1)
     }
 
-    /// The identity the server shows for `user_id` now, and the safety number
-    /// it gives.
+    /// The identity the server shows for `user_id` now, its safety number, and
+    /// whether another identity was trusted before: all from one fetch.
     fn identity_with_number(
         &mut self,
         secrets: &dyn SecretStore,
         user_id: Uuid,
-    ) -> Result<([u8; KEY_LEN], String), SyncError> {
+    ) -> Result<([u8; KEY_LEN], (String, bool)), SyncError> {
         let keys = self.local_keys(secrets)?;
         let me = self.user_id()?;
         let theirs = self
@@ -1024,7 +1022,8 @@ impl SyncSession {
             .fetch_identity(user_id)?
             .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
         let number = safety_number((me, &keys.identity.public()), (user_id, &theirs));
-        Ok((theirs, number))
+        let pin = self.pins(secrets)?.remove(&user_id);
+        Ok((theirs, (number, pin.is_some_and(|pin| pin != theirs))))
     }
 
     /// Checks the key log: it only grew since the head this device last
@@ -1111,7 +1110,7 @@ impl SyncSession {
         user_id: Uuid,
         role: &str,
         shown: &str,
-    ) -> Result<Option<String>, SyncError> {
+    ) -> Result<Option<(String, bool)>, SyncError> {
         match self.try_add_accepted(secrets, wiki_id, user_id, role, shown) {
             Err(SyncError::StaleKey) => {
                 self.forget_wiki_key(wiki_id);
@@ -1128,7 +1127,7 @@ impl SyncSession {
         user_id: Uuid,
         role: &str,
         shown: &str,
-    ) -> Result<Option<String>, SyncError> {
+    ) -> Result<Option<(String, bool)>, SyncError> {
         let remote = self.remote()?;
         let accepted = remote.fetch_accepted_invites(wiki_id)?;
         if let Some((_, now)) = accepted.iter().find(|(by, _)| *by == user_id) {
@@ -1138,7 +1137,7 @@ impl SyncSession {
                 ));
             }
             let (identity, number) = self.identity_with_number(secrets, user_id)?;
-            if number != shown {
+            if number.0 != shown {
                 return Ok(Some(number));
             }
             let crypto = self.wiki_crypto(secrets, wiki_id)?;

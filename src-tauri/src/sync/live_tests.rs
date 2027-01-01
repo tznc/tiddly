@@ -1003,7 +1003,7 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
 
     // Confirming the new number trusts it; its devices must still be certified by it.
     // The number that was on the screen before the swap verifies nothing.
-    let shown = laptop
+    let (shown, _) = laptop
         .session
         .confirm_identity(&laptop.secrets, friend.id, &before)
         .unwrap()

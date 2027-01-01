@@ -264,11 +264,11 @@ export interface TauriBridge {
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: (userId: string, role: CollabRole, number: string) => Promise<string | null>;
+  collab_add_accepted: (userId: string, role: CollabRole, number: string) => Promise<[string, boolean] | null>;
   collab_remove_member: (userId: string) => Promise<void>;
   /** The safety number with a member, and trusting their current identity. */
   sync_safety_number: (userId: string) => Promise<[string, boolean]>;
-  sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
+  sync_confirm_identity: (userId: string, number: string) => Promise<[string, boolean] | null>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
   history_rename: (from: string, to: string) => Promise<void>;
