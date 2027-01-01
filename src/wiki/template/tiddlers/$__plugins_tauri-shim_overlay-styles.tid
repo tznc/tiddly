@@ -1,0 +1,25 @@
+title: $:/plugins/tauri-shim/overlay-styles.js
+type: application/javascript
+module-type: startup
+
+/* A dialog or menu must not restyle every element of a long note, which takes over 100 ms each time.
+ * Radix does three things that would. */
+exports.name = "overlay-styles";
+exports.platforms = ["browser"];
+exports.after = ["render"];
+exports.synchronous = true;
+
+exports.startup = function() {
+	/* 1. It puts a focus guard first in body, and takes it out again. A `:first-child` rule then makes
+	 * Chromium restyle the element that was first, with all it holds: let that be an empty one. */
+	var first = document.createElement("span");
+	first.hidden = true;
+	document.body.prepend(first);
+	/* 2. A modal layer sets `pointer-events: none` on body, which every element inherits. The page
+	 * keeps its own value; a dialog's overlay, or a menu's cover, takes the presses instead. */
+	$tw.pageContainer.style.pointerEvents = "auto";
+	/* 3. The scroll lock sets this variable on body. Nothing below body reads it. */
+	if(window.CSS && CSS.registerProperty) {
+		CSS.registerProperty({ name: "--removed-body-scroll-bar-size", syntax: "<length>", inherits: false, initialValue: "0px" });
+	}
+};

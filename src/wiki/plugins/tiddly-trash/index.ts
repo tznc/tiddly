@@ -705,6 +705,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     const td0 = document.createElement("td");
     const cb = document.createElement("input");
     cb.type = "checkbox";
+    cb.className = "tiddly-trash-check";
     cb.checked = !!self.selected[title];
     cb.setAttribute("aria-label", `Select “${name}”`);
     cb.onchange = () => {
