@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { MultiSelect, type MultiSelectOption } from "../components/multi-select";
 import type { TwRequire } from "../lib/tw-widget";
+import { bracketProblem } from "../shared-tags";
 import { TAG_NOTE_TITLE } from "../shared-utils";
 import { BOARD_TAG } from "../tiddly-board/board-core";
 import { TREE_ROOT_TAG } from "../tiddly-tree/tree-core";
@@ -68,6 +69,7 @@ function TagEditor({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
       defaultValue={own}
       onValueChange={(tags) => onChange([...new Set([...kind, ...tags])])}
       creatable
+      createProblem={bracketProblem}
       label="Tags"
       placeholder="Search tags..."
       createLabel="Create tag"
@@ -100,6 +102,7 @@ function AddTag({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
         value={readTags(tiddlerTitle)}
         onValueChange={onChange}
         creatable
+        createProblem={bracketProblem}
         hideSelected
         label="Add tag"
         createLabel="Create tag"

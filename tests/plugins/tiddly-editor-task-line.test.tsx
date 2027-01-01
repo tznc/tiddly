@@ -97,7 +97,9 @@ describe("Task line under a note's title", () => {
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Idea" });
     const openPalette = async () => {
       act(() => void iframeWin.dispatchEvent(new (iframeWin as typeof window).Event("tiddly-ui-cmdk-open")));
-      return within(await iframeQueries.findByRole("dialog", { name: "Command Menu" }));
+      const dialog = await iframeQueries.findByRole("dialog", { name: "Command Menu" });
+      await waitFor(() => expect(dialog.style.pointerEvents).toBe("auto"));
+      return within(dialog);
     };
     const clearOffered = (palette: ReturnType<typeof within>) =>
       !!palette.queryByRole("option", { name: "Clear task" });

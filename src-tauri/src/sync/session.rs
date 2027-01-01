@@ -311,6 +311,13 @@ impl SyncSession {
         ))
     }
 
+    /// [`Self::remote`] for a round that [`Self::begin_round`] opened.
+    pub fn round_remote(&self, wiki_id: Uuid) -> Result<SupabaseRemote, SyncError> {
+        let mut remote = self.remote()?;
+        remote.free_round = !self.rounds.is_paid(wiki_id);
+        Ok(remote)
+    }
+
     fn user_id(&self) -> Result<Uuid, SyncError> {
         self.remote()?.user_id()
     }

@@ -11,7 +11,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { Command, useCommandState } from "cmdk";
 import { Search } from "lucide-react";
-import { buildSearchEntries, matchRank, recentTitles } from "./search-entries";
+import { buildSearchEntries, matchingEntries, recentTitles, titlesFirst, type SearchEntry } from "./search-entries";
 import { notePreview } from "../lib/snippet";
 import { treeOf } from "../lib/tree-family";
 import { parseTwList } from "../shared-tags";
@@ -103,8 +103,9 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const picking = useRef(false);
   // A row can open another note, so the focus must not go back to where the menu was opened.
   const ran = useRef(false);
-  const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
-  const recent = useMemo(() => recentTitles($tw.wiki), [open]);
+  // Read at each opening. A closed palette reads and matches nothing.
+  const entries = useMemo(() => (open ? buildSearchEntries($tw.wiki) : []), [open]);
+  const recent = useMemo(() => (open ? recentTitles($tw.wiki) : []), [open]);
 
   // Registered commands act on the current note (as the Inspector shows).
   const target = useMemo(() => {
@@ -196,31 +197,21 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   }, [open, searchQuery, pending]);
 
   const lowered = query.trim().toLowerCase();
-  const lexicalResults = lowered
-    ? entries.filter((entry) => {
-        return (
-          entry.title.toLowerCase().includes(lowered) ||
-          entry.text.toLowerCase().includes(lowered) ||
-          matchRank(lowered, entry) > 0
-        );
-      })
-    : entries;
-
   const inTitle = (note: { title: string }) => Number(note.title.toLowerCase().includes(lowered));
   const tagsOf = useMemo(() => new Map(entries.map((entry) => [entry.title, entry.tags])), [entries]);
-  // Every word in the title, then in title and tags, then the rest; the rest keep title matches first.
-  const byWords = ({ title }: { title: string }) =>
-    Math.max(1, matchRank(lowered, { title, tags: tagsOf.get(title) ?? [], text: "" }));
-  const titlesFirst = <T extends { title: string }>(notes: T[]) =>
-    [...notes].sort((a, b) => byWords(b) - byWords(a) || inTitle(b) - inTitle(a));
+  // One key renders the palette several times; match the notes once. With nothing typed,
+  // the recent notes come first and are not listed again.
+  const [lexicalResults, visibleLexical] = useMemo(() => {
+    const found = lowered ? matchingEntries(entries, lowered) : entries;
+    const others: SearchEntry[] = lowered ? found : found.filter((note) => !recent.includes(note.title));
+    return [found, titlesFirst(others, lowered, (note) => note.tags, NOTE_LIMIT)];
+  }, [entries, lowered, recent]);
   // Until the search for the typed text returns, list its title and text matches.
-  const visibleSemantic = semanticQuery === query.trim() ? titlesFirst(semanticResults.slice(0, NOTE_LIMIT)) : [];
-  // With nothing typed, the recent notes come first and are not listed again.
+  const visibleSemantic =
+    semanticQuery === query.trim()
+      ? titlesFirst(semanticResults.slice(0, NOTE_LIMIT), lowered, (note) => tagsOf.get(note.title) ?? [], NOTE_LIMIT)
+      : [];
   const visibleRecent = lowered ? [] : recent;
-  const visibleLexical = titlesFirst(lexicalResults.filter((note) => !visibleRecent.includes(note.title))).slice(
-    0,
-    NOTE_LIMIT,
-  );
   const visibleNotes: { title: string; snippet?: string }[] =
     visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;
   const listedTitles = new Set(visibleNotes.map((note) => note.title));

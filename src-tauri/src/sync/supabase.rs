@@ -37,6 +37,8 @@ pub struct SupabaseRemote {
     api_key: String,
     access_token: String,
     http: Arc<dyn Http>,
+    /// The wiki's rounds are free, so they have a window that can close.
+    pub(super) free_round: bool,
 }
 
 impl SupabaseRemote {
@@ -64,6 +66,7 @@ impl SupabaseRemote {
             api_key: api_key.into(),
             access_token: access_token.into(),
             http,
+            free_round: false,
         }
     }
 
@@ -792,6 +795,20 @@ impl SupabaseRemote {
 }
 
 impl Remote for SupabaseRemote {
+    fn window_closed(&self, wiki_id: Uuid) -> Result<bool, SyncError> {
+        if !self.free_round {
+            return Ok(false);
+        }
+        let body = self.post_json(
+            "rpc/sync_round_open",
+            json!({ "p_wiki_id": wiki_id }),
+            "return=representation",
+        )?;
+        serde_json::from_str::<bool>(&body)
+            .map(|open| !open)
+            .map_err(|e| SyncError::Network(format!("bad sync_round_open response: {e}")))
+    }
+
     fn is_viewer(&self, wiki_id: Uuid) -> Result<bool, SyncError> {
         #[derive(Deserialize)]
         struct Row {

@@ -49,11 +49,14 @@ const hunksOf = (before: string, after: string): Hunk[] => {
   return hunks;
 };
 
-/** `draft` with the changes from `before` to `now`. Where both changed the same lines, the draft's stay. */
+/** `draft` with the changes from `before` to `now`. Where both changed the same lines, the draft's
+ * stay. A line that both added is there once. */
 const mergeText = (before: string, draft: string, now: string): string => {
   const typed = hunksOf(before, draft);
+  const same = (a: Hunk, b: Hunk) =>
+    a.start === b.start && a.end === b.end && a.lines.join("\n") === b.lines.join("\n");
   const others = hunksOf(before, now).filter(
-    (other) => !typed.some((mine) => other.start < mine.end && mine.start < other.end),
+    (other) => !typed.some((mine) => (other.start < mine.end && mine.start < other.end) || same(other, mine)),
   );
   const lines = before.split("\n");
   const merged: string[] = [];

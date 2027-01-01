@@ -44,7 +44,8 @@ function place(menu: HTMLElement) {
     },
   );
   const origin = (popup.offsetParent ?? document.body).getBoundingClientRect();
-  popup.style.left = `${left - origin.left}px`;
+  // From the right edge: the left one moves while a button that lost its star leaves the toolbar.
+  popup.style.left = `calc(100% + ${left - origin.right}px)`;
   popup.style.top = `${top - origin.top}px`;
   menu.style.maxHeight = `${maxHeight}px`;
 }

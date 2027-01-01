@@ -53,6 +53,15 @@ describe("SyncDriver", () => {
     expect(syncNow).toHaveBeenCalledTimes(2);
   });
 
+  it("waits for the next free round when the window closed before the end", async () => {
+    const { driver, onPulled } = setup(linked, [{ pushed: 0, pulled: 2, skipped: 0, rejected: 0, windowClosed: true }]);
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(driver.state).toMatchObject({ lastError: "rate_limited", lastSyncedAt: null });
+    expect(onPulled).toHaveBeenCalledTimes(1);
+    driver.stop();
+  });
+
   it("runs no round while a file cannot be read", async () => {
     const { driver, syncNow } = setup({ ...linked, unreadableFile: "tiddlers/A.tid" });
     driver.start();

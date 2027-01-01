@@ -101,6 +101,29 @@ const citeBridge = (): CiteBridge | undefined => {
   }
 };
 
+/** Keeps the first answer of `read`. A failed or empty one is read again the next time. */
+const readOnce = <T>(read: () => Promise<T[]>): (() => Promise<T[]>) => {
+  let answer: Promise<T[]> | null = null;
+  return () =>
+    (answer ??= read().then(
+      (list) => {
+        if (list.length === 0) answer = null;
+        return list;
+      },
+      (error: unknown) => {
+        answer = null;
+        throw error;
+      },
+    ));
+};
+
+/** The bridge for one open menu. With a large `.bib` these two are too slow to read on every key. */
+const heldBridge = (api: CiteBridge): CiteBridge => ({
+  ...api,
+  cite_library: api.cite_library && readOnce(api.cite_library),
+  cite_sources: api.cite_sources && readOnce(api.cite_sources),
+});
+
 /** Menu entries for a query: Zotero search when Zotero answers, the library files otherwise. */
 const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> => {
   const sources = (await api.cite_sources?.().catch(() => [])) ?? [];
@@ -143,9 +166,16 @@ const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, ent
   }
 };
 
-export const createCitationExtension = () =>
-  Extension.create({
+export const createCitationExtension = () => {
+  let held: CiteBridge | null = null;
+  // The next query reads the library again.
+  const forget = () => {
+    held = null;
+  };
+  return Extension.create({
     name: "citationPicker",
+    // A `.bib` or the sources can have changed while the user was elsewhere.
+    onFocus: forget,
     addKeyboardShortcuts() {
       return {
         "Mod-Shift-c": () => {
@@ -166,9 +196,10 @@ export const createCitationExtension = () =>
           // A finished citation such as `[@smith2024]` must not reopen the menu.
           allow: ({ state, range }) =>
             Boolean(citeBridge()?.cite_library) && !state.doc.textBetween(range.from, range.to).includes("]"),
-          items: ({ query }) => searchEntries(citeBridge() ?? {}, query),
+          items: ({ query }) => searchEntries((held ??= heldBridge(citeBridge() ?? {})), query),
           command: ({ editor, range, props }) => {
-            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props);
+            // "Use Zotero" changes the sources.
+            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props).finally(forget);
           },
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -201,6 +232,7 @@ export const createCitationExtension = () =>
               }
             };
             return {
+              onBeforeStart: forget,
               onStart: (props) => {
                 current = props;
                 selected = 0;
@@ -234,6 +266,7 @@ export const createCitationExtension = () =>
                 root?.remove();
                 root = null;
                 current = null;
+                forget();
               },
             };
           },
@@ -241,3 +274,4 @@ export const createCitationExtension = () =>
       ];
     },
   });
+};

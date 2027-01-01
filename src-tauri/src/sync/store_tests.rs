@@ -56,7 +56,7 @@ fn text_put(title: &str, wall_ms: u64, update: Vec<u8>) -> Change {
 /// A text update as another device would send it.
 fn text_update(content: &str, wall_ms: u64) -> Vec<u8> {
     let other = store();
-    super::text::local_edit(&other, ROOT, "A", content, hlc(wall_ms))
+    super::text::local_edit(&other, ROOT, "A", content, hlc(wall_ms), None)
         .unwrap()
         .unwrap()
 }
@@ -227,20 +227,25 @@ fn a_delete_older_than_a_text_edit_keeps_the_text() {
         Applied::Nothing
     );
     assert_eq!(
-        super::text::text(&conn, ROOT, "A").unwrap().as_deref(),
+        super::text::text(&conn, ROOT, "A", text_floor(&conn, ROOT, "A").unwrap())
+            .unwrap()
+            .as_deref(),
         Some("hello")
     );
 }
 
 #[test]
-fn a_newer_delete_forgets_the_text_history() {
+fn a_newer_delete_hides_the_text_history() {
     let conn = store();
     apply(&conn, ROOT, &text_put("A", 10, text_update("hello", 10))).unwrap();
     assert_eq!(
         apply(&conn, ROOT, &delete("A", 20)).unwrap(),
         Applied::Delete
     );
-    assert_eq!(super::text::text(&conn, ROOT, "A").unwrap(), None);
+    assert_eq!(
+        super::text::text(&conn, ROOT, "A", text_floor(&conn, ROOT, "A").unwrap()).unwrap(),
+        None
+    );
 }
 
 #[test]

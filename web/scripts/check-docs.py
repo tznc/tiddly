@@ -3,8 +3,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
-import json
 import os
+import sqlite3
 
 SITE = "https://tiddly.app"
 WEB = Path(__file__).resolve().parents[1]
@@ -63,8 +63,9 @@ def check():
         sitemap = {item.text for item in ElementTree.parse(BUILD / "sitemap.xml").findall(".//{*}loc")}
         indexed = {url for url in sitemap if url.startswith(SITE + "/docs/")}
         assert indexed == {SITE + path for path in pages}, "Docs and sitemap disagree"
-    search = json.loads((WEB / ".docusaurus/tiddly-docs-search/default/docs.json").read_text())
-    assert {doc["path"].rstrip("/") + "/" for doc in search} == pages.keys(), "Search index is incomplete"
+    [index] = (BUILD / "assets/docs-search").glob("docs.*.db")
+    search = sqlite3.connect(index).execute("SELECT path FROM docs")
+    assert {path.rstrip("/") + "/" for (path,) in search} == pages.keys(), "Search index is incomplete"
 
     # Check static links so navigation still works before JavaScript loads.
     home = Page((BUILD / "index.html").read_text(encoding="utf8"))

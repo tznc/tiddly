@@ -166,6 +166,7 @@ const stubWiki = {
   tiddlerExists: (_title: string) => false,
   getChangeCount: (_title: string) => 0,
   getTiddlerList: (_title: string): string[] => [],
+  addEventListener: () => {},
 };
 
 /* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
@@ -624,7 +625,9 @@ describe("syncadaptor isLoading", () => {
   });
 
   it("does not wait for an app that is not there", () => {
-    const adaptor = new (evalAdaptor(makeBridge(), makeWindowStub(undefined)))({ wiki: {} });
+    const adaptor = new (evalAdaptor(makeBridge(), makeWindowStub(undefined)))({
+      wiki: { addEventListener: () => {} },
+    });
     expect(adaptor.isLoading()).toBe(false);
   });
 });
@@ -877,7 +880,7 @@ describe("tauri-syncadaptor, a note saved differently from what was sent", () =>
       },
     });
     const adaptor = new Adaptor({
-      wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler },
+      wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler, addEventListener: () => {} },
     });
     if (isUnloaded) await new Promise<void>((resolve) => adaptor.getStatus(() => resolve()));
     adaptor.saveTiddler(note, () => {});

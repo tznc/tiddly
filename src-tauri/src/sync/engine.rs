@@ -230,6 +230,11 @@ pub trait Remote {
     fn is_viewer(&self, _wiki_id: Uuid) -> Result<bool, SyncError> {
         Ok(false)
     }
+    /// Whether the free plan's window on the wiki has closed. The server then
+    /// hides the rows that are left, so the last page looks empty.
+    fn window_closed(&self, _wiki_id: Uuid) -> Result<bool, SyncError> {
+        Ok(false)
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -243,6 +248,9 @@ pub struct SyncReport {
     /// The member is a viewer: nothing was pushed, and the queue stays.
     #[serde(rename = "viewOnly")]
     pub view_only: bool,
+    /// The free plan's window closed first: changes may be left to pull.
+    #[serde(rename = "windowClosed")]
+    pub window_closed: bool,
     /// Key log heads the writers of pulled changes saw, to compare with ours.
     #[serde(skip)]
     pub peer_heads: Vec<Head>,
@@ -362,6 +370,7 @@ pub fn run_round(
         local.apply(&opened)?;
         report.pulled += opened.len();
         if rows.len() < limit {
+            report.window_closed = remote.window_closed(crypto.wiki_id)?;
             return Ok(report);
         }
         limit = (limit * 2).min(batch_size);
@@ -739,6 +748,10 @@ pub(crate) mod memory {
     }
 
     impl Remote for MemoryRemote {
+        fn window_closed(&self, _wiki: Uuid) -> Result<bool, SyncError> {
+            Ok(self.hidden.get())
+        }
+
         fn is_viewer(&self, _wiki: Uuid) -> Result<bool, SyncError> {
             if self.role_unreadable.get() {
                 return Err(SyncError::Network("no role".into()));
