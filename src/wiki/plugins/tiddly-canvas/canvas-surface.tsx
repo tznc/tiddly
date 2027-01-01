@@ -30,6 +30,7 @@ import {
   type Point,
   readCanvasLinks,
 } from "./canvas-core";
+import { listCanvases } from "./canvas-wiki";
 import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, screenToWorld, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
@@ -95,6 +96,39 @@ const edgesOf = (canvas: string, layout: Layout): Edge[] =>
       ...[...new Set(linked)].map((to): Edge => ({ from, to, kind: "link" })),
     ];
   });
+
+/** The cards of a canvas and the lines between them, drawn small. */
+const CanvasMap = ({ canvas, layout }: { canvas: string; layout: Layout }): ReactElement => {
+  const points = Object.values(layout);
+  const [left, top] = [Math.min(...points.map((p) => p.x)), Math.min(...points.map((p) => p.y))];
+  const width = Math.max(...points.map((p) => p.x)) + CARD_WIDTH - left;
+  const height = Math.max(...points.map((p) => p.y)) + CARD_HEIGHT - top;
+  return (
+    <svg
+      role="img"
+      aria-label={`Canvas with ${points.length} card${points.length === 1 ? "" : "s"}`}
+      viewBox={`${left} ${top} ${width} ${height}`}
+      className="h-12 w-full rounded-md bg-muted fill-card stroke-muted-foreground p-1.5 *:[vector-effect:non-scaling-stroke]"
+    >
+      {edgesOf(canvas, layout).map(({ from, to, kind }) => {
+        const ends = edgeEnds(layout[from], layout[to]);
+        return (
+          <line
+            key={`${from}→${to}`}
+            x1={ends.from.x}
+            y1={ends.from.y}
+            x2={ends.to.x}
+            y2={ends.to.y}
+            strokeDasharray={kind === "link" ? "2 2" : undefined}
+          />
+        );
+      })}
+      {Object.entries(layout).map(([title, { x, y }]) => (
+        <rect key={title} x={x} y={y} width={CARD_WIDTH} height={CARD_HEIGHT} rx={12} />
+      ))}
+    </svg>
+  );
+};
 
 type CardDrag = { pointerId: number; title: string; start: Point; origin: Point; moved: boolean };
 
@@ -341,6 +375,7 @@ export const CanvasSurface = ({
   const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
   const cards = boxes(positions);
   const edges = edgesOf(canvas, layout);
+  const canvases = listCanvases();
 
   // Buttons live in the world, but are sized and placed in screen px on the pane.
   const style = surfaceRef.current && getComputedStyle(surfaceRef.current);
@@ -541,6 +576,7 @@ export const CanvasSurface = ({
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
           const { x, y } = positions[title];
+          const map = canvases.includes(title) && parseLayout($tw.wiki.getTiddlerText(title, ""));
           return [
             <button
               key={title}
@@ -575,17 +611,21 @@ export const CanvasSurface = ({
               }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>
-              <span
-                className={`line-clamp-3 text-xs leading-snug text-muted-foreground ${titleOnly ? "invisible" : ""}`}
-              >
-                {exists
-                  ? cardExcerpt({
-                      type: $tw.wiki.getTiddler(title)?.fields.type,
-                      tags: $tw.wiki.getTiddler(title)?.fields.tags,
-                      text: $tw.wiki.getTiddlerText(title, ""),
-                    })
-                  : "Missing tiddler"}
-              </span>
+              {map && Object.keys(map).length > 0 ? (
+                <CanvasMap canvas={title} layout={map} />
+              ) : (
+                <span
+                  className={`line-clamp-3 text-xs leading-snug text-muted-foreground ${titleOnly ? "invisible" : ""}`}
+                >
+                  {exists
+                    ? cardExcerpt({
+                        type: $tw.wiki.getTiddler(title)?.fields.type,
+                        tags: $tw.wiki.getTiddler(title)?.fields.tags,
+                        text: $tw.wiki.getTiddlerText(title, ""),
+                      })
+                    : "Missing tiddler"}
+                </span>
+              )}
             </button>,
             selected === title && buttons && actions,
           ];

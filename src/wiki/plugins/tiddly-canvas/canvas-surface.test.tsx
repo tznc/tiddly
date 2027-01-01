@@ -209,10 +209,26 @@ describe("CanvasSurface", () => {
     expect(onPlace).toHaveBeenCalledWith("Note", { x: 290, y: 256 });
   });
 
-  it("previews a card that is itself a canvas by its kind", () => {
-    seed({ Map: "0,0" }, {});
+  it("shows a card that is itself a canvas as a small map of its cards and links", () => {
+    const store = seed({ Trips: "0,0", Empty: "300,0" }, { A: addCanvasLink("", "Trips", "B"), B: "" });
+    const canvas = (title: string, text: string) =>
+      store.set(title, new FakeTiddler({ title, tags: CANVAS_TAG, type: "application/json", text }));
+    canvas("Trips", '{"A":"100,50","B":"500,300"}');
+    canvas("Empty", "{}");
     render(<CanvasSurface canvas="Map" />);
-    expect(screen.getByRole("button", { name: /^Map/ }).textContent).toBe("MapCanvas");
+    const map = within(screen.getByRole("button", { name: /^Trips/ })).getByRole("img", {
+      name: "Canvas with 2 cards",
+    });
+    expect(map.getAttribute("viewBox")).toBe("100 50 620 338");
+    expect([...map.querySelectorAll("rect")].map((card) => [card.getAttribute("x"), card.getAttribute("y")])).toEqual([
+      ["100", "50"],
+      ["500", "300"],
+    ]);
+    expect(map.querySelectorAll("line")).toHaveLength(1);
+    expect(document.querySelectorAll("[aria-pressed] svg")).toHaveLength(1);
+    const empty = screen.getByRole("button", { name: /^Empty/ });
+    expect(empty.textContent).toBe("EmptyCanvas");
+    expect(empty.querySelector("svg")).toBeNull();
   });
 
   it("falls back to a plain-text title", () => {
