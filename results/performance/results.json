@@ -925,6 +925,30 @@
         "Not checked in WebKit"
       ],
       "state": "draft"
+    },
+    "drawing-idle": {
+      "findings": [
+        "hunt8"
+      ],
+      "confirmed": true,
+      "pullRequest": 1470,
+      "review": "pass in round 1",
+      "numbers": [
+        {
+          "what": "Processor use of an open, untouched drawing, share of one core",
+          "before": "11%",
+          "after": "0%"
+        },
+        {
+          "what": "Animation frames in 8 s",
+          "before": "481",
+          "after": "0"
+        }
+      ],
+      "left": [
+        "Not checked in WebKit"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
