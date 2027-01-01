@@ -40,7 +40,13 @@ export type ProxyDeps = {
   fetch: (req: Request) => Promise<Response>;
   /** Sends the settled call to Stripe in the background; must not throw. */
   meter?: (usageId: number) => void;
+  /** Keeps the worker alive until the promise ends. */
+  waitUntil?: (p: Promise<unknown>) => void;
+  /** How long to keep reading the upstream after the client leaves. */
+  drainMs?: number;
 };
+
+const DRAIN_MS = 120_000;
 
 export const CORS = {
   "access-control-allow-origin": "*",
@@ -129,31 +135,55 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
   }
 
   const encoder = new TextEncoder();
-  const send = (c: ReadableStreamDefaultController<Uint8Array>, e: unknown) =>
-    c.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
-  const stream = new ReadableStream<Uint8Array>({
-    async start(c) {
-      let input = 0;
-      let output = 0;
-      let cacheWrite = 0;
-      let cacheRead = 0;
-      try {
-        for await (const e of parseStream(model.provider, upstream.body!)) {
-          if (e.type === "usage")
-            [input, output, cacheWrite, cacheRead] = [e.input, e.output, e.cacheWrite, e.cacheRead];
-          else send(c, e);
-        }
-      } finally {
-        // Settles on success, upstream errors and client cancellation alike.
-        const remaining = await deps.settle(reservation.usageId, input, output, cacheWrite, cacheRead);
-        deps.meter?.(reservation.usageId);
-        try {
-          send(c, { type: "done", input_tokens: input, output_tokens: output, remaining });
-          c.close();
-        } catch {
-          /* client went away */
+  const send = (c: ReadableStreamDefaultController<Uint8Array>, e: unknown) => {
+    try {
+      c.enqueue(encoder.encode(`data: ${JSON.stringify(e)}\n\n`));
+    } catch {
+      /* client went away; keep reading for the usage */
+    }
+  };
+  const drain = new AbortController();
+  let drainTimer: ReturnType<typeof setTimeout> | undefined;
+  let finished = false;
+  const relay = async (c: ReadableStreamDefaultController<Uint8Array>) => {
+    let usage: [number, number, number, number] | undefined;
+    let seenChars = 0;
+    try {
+      const body = upstream.body!.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal: drain.signal });
+      for await (const e of parseStream(model.provider, body)) {
+        if (e.type === "usage") usage = [e.input, e.output, e.cacheWrite, e.cacheRead];
+        else {
+          seenChars += e.type === "text" ? e.text.length : JSON.stringify(e.input).length;
+          send(c, e);
         }
       }
+    } finally {
+      finished = true;
+      clearTimeout(drainTimer);
+      // Without the provider's usage, bill what was seen. A reply cut off by
+      // the drain limit with nothing seen is billed the reserved output.
+      const seen = Math.ceil(seenChars / 4);
+      const unseen = drain.signal.aborted ? (chat.max_tokens ?? DEFAULT_MAX_TOKENS) : 0;
+      const [input, output, cacheWrite, cacheRead] =
+        usage ?? (seen || unseen ? [inputTokens, seen || unseen, 0, 0] : [0, 0, 0, 0]);
+      const remaining = await deps.settle(reservation.usageId, input, output, cacheWrite, cacheRead);
+      deps.meter?.(reservation.usageId);
+      send(c, { type: "done", input_tokens: input, output_tokens: output, remaining });
+      try {
+        c.close();
+      } catch {
+        /* client went away */
+      }
+    }
+  };
+  const stream = new ReadableStream<Uint8Array>({
+    start(c) {
+      const done = relay(c);
+      deps.waitUntil?.(done.catch(() => {}));
+      return done;
+    },
+    cancel() {
+      if (!finished) drainTimer = setTimeout(() => drain.abort(), deps.drainMs ?? DRAIN_MS);
     },
   });
 
