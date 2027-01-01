@@ -371,6 +371,12 @@ impl LocalSide for CoreLocal<'_> {
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
         self.with(|wiki| wiki.skip(sync_id, reason))
     }
+    fn waiting(&mut self) -> Result<Vec<String>, SyncError> {
+        self.with(|wiki| wiki.waiting())
+    }
+    fn settle(&mut self, changes: &[Change]) -> Result<(), SyncError> {
+        self.with(|wiki| wiki.settle(changes))
+    }
 }
 
 /// The local steps of a round against one linked wiki: its store and the sync
@@ -455,6 +461,45 @@ impl LocalSide for WikiLocal<'_> {
             reason,
         )?)
     }
+
+    fn waiting(&mut self) -> Result<Vec<String>, SyncError> {
+        self.store.catch_up(self.conn, &self.wiki_root)?;
+        if self.store.format != WikiFormat::Native || self.store.unchecked.is_none() {
+            return Ok(Vec::new());
+        }
+        let titles: Vec<&String> = self.store.tiddlers.keys().collect();
+        if titles.iter().any(|title| self.store.changed_on_disk(title)) {
+            // Only deletions are queued here. The other edits wait too.
+            let mut edits = self.store.reload_with_external_edits()?;
+            outside_copies::keep(self.conn, self.store, &mut edits);
+            edits.retain(|(title, _, new)| title == trash::TITLE || new.is_none());
+            record_edits(self.conn, &self.wiki_root, edits)?;
+            self.store.readable_for_sync()?;
+        }
+        let mut waiting = Vec::new();
+        for (title, stored) in &self.store.tiddlers {
+            let edit = local::outside_edit(self.conn, &self.wiki_root, title, &stored.fields)?;
+            if edit.is_some() {
+                waiting.push(title.clone());
+            }
+        }
+        Ok(waiting)
+    }
+
+    /// A crash or a failed pull before this leaves the edits to be found at the next open.
+    fn settle(&mut self, changes: &[Change]) -> Result<(), SyncError> {
+        let store = &mut *self.store;
+        if store.format == WikiFormat::Native && store.unchecked.is_some() {
+            for (title, stored) in &store.tiddlers {
+                let time = store.file_time(&stored.path);
+                let later: Vec<&Change> = changes.iter().filter(|c| &c.title == title).collect();
+                let (conn, root, fields) = (self.conn, &self.wiki_root, &stored.fields);
+                local::settle_outside_edit(conn, root, title, fields, time, &later)?;
+            }
+        }
+        store.unchecked = None;
+        Ok(())
+    }
 }
 
 /// Best-effort, as for local saves: an index failure never fails the sync.
@@ -513,18 +558,14 @@ impl WikiStore {
         }
     }
 
-    /// Once after opening: queues what was edited while the wiki was closed. Only native
-    /// wikis report outside edits.
+    /// Before the first round writes anything: see [`local::baseline`]. Only native wikis
+    /// report outside edits.
     fn catch_up(&mut self, conn: &Connection, wiki_root: &str) -> Result<(), SyncError> {
-        if self.format == WikiFormat::Native {
-            if let Some(seeded) = &self.unchecked {
-                let notes = self
-                    .tiddlers
-                    .iter()
-                    .map(|(title, stored)| (title, &stored.fields, self.file_time(&stored.path)));
-                local::catch_up(conn, wiki_root, notes, seeded)?;
-                self.unchecked = None;
-            }
+        if let (WikiFormat::Native, Some(seeded)) = (self.format, &mut self.unchecked) {
+            let notes = self.tiddlers.iter();
+            let notes = notes.map(|(title, stored)| (title, &stored.fields));
+            local::baseline(conn, wiki_root, notes, seeded)?;
+            seeded.clear();
         }
         Ok(())
     }

@@ -280,6 +280,14 @@ pub trait LocalSide {
     /// Called when it does and a member who may write has pulled every row.
     /// `first_writer` is the device that wrote the server's first row.
     fn pulled_all(&mut self, first_writer: Uuid) -> Result<(), SyncError>;
+    /// The notes edited outside the app that wait for the pull.
+    fn waiting(&mut self) -> Result<Vec<String>, SyncError> {
+        Ok(Vec::new())
+    }
+    /// Queues them, given every change to them that the pull will bring.
+    fn settle(&mut self, _changes: &[Change]) -> Result<(), SyncError> {
+        Ok(())
+    }
 }
 
 pub struct PushBatch {
@@ -314,6 +322,16 @@ pub fn run_round(
     let mut report = SyncReport::default();
     let device_id = local.device_id()?;
     report.view_only = remote.is_viewer(crypto.wiki_id).unwrap_or(false);
+    // Edits made outside are queued only after every page is seen. A failed look ahead
+    // still lets the queue go out, and then ends the round.
+    let waiting = local.waiting()?;
+    let ahead = match waiting.is_empty() {
+        true => Ok(Some(Vec::new())),
+        false => pull_ahead(remote, crypto, local.cursor()?, batch_size, &waiting),
+    };
+    if let Ok(Some(later)) = &ahead {
+        local.settle(later)?;
+    }
     while let Some(batch) = if report.view_only {
         None
     } else {
@@ -329,15 +347,10 @@ pub fn run_round(
         report.pushed += batch.rows.len();
         report.rejected += batch.rejected;
     }
+    ahead?;
     let mut limit = batch_size;
     loop {
-        let rows = match remote.pull(crypto.wiki_id, local.cursor()?, limit) {
-            Err(SyncError::ResponseTooLarge) if limit > 1 => {
-                limit = (limit / 4).max(1);
-                continue;
-            }
-            rows => rows?,
-        };
+        let rows = pull_page(remote, crypto.wiki_id, local.cursor()?, &mut limit)?;
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
         for row in &rows {
@@ -418,6 +431,59 @@ fn first_writer(remote: &dyn Remote, crypto: &WikiCrypto) -> Result<Option<Uuid>
         Err(SyncError::Corrupt(_)) => Some(Uuid::nil()),
         Err(_) => None,
     })
+}
+
+/// One page after `after`. A response that is too large makes `limit` smaller.
+fn pull_page(
+    remote: &dyn Remote,
+    wiki_id: Uuid,
+    after: i64,
+    limit: &mut usize,
+) -> Result<Vec<RemoteRow>, SyncError> {
+    loop {
+        match remote.pull(wiki_id, after, *limit) {
+            Err(SyncError::ResponseTooLarge) if *limit > 1 => *limit = (*limit / 4).max(1),
+            rows => return rows,
+        }
+    }
+}
+
+/// The changes to `titles` in every page after `after`, without applying any. `None` if the
+/// window closed, which hides rows.
+fn pull_ahead(
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+    mut after: i64,
+    batch_size: usize,
+    titles: &[String],
+) -> Result<Option<Vec<Change>>, SyncError> {
+    let (mut changes, mut limit) = (Vec::new(), batch_size);
+    loop {
+        let rows = pull_page(remote, crypto.wiki_id, after, &mut limit)?;
+        for row in &rows {
+            let opened = crypto
+                .key_for(row.key_version, row.sync_id)
+                .and_then(|key| {
+                    let (change, ..) = open_row(crypto, key, crypto.wiki_id.as_bytes(), row)?;
+                    if !titles.contains(&change.title) {
+                        return Ok(None);
+                    }
+                    fetch_asset(remote, crypto.wiki_id, key, change)
+                        .map(Some)
+                        .map_err(|error| refuse_missing_asset(remote, crypto, row, error))
+                });
+            match opened {
+                Ok(change) => changes.extend(change),
+                Err(SyncError::Corrupt(_)) => {}
+                Err(error) => return Err(error),
+            }
+            after = row.sync_id;
+        }
+        if rows.len() < limit {
+            return Ok((!remote.window_closed(crypto.wiki_id)?).then_some(changes));
+        }
+        limit = (limit * 2).min(batch_size);
+    }
 }
 
 /// Encrypts up to `limit` queued changes for `wiki_root`.
@@ -796,6 +862,8 @@ pub(crate) mod memory {
         pub(crate) hidden: std::cell::Cell<bool>,
         /// Closes the window at the next missing asset.
         pub(crate) hide_after_asset: std::cell::Cell<bool>,
+        /// Every pull fails.
+        pub(crate) offline: std::cell::Cell<bool>,
     }
 
     impl Remote for MemoryRemote {
@@ -837,6 +905,9 @@ pub(crate) mod memory {
         }
 
         fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
+            if self.offline.get() {
+                return Err(SyncError::Network("offline".into()));
+            }
             if self.hidden.get() {
                 return Ok(Vec::new());
             }

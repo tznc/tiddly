@@ -90,6 +90,10 @@ pub fn link_wiki(
                 queued += 1;
             }
         }
+        // Everything is queued, so a note without hashes is new from now on. A join queues nothing.
+        if !tiddlers.is_empty() {
+            remember(conn, wiki_root, COMPARED, None, &TwFields::new())?;
+        }
         Ok(queued)
     })
 }
@@ -131,8 +135,9 @@ pub fn backfill(
 ) -> StoreResult<()> {
     store::atomic(conn, |conn| {
         if first_writer == device_id(conn)? {
+            let oldest = None::<fn(&Connection) -> StoreResult<Hlc>>;
             for (title, fields) in tiddlers {
-                record_save_in(conn, wiki_root, title, None, fields, None)?;
+                record_save_in(conn, wiki_root, title, None, fields, oldest)?;
             }
         }
         mark_backfilled(conn, wiki_root)
@@ -152,7 +157,8 @@ pub fn record_save(
     wall_ms: u64,
 ) -> StoreResult<bool> {
     store::atomic(conn, |conn| {
-        record_save_in(conn, wiki_root, title, old, new, Some(wall_ms))
+        let stamp = |conn: &Connection| next_hlc(conn, wall_ms);
+        record_save_in(conn, wiki_root, title, old, new, Some(stamp))
     })
 }
 
@@ -162,7 +168,7 @@ fn record_save_in(
     title: &str,
     old: Option<&TwFields>,
     new: &TwFields,
-    wall_ms: Option<u64>,
+    stamp: Option<impl FnOnce(&Connection) -> StoreResult<Hlc>>,
 ) -> StoreResult<bool> {
     if !is_synced(title, new) || linked_wiki(conn, wiki_root)?.is_none() {
         return Ok(false);
@@ -183,7 +189,7 @@ fn record_save_in(
         fields.remove("text")
     };
     // A backfill only fills what no device has written.
-    if wall_ms.is_none() {
+    if stamp.is_none() {
         let clocks = store::field_clocks(conn, wiki_root, title)?;
         // A delete beats the oldest clock, and a text history started for
         // nothing would keep later text from being sent. Trash entries have
@@ -199,9 +205,9 @@ fn record_save_in(
     if fields.is_empty() && new_text.is_none() {
         return Ok(false);
     }
-    // No time means the oldest clock, for a backfill.
-    let hlc = match wall_ms {
-        Some(wall_ms) => next_hlc(conn, wall_ms)?,
+    // No stamp means the oldest clock, for a backfill.
+    let hlc = match stamp {
+        Some(stamp) => stamp(conn)?,
         None => Hlc {
             wall_ms: 0,
             counter: 0,
@@ -360,70 +366,176 @@ pub fn remember_applied(
     }
 }
 
-/// Queues what differs between the notes and their hashes: edits made while the app was
-/// closed, and saves that never reached the queue, each as of its file's time. A missing file
-/// queues nothing. The `seeded` notes are defaults that opening the wiki wrote, so they queue
-/// nothing either. A copy of each edit goes to history, as a newer remote change wins over it.
-pub fn catch_up<'a>(
+/// Gives every note of a link from before there were hashes the hashes of what was synced,
+/// so that only an edit differs from them. The `seeded` notes are defaults that opening the
+/// wiki wrote, which are no edit.
+pub fn baseline<'a>(
     conn: &Connection,
     wiki_root: &str,
-    notes: impl Iterator<Item = (&'a String, &'a TwFields, u64)>,
+    notes: impl Iterator<Item = (&'a String, &'a TwFields)>,
     seeded: &[String],
 ) -> StoreResult<()> {
-    let now_text = tw_timestamp_now();
-    let keep = |title: &str, fields: &TwFields| {
-        let kind = history::CHANGE_TYPE_SAVE;
-        let _ = history::record_snapshot(conn, wiki_root, title, fields, kind, &now_text);
-    };
     store::atomic(conn, |conn| {
         let compared = stored_hashes(conn, wiki_root, COMPARED)?.is_some();
-        for (title, fields, wall_ms) in notes {
-            if !is_synced(title, fields) {
-                continue;
-            }
-            let stored = stored_hashes(conn, wiki_root, title)?;
-            let now = hashes(fields);
+        for (title, fields) in notes.filter(|(title, fields)| is_synced(title, fields)) {
             if seeded.contains(title) {
                 remember(conn, wiki_root, title, None, fields)?;
-            } else if let Some(stored) = stored {
-                if stored == now {
-                    continue;
-                }
-                keep(title, fields);
-                // Only the hashes of the old fields are known: leave out what changed.
-                let mut old = fields.clone();
-                for name in stored.keys().chain(now.keys()) {
-                    if stored.get(name) == now.get(name) {
-                        continue;
-                    }
-                    if now.contains_key(name) {
-                        old.remove(name);
-                    } else {
-                        old.insert(name.clone(), String::new());
-                    }
-                }
-                record_save(conn, wiki_root, title, Some(&old), fields, wall_ms)?;
-            } else if compared {
-                record_save(conn, wiki_root, title, None, fields, wall_ms)?;
-            } else {
-                // A link from before there were hashes. Field values were not kept, so only
-                // changed text can be told. A note never shared may be private: it stays here.
+            } else if !compared && stored_hashes(conn, wiki_root, title)?.is_none() {
+                // Field values were not kept, so only changed text can be told. A note never
+                // shared may be private: it stays here.
+                let mut synced = fields.clone();
                 if has_clocks(conn, wiki_root, title)? {
-                    keep(title, fields);
+                    keep(conn, wiki_root, title, fields);
                     if !has_whole_value_text(fields) {
                         let floor = store::text_floor(conn, wiki_root, title)?;
-                        if let Some(synced) = text::text(conn, wiki_root, title, floor)? {
-                            let mut old = fields.clone();
-                            old.insert("text".into(), synced);
-                            record_save(conn, wiki_root, title, Some(&old), fields, wall_ms)?;
+                        if let Some(text) = text::text(conn, wiki_root, title, floor)? {
+                            synced.insert("text".into(), text);
                         }
                     }
                 }
-                remember(conn, wiki_root, title, None, fields)?;
+                remember(conn, wiki_root, title, None, &synced)?;
             }
         }
         remember(conn, wiki_root, COMPARED, None, &TwFields::new())
     })
+}
+
+fn keep(conn: &Connection, wiki_root: &str, title: &str, fields: &TwFields) {
+    let kind = history::CHANGE_TYPE_SAVE;
+    let now = tw_timestamp_now();
+    let _ = history::record_snapshot(conn, wiki_root, title, fields, kind, &now);
+}
+
+/// For a note edited while the wiki was closed, or whose save never reached the queue, its
+/// fields without what differs from its hashes. A missing file is no edit.
+pub fn outside_edit(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+) -> StoreResult<Option<TwFields>> {
+    if !is_synced(title, fields) {
+        return Ok(None);
+    }
+    let stored = stored_hashes(conn, wiki_root, title)?.unwrap_or_default();
+    let now = hashes(fields);
+    if stored == now {
+        return Ok(None);
+    }
+    let mut old = fields.clone();
+    for name in stored.keys().chain(now.keys()) {
+        if stored.get(name) == now.get(name) {
+            continue;
+        }
+        if now.contains_key(name) {
+            old.remove(name);
+        } else {
+            old.insert(name.clone(), String::new());
+        }
+    }
+    Ok(Some(old))
+}
+
+/// Queues an edit made outside the app's saves as of `wall_ms`, its file's time. The device
+/// clock has moved past that, with later notes or pulled changes, so the stamp only has to
+/// follow what this note already had.
+fn record_outside(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    old: &TwFields,
+    fields: &TwFields,
+    wall_ms: u64,
+) -> StoreResult<()> {
+    store::atomic(conn, |conn| {
+        let stamp = |conn: &Connection| {
+            let (wall_ms, counter) = match store::newest_clock(conn, wiki_root, title)? {
+                Some(newest) if newest.wall_ms >= wall_ms => (newest.wall_ms, newest.counter + 1),
+                _ => (wall_ms, 0),
+            };
+            let hlc = Hlc {
+                wall_ms,
+                counter,
+                device: load_clock(conn)?.device,
+            };
+            observe(conn, hlc)?;
+            Ok(hlc)
+        };
+        record_save_in(conn, wiki_root, title, Some(old), fields, Some(stamp))
+    })
+    .map(|_| ())
+}
+
+/// Queues such an edit before the pulled `changes` to the note are written over it. The file
+/// may already hold them, or an earlier state of them: after a crash before the commit, or
+/// when git or a folder sync brought it. Queueing that would repeat the text on every device,
+/// so such a file is only kept in history.
+pub fn settle_outside_edit(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+    wall_ms: u64,
+    changes: &[&Change],
+) -> StoreResult<()> {
+    let Some(old) = outside_edit(conn, wiki_root, title, fields)? else {
+        return Ok(());
+    };
+    let mut base = old.clone();
+    if !base.contains_key("text") {
+        let floor = store::text_floor(conn, wiki_root, title)?;
+        if let Some(text) = text::text(conn, wiki_root, title, floor)? {
+            base.insert("text".into(), text);
+        }
+    }
+    // Each state the remote side alone would give, merged and then rolled back.
+    let mut delivered = None;
+    let rolled_back = store::atomic(conn, |conn| {
+        let (mut merged, mut found) = (Some(base.clone()), false);
+        for change in changes {
+            match merge_remote(conn, wiki_root, change, merged.as_ref())? {
+                Merge::Unchanged => {}
+                Merge::Write(state) => {
+                    found = found || holds_only(&old, &base, fields, &state);
+                    merged = Some(state);
+                }
+                Merge::Delete => merged = None,
+            }
+        }
+        delivered = Some(found);
+        Err::<(), _>("dry run".to_string())
+    });
+    let Some(delivered) = delivered else {
+        return rolled_back;
+    };
+    // A newer change wins over the edit, so history keeps a copy.
+    keep(conn, wiki_root, title, fields);
+    if delivered {
+        return remember(conn, wiki_root, title, None, fields);
+    }
+    record_outside(conn, wiki_root, title, &old, fields, wall_ms)
+}
+
+/// Whether the edit from `old` to `file` has nothing that `remote` lacks. `modified` only
+/// says when.
+fn holds_only(old: &TwFields, base: &TwFields, file: &TwFields, remote: &TwFields) -> bool {
+    let (in_file, in_remote) = (hashes(file), hashes(remote));
+    diff_fields(Some(old), file).keys().all(|name| {
+        name == "modified"
+            || in_file.get(name) == in_remote.get(name)
+            || name == "text" && !has_whole_value_text(file) && is_part(base, file, remote)
+    })
+}
+
+/// Whether `file` is `base` with only some of the lines that `remote` added or removed.
+fn is_part(base: &TwFields, file: &TwFields, remote: &TwFields) -> bool {
+    let [base, file, remote] = [base, file, remote].map(|fields| text_of(Some(fields)));
+    let count = |text: &str, line: &str| text.lines().filter(|other| *other == line).count();
+    let mut rest = remote.lines();
+    file.lines().all(|line| rest.any(|other| other == line))
+        && base
+            .lines()
+            .all(|line| count(file, line) >= count(base, line).min(count(remote, line)))
 }
 
 fn has_clocks(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<bool> {

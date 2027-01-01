@@ -648,6 +648,12 @@ impl LocalSide for HostLocal<'_> {
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
         self.with(|c| c.skip(sync_id, reason))
     }
+    fn waiting(&mut self) -> Result<Vec<String>, SyncError> {
+        self.with(|c| c.waiting())
+    }
+    fn settle(&mut self, changes: &[Change]) -> Result<(), SyncError> {
+        self.with(|c| c.settle(changes))
+    }
 }
 
 #[cfg(test)]
