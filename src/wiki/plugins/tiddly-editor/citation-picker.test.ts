@@ -454,6 +454,46 @@ describe("citation picker menu", () => {
     expect(menu()).toBeNull();
   });
 
+  it.each(["On [0, 1) see", "Press [ and see", "Use <code>a[</code> in"])(
+    "adds a second source after a stray bracket: %s",
+    async (before) => {
+      open(`${before} [@lee2020].`);
+      await caretAfter("[@lee2020");
+      await type("; @smi");
+      await enter();
+      expect(editor.getText()).toMatch(/ \[@lee2020; @smith2024\]\.$/);
+    },
+  );
+
+  it.each(["On [0, 1) see", "Use <code>a[</code> in"])("retypes a key after a bracket: %s", async (before) => {
+    open(`${before} [@].`);
+    await caretAfter("[@");
+    await type("smi");
+    await enter();
+    expect(editor.getText()).toMatch(/ \[@smith2024\]\.$/);
+  });
+
+  it.each([
+    ["As", "; the set (0, 1] is open."],
+    ["As", " the set (0, 1] is open."],
+    ["As", "; or so] it goes."],
+    ["As", " <code>x]</code> shows."],
+  ])("does not take a later bracket for the closer: %s|%s", async (before, after) => {
+    open(before + after);
+    await caretAfter(before);
+    await type(" [@smi");
+    await enter();
+    expect(editor.getText()).toBe(`As [@smith2024]${after.replace(/<\/?code>/g, "")}`);
+  });
+
+  it.each(["] here.", " and more] here."])("leaves the footnote its own closer: %s", async (after) => {
+    open(`As^[See${after}`);
+    await caretAfter("See");
+    await type(" [@lee2020; @smi");
+    await enter();
+    expect(editor.getText()).toBe(`As^[See [@lee2020; @smith2024]${after}`);
+  });
+
   const pickInZotero = async () => {
     open("Intro");
     await caretAfter("Intro");

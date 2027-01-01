@@ -167,6 +167,50 @@ fn rejects_bad_arguments() {
 }
 
 #[test]
+fn reopens_a_folder_with_changes_appended_to_it() {
+    let files = r#"{"tiddlers/A.tid":"title: A\n\nold","tiddlers/B.tid":"title: B","tiddlers/A.tid":"title: A\n\nnew","tiddlers/B.tid":null}"#;
+    let core = WebCore::from_files(files).unwrap();
+    let saved: Value = serde_json::from_str(&core.export_files().unwrap()).unwrap();
+    assert_eq!(saved["tiddlers/A.tid"], "title: A\n\nnew");
+    assert!(saved.get("tiddlers/B.tid").is_none());
+}
+
+#[test]
+fn hands_over_only_the_files_that_changed_since_the_last_call() {
+    let mut core = WebCore::new().unwrap();
+    for title in ["Kept", "Gone"] {
+        let fields = json!({ "title": title, "text": "text" });
+        call(
+            &mut core,
+            "tw_put_tiddler",
+            json!({ "title": title, "fields": fields }),
+        );
+    }
+    let export =
+        |core: &WebCore| -> Value { serde_json::from_str(&core.export_files().unwrap()).unwrap() };
+    let take =
+        |core: &WebCore| -> Value { serde_json::from_str(&core.take_changes().unwrap()).unwrap() };
+    // A new wiki hands over everything it holds.
+    assert_eq!(take(&core), export(&core));
+
+    let reopened = &mut WebCore::from_files(&core.export_files().unwrap()).unwrap();
+    assert_eq!(take(reopened), json!({}));
+    let fields = json!({ "title": "Kept", "text": "more" });
+    call(
+        reopened,
+        "tw_put_tiddler",
+        json!({ "title": "Kept", "fields": fields }),
+    );
+    call(reopened, "tw_delete_tiddler", json!({ "title": "Gone" }));
+    let changes = take(reopened);
+    let now = export(reopened);
+    assert_eq!(
+        changes,
+        json!({ "tiddlers/Kept.tid": now["tiddlers/Kept.tid"], "tiddlers/Gone.tid": null })
+    );
+}
+
+#[test]
 fn exports_the_wiki_folder_and_reopens_it() {
     let mut core = WebCore::new().unwrap();
     call(

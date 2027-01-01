@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RELOAD_KEYS, serveCore } from "./core-host";
-import type { SavedWiki } from "./wiki-storage";
+import type { Save, SavedWiki } from "./wiki-storage";
 
 const DB = new Uint8Array([1, 2, 3]);
 
@@ -63,6 +63,24 @@ describe("serveCore", () => {
     await expect(run("web_export_files")).resolves.toEqual({ id: 1, result: files });
     await expect(run("web_save_again")).resolves.toEqual({ id: 1, wiki: "saved" });
     expect(save).toHaveBeenLastCalledWith({ files, db: DB });
+  });
+
+  it("saves only the changed files, and keeps them until a save lands", async () => {
+    const save = vi.fn(async (_saved: Save) => {});
+    save.mockRejectedValueOnce(new Error("x"));
+    const takeChanges = vi
+      .fn()
+      .mockReturnValueOnce('{"tiddlers/A.tid":"1","tiddlers/B.tid":"1"}')
+      .mockReturnValueOnce('{"tiddlers/A.tid":null}')
+      .mockReturnValueOnce("{}");
+    const handle = serveCore(async () => ({ ...core(), takeChanges }), save);
+    for (const id of [1, 2, 3]) await handle({ id, cmd: "tw_put_tiddler", args: "{}" });
+    expect(save.mock.calls.map(([saved]) => saved.changes)).toEqual([
+      { "tiddlers/A.tid": "1", "tiddlers/B.tid": "1" },
+      { "tiddlers/A.tid": null, "tiddlers/B.tid": "1" },
+      {},
+    ]);
+    expect(save.mock.calls[2][0].all?.()).toBe('{"tiddlers/A.tid":"x"}');
   });
 
   it("says when the wiki's files could not be read, and saves them later", async () => {
