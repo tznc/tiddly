@@ -12,7 +12,7 @@ use crate::confirm::one_line;
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
 use crate::sync::identity::LinkCode;
-use crate::sync::session::{Auth, DeviceInfo};
+use crate::sync::session::{Auth, DeviceInfo, SyncSession};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, presence, store};
 use crate::{window_label_from_invoke, AppHost};
@@ -225,6 +225,22 @@ fn confirm_identity(
     user_id: Uuid,
     number: &str,
 ) -> CommandResult<Option<(String, bool)>> {
+    let ask = |person: String| (format!("Mark {person} as verified?"), "Mark as verified");
+    once_compared(state, label, user_id, number, ask, |session| {
+        session.confirm_identity(&state.secrets, user_id, number)
+    })
+}
+
+/// Runs `then` after the user agrees in a native dialog that they compared `number`.
+/// If the server no longer gives it, asks nothing and returns the one it gives now.
+fn once_compared(
+    state: &AppHost,
+    label: &str,
+    user_id: Uuid,
+    number: &str,
+    ask: impl FnOnce(String) -> (String, &'static str),
+    then: impl FnOnce(&mut SyncSession) -> Result<Option<(String, bool)>, SyncError>,
+) -> CommandResult<Option<(String, bool)>> {
     let now = lock(&state.sync)?
         .safety_check(&state.secrets, user_id)
         .map_err(SyncCommandError::from)?;
@@ -232,21 +248,19 @@ fn confirm_identity(
         return Ok(Some(now));
     }
     let user = account(state)?;
-    let person = person_name(state, label, user_id);
+    let (question, ok) = ask(person_name(state, label, user_id));
     state.confirm.require(
         &format!(
-            "Mark {person} as verified?\n\nSafety number: {number}\n\n\
+            "{question}\n\nSafety number: {number}\n\n\
              Continue only if you compared this number with them."
         ),
-        "Mark as verified",
+        ok,
     )?;
     let mut session = lock(&state.sync)?;
     if session.user_id().map_err(SyncCommandError::from)? != user {
         return Err(SyncCommandError::from(CHANGED.to_string()).into());
     }
-    Ok(session
-        .confirm_identity(&state.secrets, user_id, number)
-        .map_err(SyncCommandError::from)?)
+    Ok(then(&mut session).map_err(SyncCommandError::from)?)
 }
 
 /// What the server calls `user_id` among the people of the open wiki: a member,
@@ -379,12 +393,16 @@ pub fn collab_invite(
     invite(&state, &label, &email, &role)
 }
 
+fn as_role(role: &str) -> CommandResult<&'static str> {
+    match role {
+        "editor" => Ok("an editor"),
+        "viewer" => Ok("a viewer"),
+        _ => Err(SyncCommandError::from("Unknown role.".to_string()).into()),
+    }
+}
+
 fn invite(state: &AppHost, label: &str, email: &str, role: &str) -> CommandResult<Uuid> {
-    let as_role = match role {
-        "editor" => "an editor",
-        "viewer" => "a viewer",
-        _ => return Err(SyncCommandError::from("Unknown role.".to_string()).into()),
-    };
+    let as_role = as_role(role)?;
     // The dialog must show the whole address as it is sent, so no shortening.
     let odd = |c: char| !c.is_ascii_graphic() && !c.is_alphanumeric();
     if email.len() > 254 || email.chars().any(odd) {
@@ -426,7 +444,8 @@ pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResul
 
 /// Owner: adds one account that accepted an invite to the open wiki, if it
 /// still has the safety number the owner saw. Returns the new number if not.
-#[tauri::command]
+/// The user agrees in a native dialog first.
+#[tauri::command(async)]
 pub fn collab_add_accepted(
     user_id: Uuid,
     role: String,
@@ -434,11 +453,28 @@ pub fn collab_add_accepted(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> CommandResult<Option<(String, bool)>> {
-    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
-    let mut session = lock(&state.sync)?;
-    Ok(session
-        .add_accepted_member(&state.secrets, wiki_id, user_id, &role, &number)
-        .map_err(SyncCommandError::from)?)
+    let label = window_label_from_invoke(window_label);
+    add_accepted(&state, &label, user_id, &role, &number)
+}
+
+fn add_accepted(
+    state: &AppHost,
+    label: &str,
+    user_id: Uuid,
+    role: &str,
+    number: &str,
+) -> CommandResult<Option<(String, bool)>> {
+    let as_role = as_role(role)?;
+    let wiki_id = linked_wiki_id(state, label)?;
+    let ask = |person| {
+        (
+            format!("Add {person} to this wiki as {as_role}?"),
+            "Add person",
+        )
+    };
+    once_compared(state, label, user_id, number, ask, |session| {
+        session.add_accepted_member(&state.secrets, wiki_id, user_id, role, number)
+    })
 }
 
 /// Owner: removes a member from the open wiki and rotates its key.
@@ -778,6 +814,11 @@ mod tests {
         assert_eq!(asked.lock().unwrap().len(), 2);
         assert!(declined(confirm_identity(&host, LABEL, them, &number)));
         assert!(last().contains(&number) && last().contains(&them.to_string()));
+        let add = |role, number| add_accepted(&host, LABEL, them, role, number);
+        assert!(add("viewer", "0").unwrap().is_some() && add("owner", &number).is_err());
+        assert_eq!(asked.lock().unwrap().len(), 3);
+        assert!(declined(add("viewer", &number)));
+        assert!(last().contains(&number) && last().contains("to this wiki as a viewer"));
         let pins = format!("identity-pins-{}", Uuid::from_u128(1));
         assert_eq!(host.secrets.get(&pins), Ok(None));
     }

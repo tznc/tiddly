@@ -244,6 +244,8 @@ function ShareDialogBody({
                 if (now === null) await reload();
                 return now;
               } catch (reason) {
+                // The user said no in the app's own dialog, so nothing was sent.
+                if (errorText(reason).startsWith("declined:")) throw reason;
                 // The add may have reached the server: show what it holds now.
                 setVerifying(null);
                 await reload().catch(() => {});

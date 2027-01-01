@@ -145,6 +145,18 @@ describe("tiddly-collab share dialog", () => {
     expect(screen.queryByRole("button", { name: "Numbers match, add" })).toBeNull();
   });
 
+  it("keeps the number on screen when you say no to an add in the app's own dialog", async () => {
+    const collab_add_accepted = vi.fn(() => Promise.reject("declined: you did not confirm"));
+    bridge({ collab_wiki_invites: accepted, collab_add_accepted });
+    const user = await open();
+    await user.click((await waitingInvite()).getByRole("button", { name: "Compare and add" }));
+    await screen.findByText(number);
+    await user.click(screen.getByRole("button", { name: "Numbers match, add" }));
+    expect(collab_add_accepted).toHaveBeenCalled();
+    expect(screen.getByText(number)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("removes a member only after the owner confirms", async () => {
     const b = bridge();
     const user = await open();
