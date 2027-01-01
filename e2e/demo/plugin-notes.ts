@@ -271,10 +271,13 @@ const tid = ({ text = "", ...fields }: Record<string, string>) =>
     .map(([name, value]) => `${name}: ${value}`)
     .join("\n")}\n\n${text}\n`;
 
+export const writeNote = (dir: string, note: Fields): void =>
+  writeFileSync(
+    join(dir, "tiddlers", fileName(note.title ?? "")),
+    tid({ type: "text/vnd.tiddlywiki", tag: "archive", ...note }),
+  );
+
 /** Writes the notes the plugins show into a seeded wiki. Only a note with an inbox label of its own stays in the Inbox. */
 export function writePluginNotes(dir: string): void {
-  for (const note of [...NOTES, ...PLUGIN_NOTES]) {
-    const fields: Record<string, string> = { type: "text/vnd.tiddlywiki", tag: "archive", ...note };
-    writeFileSync(join(dir, "tiddlers", fileName(note.title ?? "")), tid(fields));
-  }
+  for (const note of [...NOTES, ...PLUGIN_NOTES]) writeNote(dir, note);
 }

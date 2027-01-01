@@ -34,11 +34,11 @@ it("sets task state, priority and dates on the current tiddler from the Cmd+K pa
   );
 
   await user.keyboard("{Meta>}k{/Meta}");
-  await iframeQueries.findByText("This tiddler: Submit grant report");
+  await iframeQueries.findByText("This note: Submit grant report");
   await captureDocument(iframeDoc, {
     name: "org-cmdk-01-commands",
     expectations: [
-      "The palette shows a 'This tiddler: Submit grant report' group above Actions, listing Set task state…, Cycle priority, Schedule…, Set deadline… and Clear task.",
+      "The palette shows a 'This note: Submit grant report' group above Actions, listing Set task state…, Cycle priority, Schedule…, Set deadline… and Clear task.",
     ],
   });
 
@@ -60,12 +60,14 @@ it("sets task state, priority and dates on the current tiddler from the Cmd+K pa
 
   await user.keyboard("{Meta>}k{/Meta}");
   await user.click(await iframeQueries.findByRole("option", { name: "Set deadline…" }));
-  await user.type(await iframeQueries.findByPlaceholderText(/^Date:/), "+3d -2d");
+  await user.type(await iframeQueries.findByPlaceholderText(/^When/), "+3d -2d");
   const deadline = `${shiftDate(today, 3, "d")} -2d`;
-  await iframeQueries.findByRole("option", { name: `Set to ${deadline}` });
+  await iframeQueries.findByRole("option", { name: /^Set to .* · 2 days early$/ });
   await captureDocument(iframeDoc, {
     name: "org-cmdk-03-deadline",
-    expectations: [`The palette input holds '+3d -2d' and offers a single option 'Set to ${deadline}'.`],
+    expectations: [
+      `The palette input holds '+3d -2d' and offers a single option that spells out the day and ends in "2 days early".`,
+    ],
   });
   await user.keyboard("{Enter}");
   await waitFor(() => expect(fields().deadline).toBe(deadline));

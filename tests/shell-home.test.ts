@@ -69,4 +69,17 @@ describe("computeHomeSections", () => {
     expect(pinned).toHaveLength(3);
     expect(recent).toHaveLength(MAX_HOME_RECENTS);
   });
+
+  it("orders the Date values that $tw keeps by time, not by weekday name", () => {
+    const at = (day: string) => new Date(`${day}T12:00:00Z`);
+    const notes = ["2024-01-03", "2025-06-06", "2026-12-21", "2026-12-24"].map((day) => ({
+      title: day,
+      modified: at(day),
+    }));
+    const byTime = ["2026-12-24", "2026-12-21", "2025-06-06", "2024-01-03"];
+    expect(computeHomeSections(notes).recent).toEqual(byTime);
+    expect(computeHomeSections(notes.map((note) => ({ ...note, pinned: "yes" }))).pinned).toEqual(byTime);
+    const created = notes.map(({ title, modified }) => ({ title, created: modified }));
+    expect(computeHomeSections(created).recent).toEqual(byTime);
+  });
 });

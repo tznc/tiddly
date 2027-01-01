@@ -29,7 +29,7 @@ const templateTiddler = (file: string): Record<string, string> => {
 const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
   const pack = "$:/plugins/tiddly-org";
   const tiddlers = Object.fromEntries(
-    ["$__plugins_tiddly-org_EditTemplateBody.tid", "$__plugins_tiddly-org_ui_ButtonEditSource.tid"].map((file) => {
+    ["$__plugins_tiddly-org_EditTemplateBody.tid"].map((file) => {
       const fields = templateTiddler(file);
       return [fields.title, fields];
     }),
@@ -89,17 +89,6 @@ describe("edit template routing for text/x-org", () => {
 
   it("keeps the rich editor for wikitext", () => {
     expect(editBody({ text: "Hello" })).toContain("tiddly-editor");
-  });
-
-  it("shows an edit-source toolbar button on Org tiddlers only", () => {
-    const button = (fields: Record<string, string>) => {
-      tw.wiki.addTiddler({ title: "Doc", ...fields });
-      return tw.wiki.renderTiddler("text/html", "$:/plugins/tiddly-org/ui/ButtonEditSource", {
-        variables: { currentTiddler: "Doc" },
-      });
-    };
-    expect(button({ type: "text/x-org", text: "* A" })).toContain('aria-label="Edit Org source"');
-    expect(button({ type: "text/vnd.tiddlywiki", text: "A" })).not.toContain("<button");
   });
 });
 

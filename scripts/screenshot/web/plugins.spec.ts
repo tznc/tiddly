@@ -41,6 +41,7 @@ const runningVersion = async (page: Page) => {
 const openSettings = async (page: Page) => {
   await wiki(page).getByRole("button", { name: "Settings" }).first().click();
   const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Plugins" }).click();
   await expect(settings.getByText("Says hello")).toBeVisible();
   return settings;
 };
@@ -110,6 +111,7 @@ test("plugins: only the plugin that stops the wiki goes off, and safe mode is th
     await at.reload();
     await runningVersion(at);
     await wiki(at).getByRole("button", { name: "Settings" }).first().click();
+    await at.getByRole("tab", { name: "Plugins" }).click();
     await at.getByRole("button", { name: `Review ${name}` }).click();
     await at.getByRole("button", { name: "Approve and reload" }).click({ noWaitAfter: true });
   };

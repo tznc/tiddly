@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::change::Change;
+use super::change::{Change, Hlc, Op};
 use std::sync::Arc;
 
 use super::crypto::WikiKey;
@@ -34,11 +34,18 @@ impl Device {
     }
 
     fn save(&mut self, title: &str, text: &str, wall_ms: u64) {
-        let new: TwFields = [
+        self.save_as(title, text, None, wall_ms);
+    }
+
+    fn save_as(&mut self, title: &str, text: &str, kind: Option<&str>, wall_ms: u64) {
+        let mut new: TwFields = [
             ("title".to_string(), title.to_string()),
             ("text".to_string(), text.to_string()),
         ]
         .into();
+        if let Some(kind) = kind {
+            new.insert("type".into(), kind.into());
+        }
         local::record_save(&self.conn, ROOT, title, self.disk.get(title), &new, wall_ms).unwrap();
         self.disk.insert(title.into(), new);
     }
@@ -664,4 +671,242 @@ fn each_change_carries_the_writer_s_key_log_head() {
             root: [7; 32]
         }]
     );
+}
+
+#[test]
+fn a_viewer_still_pulls_and_keeps_local_changes_until_they_may_write() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let (mut owner, mut viewer) = (Device::new(), Device::new());
+    owner.save("Plan", "from the owner", 10);
+    owner.sync(&remote, &key).unwrap();
+
+    remote.viewer.set(true);
+    viewer.save("Mine", "from the viewer", 20);
+    let report = viewer.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.pulled), (0, 1));
+    assert_eq!(viewer.text("Plan"), Some("from the owner"));
+    assert_eq!(store::outbox_len(&viewer.conn, ROOT).unwrap(), 1);
+
+    remote.viewer.set(false);
+    assert_eq!(viewer.sync(&remote, &key).unwrap().pushed, 1);
+}
+
+#[test]
+fn a_role_that_cannot_be_read_does_not_stop_a_push() {
+    let remote = FakeRemote::default();
+    remote.role_unreadable.set(true);
+    let mut editor = Device::new();
+    editor.save("Plan", "text", 10);
+    let report = editor.sync(&remote, &wiki_key()).unwrap();
+    assert_eq!((report.pushed, report.view_only), (1, false));
+}
+
+#[test]
+fn a_round_reports_a_window_that_closed_before_the_last_page() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "hello", 10);
+    assert!(!a.sync(&remote, &key).unwrap().window_closed);
+    remote.hidden.set(true);
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.window_closed), (0, true));
+}
+
+#[test]
+fn a_page_over_the_response_limit_is_pulled_in_smaller_pages() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    for i in 0..9 {
+        a.save(&format!("Note {i}"), &"x".repeat(1_000), 10 + i);
+    }
+    a.sync(&remote, &key).unwrap();
+    remote.page_bytes.set(Some(1_000));
+
+    assert_eq!(b.sync(&remote, &key).unwrap().pulled, 9);
+    assert_eq!(b.disk, a.disk);
+}
+
+fn push_change(remote: &FakeRemote, key: &WikiCrypto, change: &Change) {
+    let tiddler_key = key.key.tiddler_key(&change.title);
+    let signed = key.sign(&tiddler_key, &change.to_bytes()).unwrap();
+    let payload = key.key.seal(WIKI.as_bytes(), &tiddler_key, &signed);
+    let batch = [(tiddler_key.to_vec(), payload)];
+    remote.push(WIKI, Uuid::nil(), 1, &batch).unwrap();
+}
+
+fn hostile_text_change(wall_ms: u64, counter: u32, update: Vec<u8>) -> Change {
+    Change {
+        title: "Hostile".into(),
+        hlc: Hlc {
+            wall_ms,
+            counter,
+            device: Uuid::from_u128(9),
+        },
+        op: Op::Put {
+            fields: BTreeMap::new(),
+            text: Some(update),
+            asset: None,
+            text_asset: None,
+            entries: BTreeMap::new(),
+        },
+    }
+}
+
+#[test]
+fn a_member_cannot_stop_sync_with_a_text_update_that_does_not_decode() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    push_change(&remote, &key, &hostile_text_change(5, 0, vec![1, 2, 3]));
+    a.save("Good", "after it", 10);
+    a.sync(&remote, &key).unwrap();
+
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(b.text("Good"), Some("after it"));
+}
+
+#[test]
+fn a_member_cannot_push_every_clock_to_its_end() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let mut b = Device::new();
+    let clock_at_end = hostile_text_change(u64::MAX, u32::MAX, vec![]);
+    push_change(&remote, &key, &clock_at_end);
+
+    assert_eq!(b.sync(&remote, &key).unwrap().skipped, 1);
+    b.save("Mine", "still saves", 50);
+    let queued = store::outbox(&b.conn, ROOT, 1).unwrap();
+    assert_eq!(queued[0].1.hlc.wall_ms, 50);
+}
+
+#[test]
+fn a_change_whose_asset_was_never_uploaded_is_skipped_unless_the_server_hides_both() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let picture: TwFields = [
+        ("title".to_string(), "Pic".to_string()),
+        ("type".to_string(), "image/png".to_string()),
+        ("text".to_string(), "AAECAw==".to_string()),
+    ]
+    .into();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    local::record_save(&a.conn, ROOT, "Pic", None, &picture, 10).unwrap();
+    a.save("Good", "after it", 20);
+    a.sync(&remote, &key).unwrap();
+    remote.assets.borrow_mut().clear();
+
+    remote.hide_after_asset.set(true);
+    assert!(b.sync(&remote, &key).is_err());
+    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 0);
+
+    remote.hide_after_asset.set(false);
+    remote.hidden.set(false);
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(b.text("Good"), Some("after it"));
+}
+
+/// Syncs two devices until neither has anything left to send.
+fn settle(a: &mut Device, b: &mut Device, remote: &FakeRemote, key: &WikiCrypto) {
+    for _ in 0..2 {
+        a.sync(remote, key).unwrap();
+        b.sync(remote, key).unwrap();
+    }
+    assert_eq!(a.disk, b.disk);
+}
+
+#[test]
+fn an_edit_newer_than_a_concurrent_delete_brings_back_the_whole_note() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "hello", 10);
+    settle(&mut a, &mut b, &remote, &key);
+
+    a.delete("Note", 20);
+    b.save("Note", "hello world", 30);
+    settle(&mut a, &mut b, &remote, &key);
+    assert_eq!(a.text("Note"), Some("hello world"));
+}
+
+#[test]
+fn the_newest_edit_wins_between_two_notes_created_apart() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "draft A", 10);
+    b.save("Note", "draft B", 20);
+    a.save("Note", "draft A and an hour of work", 30);
+    settle(&mut a, &mut b, &remote, &key);
+    assert_eq!(a.text("Note"), Some("draft A and an hour of work"));
+}
+
+#[test]
+fn edits_to_the_same_note_created_apart_both_stay() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "one two three", 10);
+    b.save("Note", "one two three", 20);
+    b.save("Note", "one two THREE", 30);
+    a.save("Note", "ONE two three", 40);
+    settle(&mut a, &mut b, &remote, &key);
+    assert_eq!(a.text("Note"), Some("ONE two THREE"));
+}
+
+#[test]
+fn emptying_a_note_that_was_json_reaches_the_other_device() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save_as("Note", "{\"v\":1}", Some("application/json"), 10);
+    settle(&mut a, &mut b, &remote, &key);
+    a.save("Note", "", 20);
+    settle(&mut a, &mut b, &remote, &key);
+    assert_eq!(b.text("Note"), Some(""));
+}
+
+/// Three devices edit, retype, delete and recreate one note, and sync at random
+/// points. Whatever the order, they must end with the same wiki.
+#[test]
+fn random_edits_on_three_devices_always_converge() {
+    let key = wiki_key();
+    for seed in 1..=60u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut pick = |max: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % max
+        };
+        let remote = FakeRemote::default();
+        let mut devices = [Device::new(), Device::new(), Device::new()];
+        let mut log = Vec::new();
+        for step in 0..3 + seed % 10 {
+            let (who, action, at) = (pick(3) as usize, pick(9), 10 + step * 10);
+            log.push((who, action));
+            let device = &mut devices[who];
+            let old = device.disk.get("Note").cloned().unwrap_or_default();
+            let text = old.get("text").cloned().unwrap_or_default();
+            let kind = old.get("type").map(String::as_str);
+            match action {
+                0..=3 if kind.is_some() => {
+                    device.save_as("Note", &format!("{{\"v\":{step}}}"), kind, at)
+                }
+                0..=3 => device.save("Note", &format!("{text}[{step}]"), at),
+                4 if !old.is_empty() => device.delete("Note", at),
+                5 if kind.is_some() => device.save("Note", &text, at),
+                5 if !old.is_empty() => device.save_as("Note", &text, Some("application/json"), at),
+                6 if kind.is_none() && !old.is_empty() => device.save("Note", "", at),
+                _ => drop(device.sync(&remote, &key).unwrap()),
+            }
+        }
+        for _ in 0..2 {
+            for device in &mut devices {
+                device.sync(&remote, &key).unwrap();
+            }
+        }
+        let [a, b, c] = devices;
+        assert_eq!(a.disk, b.disk, "seed {seed}: {log:?}");
+        assert_eq!(b.disk, c.disk, "seed {seed}: {log:?}");
+    }
 }

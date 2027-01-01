@@ -1,6 +1,6 @@
 import appShell, { APP_SHELL_STATIC_DIR } from "./plugins/app-shell";
 import { supabaseConfig } from "./src/lib/app-shell";
-import docsSearch from "./docs-search-plugin";
+import docsSearch, { DOCS_SEARCH_STATIC_DIR } from "./docs-search-plugin";
 import llmsTxt from "./plugins/llms-txt";
 import preloadFonts from "./plugins/preload-fonts";
 import { demoVideo } from "./src/lib/demo-video";
@@ -17,7 +17,7 @@ const config: Config = {
   title: "Tiddly",
   // The homepage meta description.
   tagline:
-    "Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is fully Markdown compatible and opens Obsidian vaults.",
+    "Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is Markdown and Org-mode compatible.",
   favicon: "favicon.png",
 
   future: {
@@ -37,7 +37,7 @@ const config: Config = {
   // The icons live with the design tokens, shared with the app. static/ holds only the
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
   // plugins/app-shell.ts builds the web app's wiki iframe into APP_SHELL_STATIC_DIR.
-  staticDirectories: ["../design/brand", "static", APP_SHELL_STATIC_DIR],
+  staticDirectories: ["../design/brand", "static", APP_SHELL_STATIC_DIR, DOCS_SEARCH_STATIC_DIR],
 
   // The Supabase project backs sign-in and billing on /account/ and /pricing/.
   customFields: {
@@ -93,8 +93,8 @@ const config: Config = {
       { property: "og:image:width", content: "1200" },
       { property: "og:image:height", content: "630" },
       { property: "og:image:type", content: "image/png" },
-      { property: "og:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
-      { name: "twitter:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
+      { property: "og:image:alt", content: "Tiddly: your personal knowledge operating system, on every device" },
+      { name: "twitter:image:alt", content: "Tiddly: your personal knowledge operating system, on every device" },
       ...(process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : []),
     ],
     navbar: {
@@ -114,8 +114,9 @@ const config: Config = {
             { to: "/docs/reference/compatibility/", label: "Compatibility" },
           ],
         },
-        { to: "/search/", label: "Search", position: "right" },
-        { to: "/pricing/", label: "Pricing", position: "right" },
+        { to: "/pricing/", label: "Pricing", position: "left" },
+        { type: "search", position: "right" },
+        { type: "custom-signIn", position: "right" },
         { to: "/download/", label: "Download", position: "right", className: "navbar-download" },
         { href: "https://github.com/tznc/tiddly", label: "GitHub", position: "right" },
       ],

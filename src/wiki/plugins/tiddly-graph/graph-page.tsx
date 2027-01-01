@@ -15,6 +15,7 @@ import {
   type Point,
 } from "./graph-layout";
 import { useGraphTheme } from "./graph-theme";
+import { startLayout } from "./layout-client";
 
 const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
 
@@ -38,11 +39,7 @@ const useLayout = (model: GraphModel, aspect: number): { layout: Layout | null; 
   const [late, setLate] = useState<Layout | null>(null);
   useEffect(() => {
     if (!large) return;
-    // The layout blocks the page, so the first frame is left to paint the message.
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setLate({ model, aspect, positions: layoutGraph(model, aspect) }));
-    });
-    return () => cancelAnimationFrame(frame);
+    return startLayout(model, aspect, (positions) => setLate({ model, aspect, positions }));
   }, [model, aspect, large]);
   const layout = small ?? late;
   return { layout, pending: layout?.model !== model || layout.aspect !== aspect };

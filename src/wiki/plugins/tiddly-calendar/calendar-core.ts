@@ -111,6 +111,21 @@ export function toTiddlerFields(draft: CalendarEventDraft): Record<string, strin
   return fields;
 }
 
+/** `current`, with the values that differ between `base` and `edited` taken from `edited`. */
+export function applyEdits<T extends object>(base: T, edited: T, current: T): T {
+  const result = { ...current };
+  for (const key of Object.keys(edited) as (keyof T)[]) {
+    if (edited[key] !== base[key]) result[key] = edited[key];
+  }
+  return result;
+}
+
+/** The fields to write to turn `before` into `after`; an empty string clears one. */
+export function changedFields(before: Record<string, string>, after: Record<string, string>): Record<string, string> {
+  const names = Object.keys({ ...before, ...after }).filter((name) => before[name] !== after[name]);
+  return Object.fromEntries(names.map((name) => [name, after[name] ?? ""]));
+}
+
 /** Dedupes `base` against `existingTitles`, ignoring a collision with `ignoreTitle` itself
  * (the tiddler being edited/renamed back to its own title). */
 export function uniqueEventTitle(
@@ -201,7 +216,7 @@ function dateFromDayKey(dayKey: string): Date {
   return new Date(y, (m ?? 1) - 1, d ?? 1);
 }
 
-/** "Today" / "Tomorrow" / "Yesterday" / weekday name (within a week) / "Wed, Jan 14". */
+/** "Today" / "Tomorrow" / "Yesterday" / weekday name (within a week) / "Wed, Jan 14", with the year when it is not this one. */
 export function relativeDayLabel(dayKey: string, today: Date): string {
   const todayKey = formatDayKeyLocal(today);
   if (dayKey === todayKey) return "Today";
@@ -210,7 +225,8 @@ export function relativeDayLabel(dayKey: string, today: Date): string {
   if (diffDays === -1) return "Yesterday";
   const date = dateFromDayKey(dayKey);
   if (diffDays > 1 && diffDays < 7) return WEEKDAY_LONG[date.getDay()];
-  return `${WEEKDAY_LONG[date.getDay()].slice(0, 3)}, ${MONTH_SHORT[date.getMonth()]} ${date.getDate()}`;
+  const year = date.getFullYear() === today.getFullYear() ? "" : `, ${date.getFullYear()}`;
+  return `${WEEKDAY_LONG[date.getDay()].slice(0, 3)}, ${MONTH_SHORT[date.getMonth()]} ${date.getDate()}${year}`;
 }
 
 function formatClock(value: string): string {
