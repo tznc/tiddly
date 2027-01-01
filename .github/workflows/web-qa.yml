@@ -43,6 +43,8 @@ jobs:
       - name: Start local Supabase (database, auth and REST only)
         working-directory: ${{ github.workspace }}
         run: |
+          # Else a download can take the database's port, 54322, for its own connection.
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
           supabase start \
             --exclude realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
           supabase status -o env | sed -e 's/^/LOCAL_/' -e 's/"//g' >> "$GITHUB_ENV"

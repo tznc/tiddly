@@ -37,12 +37,12 @@ describe("All page filters", () => {
     expect(titleInput().value).toBe("ap");
     expect(tagButton("fruit").getAttribute("aria-pressed")).toBe("true");
     expect(tagButton("dried").getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText("Showing 1 of 3 notes")).toBeTruthy();
+    expect(screen.getByText("1 of 3 notes")).toBeTruthy();
     second.unmount();
 
     notes.apricot = { tags: ["fruit"] };
     const third = openAll();
-    expect(screen.getByText("Showing 2 of 3 notes")).toBeTruthy();
+    expect(screen.getByText("2 of 3 notes")).toBeTruthy();
     third.unmount();
 
     notes.apricot = { tags: ["fruit", "dried"] };

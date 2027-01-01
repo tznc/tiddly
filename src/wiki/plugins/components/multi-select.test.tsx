@@ -64,6 +64,18 @@ describe("MultiSelect", () => {
     expect(onValueChange).toHaveBeenLastCalledWith(["poetry"]);
   });
 
+  it("says why it cannot create a name, in place of Create", async () => {
+    const problem = (name: string) => (name.startsWith("$") ? "Not a tag." : undefined);
+    const { user, input, onValueChange } = setup({ creatable: true, createProblem: problem });
+    await user.type(input, "$x{Enter}");
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByText("Not a tag.")).toBeTruthy();
+    expect(onValueChange).not.toHaveBeenCalled();
+    await user.clear(input);
+    await user.type(input, "x{Enter}");
+    expect(onValueChange).toHaveBeenLastCalledWith(["x"]);
+  });
+
   it("highlights and adds nothing until the user types or moves, and ArrowDown starts at the first row", async () => {
     const { user, input, onValueChange } = setup();
     const highlighted = () => screen.queryAllByRole("option", { selected: true }).map((row) => row.textContent);

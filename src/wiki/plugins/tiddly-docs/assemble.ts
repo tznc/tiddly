@@ -1,6 +1,7 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
 import { CANVAS_TAG, parseLayout, readCanvasLinks } from "../tiddly-canvas/canvas-core";
+import { markCitations } from "./citations";
 import { imageSource } from "../tiddly-editor/note-image";
 import { EXCALIDRAW_TYPE } from "../tiddly-excalidraw/excalidraw-core";
 import { orgEnabled } from "../tiddly-org/enabled";
@@ -250,10 +251,11 @@ const drawTables = (wiki: DocWiki, owner: string, source: string): DocSection[] 
     keep(match.index);
     const drawn = wiki.renderText("text/html", "text/x-markdown", table, { variables: { currentTiddler: owner } });
     // Without the wrapper and attributes of the read view, which a Markdown export would show.
+    // citations.ts finds a citation by its class.
     const bare = drawn
       .replace(/^<div class="markdown">|<\/div>$/g, "")
-      .replace(/ (?:rel|target|class(?!="language-))="[^"]*"/g, "");
-    sections.push({ title: null, format: "html", source: codeLines(bare) });
+      .replace(/ (?:rel|target|class(?!="(?:language-|tiddly-(?:cite|bibliography)")))="[^"]*"/g, "");
+    sections.push({ title: null, format: "html", source: codeLines(markCitations(wiki, bare)) });
     last = match.index + table.length;
   }
   keep(source.length);
@@ -290,8 +292,15 @@ const expand = (wiki: DocWiki, title: string, path: string[], redraw: Redraw): D
     }
     if (format !== "html") {
       let source = block.text;
-      if (format === "markdown")
-        return drawTables(wiki, title, withPictures(wiki, writeWidgets(wiki, title, source, trees).trim(), redraw));
+      if (format === "markdown") {
+        const drawn = drawTables(
+          wiki,
+          title,
+          withPictures(wiki, writeWidgets(wiki, title, source, trees).trim(), redraw),
+        );
+        // A list filter in Markdown needs to know whose note it is in.
+        return drawn.map((part) => (part.source.includes("bibliography") ? { ...part, owner: title } : part));
+      }
       if (format === "org") source = orgTasksAsText(source);
       const images = format === "org" ? orgImages(wiki, source, redraw) : {};
       return [{ title: null, format, source, ...(Object.keys(images).length && { images }) }];

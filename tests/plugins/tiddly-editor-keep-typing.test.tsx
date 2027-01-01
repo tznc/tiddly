@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../src/App";
 import { applyOutside, noteExtensions } from "../../src/wiki/plugins/tiddly-editor/Editor";
 import { mergeOutside } from "../../src/wiki/plugins/tiddly-editor/merge-outside";
+import { SAVE_NOW_EVENT } from "../../src/wiki/plugins/lib/save-now";
 import { TestWiki } from "../test-utils";
 
 vi.mock("../../src/wiki/plugins/tiddly-editor/merge-outside", async (original) => {
@@ -148,12 +149,19 @@ describe("Typing that is not saved when the note changes outside", () => {
     wiki = undefined;
   });
 
-  const pastTheSaveDelay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
+  let frame: Window & typeof globalThis;
+  const pastTheSaveDelay = async (ms = 300) => {
+    for (let passed = 0; passed < ms; passed += 150) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      frame.dispatchEvent(new frame.Event(SAVE_NOW_EVENT));
+    }
+  };
 
   const open = async (notes: Record<string, unknown>[]) => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
+    frame = iframeWin as typeof frame;
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
     for (const note of notes) tw.wiki.addTiddler(note);
     tw.wiki.addTiddler({ title: "$:/StoryList", list: notes.map((note) => note.title).join(" ") });

@@ -3,9 +3,8 @@ import type { Plugin } from "esbuild";
 const NAMESPACE = "unique-react-ids";
 
 /**
- * Gives every React root of one bundle its own `useId` prefix. The wiki's plugin
- * bundles each carry a React of their own, so without it they hand out the same
- * ids, and a dialog takes its name from another plugin's button.
+ * Gives every React root of one bundle its own `useId` prefix, so no two plugins
+ * hand out the same ids, whether or not their bundles share a React.
  */
 export const uniqueReactIds = (prefix: string): Plugin => ({
   name: NAMESPACE,

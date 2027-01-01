@@ -244,8 +244,8 @@ impl Device {
         Ok(report)
     }
 
-    fn sync_with(&mut self, _wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
-        let remote = self.session.remote()?;
+    fn sync_with(&mut self, wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
+        let remote = self.session.round_remote(wiki)?;
         let Self { conn, disk, .. } = self;
         sync_wiki(conn, ROOT, &remote, crypto, 200, &mut |change: &Change| {
             match local::merge_remote(conn, ROOT, change, disk.get(&change.title))? {
@@ -505,6 +505,23 @@ fn free_users_sync_two_wikis_one_round_per_hour() {
         matches!(laptop.sync(first), Err(SyncError::RateLimited(Some(_)))),
         "the wiki that synced waits too"
     );
+}
+
+#[test]
+fn a_round_whose_free_window_closed_says_that_changes_may_be_left() {
+    let Some(stack) = stack() else { return };
+    let user = stack.free_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("First", &[("text", "one")]);
+    let wiki = laptop.enable();
+    assert!(!laptop.sync(wiki).unwrap().window_closed);
+
+    stack.patch(
+        "sync_rounds",
+        &format!("user_id=eq.{}", user.id),
+        json!({ "started_at": (chrono::Utc::now() - chrono::Duration::minutes(11)).to_rfc3339() }),
+    );
+    assert!(laptop.sync_once(wiki).unwrap().window_closed);
 }
 
 #[test]
