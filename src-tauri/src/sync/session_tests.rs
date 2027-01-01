@@ -777,3 +777,31 @@ fn the_owner_can_remove_or_add_an_account_the_list_lacks() {
     // A hidden rotation left them without the key.
     assert!(written[1].contains(&shared.friend.1.device_id.to_string()));
 }
+
+#[test]
+fn a_false_directory_cannot_break_the_first_list() {
+    let mut shared = Shared::new(false);
+    let [me, friend, ghost] = [&shared.me, &shared.friend, &shared.ghost].map(|a| a.0);
+    let all = rows(&[&shared.me, &shared.friend, &shared.ghost]);
+    let no_me = rows(&[&shared.friend, &shared.ghost]);
+    let row = |(id, role)| json!({ "user_id": id, "role": role, "display_name": "", "email": "", "is_me": false });
+    let lies = json!([(me, "editor"), (friend, "viewer"), (friend, "owner")].map(row)).to_string();
+    for (accounts, directory) in [(&all, "[]"), (&no_me, lies.as_str())] {
+        shared.set(ROWS, accounts.clone());
+        shared.set("rpc/wiki_member_directory", directory.into());
+        let removed = shared
+            .session
+            .remove_member(&shared.secrets, shared.wiki, ghost);
+        assert!(matches!(removed, Err(SyncError::Corrupt(_))), "{removed:?}");
+        assert_eq!(*shared.written.lock().unwrap(), Vec::<String>::new());
+    }
+    shared.set(ROWS, all);
+    shared.set("rpc/wiki_member_directory", lies);
+    shared
+        .session
+        .remove_member(&shared.secrets, shared.wiki, ghost)
+        .unwrap();
+    let mine = member(&shared.me, members::OWNER);
+    let list = members::encode(&[mine, member(&shared.friend, members::VIEWER)]);
+    assert!(shared.written.lock().unwrap()[0].contains(&bytea(&list)));
+}

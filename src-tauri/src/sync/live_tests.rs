@@ -108,7 +108,6 @@ impl Stack {
             .unwrap();
     }
 
-    /// Deletes rows past RLS.
     fn erase(&self, table: &str, filter: &str) {
         ureq::delete(&format!("{}/rest/v1/{table}?{filter}", self.url))
             .header("apikey", &self.service)
@@ -443,11 +442,6 @@ fn a_solo_wiki_from_an_older_app_gets_its_list() {
     assert_eq!((list.version, list.signed_by), (1, user.id));
 }
 
-fn key_version(device: &mut Device, wiki: Uuid) -> i32 {
-    device.session.forget_wiki_key(wiki);
-    device.crypto(wiki).unwrap().key_version
-}
-
 #[test]
 fn an_editor_who_rotated_and_left_is_unlisted_and_all_keep_syncing() {
     let Some(stack) = stack() else { return };
@@ -471,7 +465,7 @@ fn an_editor_who_rotated_and_left_is_unlisted_and_all_keep_syncing() {
     }
     let left = BTreeSet::from([owner.id, friend.id]);
     assert_eq!(signed(&stack, &mut laptop, wiki), (4, left));
-    assert_eq!(key_version(&mut laptop, wiki), 3);
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 3);
 }
 
 #[test]
@@ -492,17 +486,15 @@ fn a_new_identity_is_signed_into_every_owned_wiki() {
         .safety_number(&laptop.secrets, friend.id)
         .unwrap();
 
-    assert_eq!(
-        laptop
-            .session
-            .confirm_identity(&laptop.secrets, friend.id, &shown),
-        Ok(None)
-    );
+    let done = laptop
+        .session
+        .confirm_identity(&laptop.secrets, friend.id, &shown);
+    assert_eq!(done, Ok(None));
 
     for wiki in [wiki, second] {
         let both = BTreeSet::from([owner.id, friend.id]);
         assert_eq!(signed(&stack, &mut laptop, wiki), (3, both));
-        assert_eq!(key_version(&mut fresh, wiki), 2);
+        assert_eq!(fresh.crypto(wiki).unwrap().key_version, 2);
     }
 }
 
@@ -534,7 +526,7 @@ fn a_shared_wiki_gets_its_first_list_with_an_add() {
     let all = BTreeSet::from([owner.id, friend.id, third.id]);
 
     assert_eq!(signed(&stack, &mut laptop, wiki), (1, all));
-    assert_eq!(key_version(&mut laptop, wiki), 2);
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
 }
 
 /// Forwards requests to `url`. `deliver` sees each request line before it is
@@ -1301,10 +1293,10 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
         .confirm_identity(&laptop.secrets, friend.id, &before)
         .unwrap()
         .unwrap();
-    let confirmed = laptop
+    let done = laptop
         .session
         .confirm_identity(&laptop.secrets, friend.id, &shown);
-    assert!(matches!(confirmed, Err(SyncError::Corrupt(_))));
+    assert!(matches!(done, Err(SyncError::Corrupt(_))));
     assert_eq!(
         laptop.session.rotate_wiki_key(&laptop.secrets, wiki).err(),
         Some(SyncError::IdentityChanged(friend.id))
