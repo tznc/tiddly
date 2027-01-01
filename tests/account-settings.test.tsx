@@ -71,7 +71,7 @@ describe("AccountSettings", () => {
     const user = show();
     expect(screen.getByText("ada@example.com")).toBeTruthy();
     const items = await screen.findAllByRole("listitem");
-    expect(items.map((item) => item.textContent)).toEqual(["GardenOpen now", "NotesOpen"]);
+    expect(items.map((item) => item.textContent)).toEqual(["GardenOpened", "NotesOpen"]);
     await user.click(within(items[1]).getByRole("button", { name: "Open Notes" }));
     expect(onLeave).toHaveBeenCalled();
     expect(posted).toHaveBeenCalledWith({ type: "tiddly:open-wiki", id: "w-notes" }, "*");
