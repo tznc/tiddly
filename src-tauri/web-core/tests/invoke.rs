@@ -111,14 +111,22 @@ fn graph_follows_edits_and_deletes() {
     let mut core = WebCore::new().unwrap();
     save_note(&mut core, "A", "[[B]]", "");
     save_note(&mut core, "B", "", "");
-    let edges =
-        |core: &mut WebCore| call(core, "graph_network", json!({}))["stats"]["edgeCount"].clone();
-    assert_eq!(edges(&mut core), 1);
+    let links = |core: &mut WebCore| {
+        let graph = call(core, "graph_network", json!({}));
+        let detail = call(core, "graph_node_detail", json!({ "title": "A" }));
+        assert_eq!(
+            graph["stats"]["edgeCount"],
+            detail["outgoing"].as_array().unwrap().len()
+        );
+        detail["outgoing"].clone()
+    };
+    assert_eq!(links(&mut core), json!(["B"]));
     save_note(&mut core, "A", "no link", "");
-    assert_eq!(edges(&mut core), 0);
+    assert_eq!(links(&mut core), json!([]));
     save_note(&mut core, "A", "[[B]]", "");
+    assert_eq!(links(&mut core), json!(["B"]));
     call(&mut core, "tw_delete_tiddler", json!({ "title": "B" }));
-    assert_eq!(edges(&mut core), 0);
+    assert_eq!(links(&mut core), json!([]));
 }
 
 #[test]
