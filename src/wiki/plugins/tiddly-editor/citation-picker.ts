@@ -95,31 +95,52 @@ export const partQuery = (query: string): string | null => {
   return at < 0 || part.includes(",", at) ? null : part.slice(at + 1);
 };
 
+/** `doc.textBetween` within one block, with inline code masked: its brackets are not prose. */
+const prose = (doc: PmNode, from: number, to: number): string => {
+  let text = "";
+  doc.nodesBetween(from, to, (node, at) => {
+    if (!node.isInline) return;
+    const part = node.isText ? node.text!.slice(Math.max(from - at, 0), to - at) : "\ufffc";
+    text += node.marks.some((mark) => mark.type.spec.code) ? "\ufffc".repeat(part.length) : part;
+  });
+  return text;
+};
+
 /** How far after `pos` the next `]` is, or 0 when a `[` or the end of the block comes first. */
 const bracketAhead = (doc: PmNode, pos: number): number =>
-  /^[^[\]]*\]/.exec(doc.textBetween(pos, doc.resolve(pos).end(), undefined, "\ufffc"))?.[0].length ?? 0;
+  /^[^[\]]*\]/.exec(prose(doc, pos, doc.resolve(pos).end()))?.[0].length ?? 0;
 
 /** The brackets in `text` whose partner is not in it. */
-const unmatched = (text: string): { open: number; close: number } => {
+const unmatched = (text: string, [opening, closing] = "[]"): { open: number; close: number } => {
   let open = 0;
   let close = 0;
   for (const char of text) {
-    if (char === "[") open++;
-    else if (char === "]" && open) open--;
-    else if (char === "]") close++;
+    if (char === opening) open++;
+    else if (char === closing && open) open--;
+    else if (char === closing) close++;
   }
   return { open, close };
 };
 
 /**
- * `bracketAhead` when that `]` closes the citation whose `[` is at `from`, else 0: brackets around
- * the citation claim the closing ones first.
+ * `bracketAhead` when that `]` closes the citation whose `[` is at `from`, else 0. The text up to it
+ * must fit in a citation group: no parenthesis left open, and a source after each `;`. Brackets around
+ * the group claim the closing ones first, until it has a `;` after a source. A footnote's always do.
  */
 const groupEnd = (doc: PmNode, from: number, pos: number): number => {
   const $pos = doc.resolve(pos);
-  const outer = unmatched(doc.textBetween($pos.start(), from, undefined, "\ufffc")).open;
-  const closers = unmatched(doc.textBetween(pos, $pos.end(), undefined, "\ufffc")).close;
-  return closers > outer ? bracketAhead(doc, pos) : 0;
+  const length = bracketAhead(doc, pos);
+  const rest = prose(doc, pos, pos + length).slice(0, -1);
+  const sourced = rest
+    .split(";")
+    .slice(1)
+    .every((part) => part.includes("@"));
+  if (!length || unmatched(rest, "()").open || !sourced) return 0;
+  // A half-open interval such as `[0, 1)` is not a bracket around the citation.
+  const before = prose(doc, $pos.start(), from).replace(/\[[^[\]()]*\)/g, "");
+  const inFootnote = /\^\[[^[\]]*$/.test(before);
+  if (!inFootnote && /@.*;/.test(prose(doc, from, pos))) return length;
+  return unmatched(prose(doc, pos, $pos.end())).close > unmatched(before).open ? length : 0;
 };
 
 /** `pos`, or the spot after the citation that `pos` is in. */
