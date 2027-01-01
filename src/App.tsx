@@ -90,6 +90,7 @@ function App() {
     () =>
       onWikiMessage(({ type, title, id }) => {
         if (type === "tiddly:close-window") void saveAndLeave("close");
+        if (type === "tiddly:all-saved") toast.dismiss("leave-window");
         // A cloud wiki picked in Settings > Account. On the web, BrowserWikisHost opens it.
         if (type === "tiddly:open-wiki" && typeof id === "string" && import.meta.env.MODE !== "web") {
           void openWiki({ id, isSynced: true, hash: "" });

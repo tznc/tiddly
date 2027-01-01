@@ -90,8 +90,10 @@ describe("notice", () => {
       expect(shown()).toBe("Marked done");
       await wait(8000);
       expect(shown()).toBe(TEXT);
+      const post = vi.spyOn(window.parent, "postMessage");
       await report();
       expect(shown()).toBe("");
+      expect(post).toHaveBeenCalledWith({ type: "tiddly:all-saved" }, "*");
     });
 
     it("stays closed while the same saves fail, and shows for another note or reason", async () => {

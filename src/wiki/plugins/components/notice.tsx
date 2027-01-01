@@ -14,7 +14,10 @@ const useUnsavedNotice = (): Notice | null => {
 
   useEffect(() => {
     const onUnsaved = (event: Event) => {
-      const failed = (event as CustomEvent<Unsaved>).detail.filter(([, reason]) => !FOLDER_GONE.test(reason));
+      const all = (event as CustomEvent<Unsaved>).detail;
+      // The shell may still offer to close the window without saving.
+      if (!all.length) window.parent.postMessage({ type: "tiddly:all-saved" }, "*");
+      const failed = all.filter(([, reason]) => !FOLDER_GONE.test(reason));
       setUnsaved(failed);
       setClosed((known) => known.filter((item) => failed.flat().includes(item)));
     };
