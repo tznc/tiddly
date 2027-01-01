@@ -4,6 +4,7 @@ title: "Flashcards plugin API for TiddlyWiki"
 sidebar_label: "Flashcards"
 ---
 
+import FlashcardExample from '@site/src/components/FlashcardExample';
 import DocShot from '@site/src/components/DocShot';
 
 # Flashcards
@@ -40,7 +41,9 @@ The first review of a card in a note replaces the provisional identity of every 
 
 ## Examples
 
-Each example shows the text of a note and the card that it makes. To try one, paste the text into a new note and select **Review** in the sidebar.
+Each example shows the text of a note and the cards that it makes. The cards are live: select **Show answer**, then a grade. After a grade, a card returns at once, as if its due date had come, with its next intervals. Nothing is saved.
+
+To use an example in your wiki, paste the text into a new note and select **Review** in the sidebar.
 
 ### Inline pair
 
@@ -51,7 +54,7 @@ Capital of France :: Paris
 Capital of Japan :: Tokyo
 ```
 
-<DocShot src="tiddly-srs/inline" width={1512} height={490} alt="The card asks Capital of France. The answer is Paris, above the Again, Hard, Good and Easy buttons" />
+<FlashcardExample title="Inline pair cards" from="From Capitals" cards={[{ question: "Capital of France", answer: "Paris" }, { question: "Capital of Japan", answer: "Tokyo" }]} />
 
 ### Definition card
 
@@ -63,7 +66,7 @@ Use a definition list for an answer of more than one line. All the `:` lines aft
 : Releases it when split
 ```
 
-<DocShot src="tiddly-srs/definition" width={1512} height={548} alt="The card asks What does ATP do? The answer has two lines: Stores energy, and Releases it when split" />
+<FlashcardExample title="Definition card" from="From Energy" cards={[{ question: "What does ATP do?", answer: "<p>Stores energy</p><p>Releases it when split</p>" }]} />
 
 ### Cloze deletions
 
@@ -71,13 +74,9 @@ Use a definition list for an answer of more than one line. All the `:` lines aft
 The {{c1::Seine}} runs through {{c2::Paris}}.
 ```
 
-This line makes two cards. The first hides "Seine" and shows "Paris".
+This line makes two cards. The first hides "Seine" and shows "Paris", and the second does the reverse. The answer marks the hidden word. In your wiki, the second card waits until the next day. To hide both words on one card, use `c1` for both.
 
-<DocShot src="tiddly-srs/cloze-question" width={1512} height={392} alt="The card reads: The [...] runs through Paris. Below it is the Show answer button" />
-
-The answer marks the hidden word. The second card waits until the next day. To hide both words on one card, use `c1` for both.
-
-<DocShot src="tiddly-srs/cloze" width={1512} height={490} alt="The answer reads: The Seine runs through Paris, with Seine highlighted" />
+<FlashcardExample title="Cloze cards" from="From Rivers" cards={[{ question: "The <span class=\"tiddly-cloze-blank\">[...]</span> runs through Paris.", answer: "The <span class=\"tiddly-cloze-answer\">Seine</span> runs through Paris." }, { question: "The Seine runs through <span class=\"tiddly-cloze-blank\">[...]</span>.", answer: "The Seine runs through <span class=\"tiddly-cloze-answer\">Paris</span>." }]} />
 
 ### Cloze with a hint
 
@@ -87,7 +86,7 @@ Add `::` and a hint after the hidden text. The hint replaces the dots in the que
 The {{c1::mitochondria::organelle}} makes ATP.
 ```
 
-<DocShot src="tiddly-srs/hint" width={1512} height={490} alt="The card reads: The [organelle] makes ATP. The answer highlights mitochondria" />
+<FlashcardExample title="Cloze card with a hint" from="From Cell" cards={[{ question: "The <span class=\"tiddly-cloze-blank\">[organelle]</span> makes ATP.", answer: "The <span class=\"tiddly-cloze-answer\">mitochondria</span> makes ATP." }]} />
 
 ### Whole note
 
@@ -102,7 +101,7 @@ flashcard: yes
 # Pour 250 g of water at 94 °C.
 ```
 
-<DocShot src="tiddly-srs/note" width={1512} height={578} alt="The card asks How do I brew pour-over coffee? The answer is a numbered list of three steps" />
+<FlashcardExample title="Whole-note card" from="From How do I brew pour-over coffee?" cards={[{ question: "How do I brew pour-over coffee?", answer: "<ol><li>Rinse the filter.</li><li>Add 15 g of ground coffee.</li><li>Pour 250 g of water at 94 °C.</li></ol>" }]} />
 
 ### Outline line
 
@@ -112,7 +111,7 @@ In an outline, write the pair on a line that has no text on its own page.
 Boiling point of water :: 100 °C
 ```
 
-<DocShot src="tiddly-srs/outline" width={1512} height={490} alt="The card asks Boiling point of water. The answer is 100 °C, from an outline line" />
+<FlashcardExample title="Outline-line card" from="From an outline line" cards={[{ question: "Boiling point of water", answer: "100 °C" }]} />
 
 ### Note title and fields
 
@@ -122,7 +121,7 @@ A card can read its note. This note has the title `Peru` and a `capital` field s
 What is the capital of <<currentTiddler>>? :: {{!!capital}}
 ```
 
-<DocShot src="tiddly-srs/fields" width={1512} height={490} alt="The card asks What is the capital of Peru? The answer is Lima" />
+<FlashcardExample title="Card with note fields" from="From Peru" cards={[{ question: "What is the capital of Peru?", answer: "Lima" }]} />
 
 ### Deck
 
