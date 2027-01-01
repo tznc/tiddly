@@ -999,6 +999,24 @@
         "The real app and macOS were not measured"
       ],
       "state": "draft"
+    },
+    "import-paths": {
+      "findings": [
+        "core8"
+      ],
+      "confirmed": true,
+      "review": "not built",
+      "numbers": [
+        {
+          "what": "500 new notes into 10,000, CPU",
+          "before": "762-829 ms",
+          "after": "133-136 ms with the name check switched off, the most a fix could save"
+        }
+      ],
+      "left": [
+        "A faster check needs a second record of used file names. If it went out of step, a new note could take another note's file"
+      ],
+      "state": "declined"
     }
   },
   "measuredAt": "origin/main e8fcca0",
