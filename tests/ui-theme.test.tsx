@@ -85,6 +85,7 @@ describe("ui theme", () => {
 
     await waitFor(() => expect(styles(iframeDoc)).toContain(".dusk-ember-probe"));
     await waitFor(() => expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true));
+    await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(true));
     await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="header:search"]')).not.toBeNull());
     const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText: (title: string) => string } } }).$tw;
     expect(tw.wiki.getTiddlerText("$:/theme")).toBe(DUSK);
