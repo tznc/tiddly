@@ -393,6 +393,13 @@ pub fn collab_invite(
     invite(&state, &label, &email, &role)
 }
 
+/// The name of the wiki open in the window, for a dialog.
+fn wiki_name(state: &AppHost, label: &str) -> CommandResult<String> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let wiki = core.shared_app_state_for_window(label, false)?.current_wiki;
+    Ok(wiki.map_or_else(String::new, |wiki| one_line(&wiki.display_name)))
+}
+
 fn as_role(role: &str) -> CommandResult<&'static str> {
     match role {
         "editor" => Ok("an editor"),
@@ -410,13 +417,7 @@ fn invite(state: &AppHost, label: &str, email: &str, role: &str) -> CommandResul
     }
     let wiki_id = linked_wiki_id(state, label)?;
     let user = account(state)?;
-    let wiki = state
-        .core
-        .lock()
-        .map_err(|error| error.to_string())?
-        .shared_app_state_for_window(label, false)?
-        .current_wiki
-        .map_or_else(String::new, |wiki| one_line(&wiki.display_name));
+    let wiki = wiki_name(state, label)?;
     state.confirm.require(
         &format!(
             "Invite {email} as {as_role} to the wiki \"{wiki}\"?\n\n\
@@ -466,9 +467,10 @@ fn add_accepted(
 ) -> CommandResult<Option<(String, bool)>> {
     let as_role = as_role(role)?;
     let wiki_id = linked_wiki_id(state, label)?;
+    let wiki = wiki_name(state, label)?;
     let ask = |person| {
         (
-            format!("Add {person} to this wiki as {as_role}?"),
+            format!("Add {person} to the wiki \"{wiki}\" as {as_role}?"),
             "Add person",
         )
     };
@@ -818,7 +820,7 @@ mod tests {
         assert!(add("viewer", "0").unwrap().is_some() && add("owner", &number).is_err());
         assert_eq!(asked.lock().unwrap().len(), 3);
         assert!(declined(add("viewer", &number)));
-        assert!(last().contains(&number) && last().contains("to this wiki as a viewer"));
+        assert!(last().contains(&number) && last().contains("to the wiki \"wiki\" as a viewer"));
         let pins = format!("identity-pins-{}", Uuid::from_u128(1));
         assert_eq!(host.secrets.get(&pins), Ok(None));
     }
