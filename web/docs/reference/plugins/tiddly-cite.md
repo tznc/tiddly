@@ -62,10 +62,10 @@ Text from a library is shown as plain text with its citation formatting. It is n
 
 ## Source panel
 
-Each reference tiddler shows a **Source** panel under its body:
+Each reference tiddler shows a **Source** panel above its body. The body follows the **Your notes** heading.
 
 - **Source**: the formatted reference.
-- **PDF**: the tiddler named in `cite-pdf`, or else `<citekey>.pdf` if it exists. **Read beside notes** opens it with `<$action-pdf-open-beside>` from the [PDF plugin](./tiddly-pdf.md). Without a PDF, a list lets you link one of the wiki's PDF tiddlers.
+- **PDF**: the tiddler named in `cite-pdf`, or else `<citekey>.pdf` if it exists. **Read beside notes** opens it with `<$action-pdf-open-beside>` from the [PDF plugin](./tiddly-pdf.md). Without a PDF, choose one of the wiki's PDF tiddlers from the list and select **Link**.
 - **Annotations**: the PDF's `pdf-annotation` tiddlers in page order.
 - **Literature notes**: tiddlers whose `zettel-source` is the PDF or the reference.
 - **Notes that cite this source**: non-system tiddlers whose text contains `@citekey`.
@@ -96,7 +96,7 @@ Open **Citation settings** from the command palette or from the picker. The dial
 | Config tiddler | Value |
 | --- | --- |
 | `$:/config/tiddly-cite/style` | A bundled style id, or the path of a `.csl` file. Empty means `apa`. |
-| `$:/config/tiddly-cite/auto-bibliography` | `yes` lists the references under every note that cites a source. |
+| `$:/config/tiddly-cite/auto-bibliography` | `yes` lists the references under every note that cites a source, also on the Journal page. |
 
 Bundled styles: `apa` (APA 7th edition), `chicago-author-date`, `harvard-cite-them-right`, `ieee` and `nlm-citation-sequence` (Vancouver).
 
