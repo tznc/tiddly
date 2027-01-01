@@ -934,6 +934,8 @@ describe("inbox integration", () => {
     $tw.wiki.addTiddler({ title: "$:/state/tab", text: "1" });
     $tw.wiki.addTiddler({ title: "Filed", text: "b", tag: "archive" });
     $tw.wiki.addTiddler({ title: "Draft of 'Note 003'", "draft.of": "Note 003", text: "y" });
+    // A save writes the note's new date back.
+    $tw.wiki.addTiddler({ ...$tw.wiki.getTiddler("Note 005").fields, modified: new Date() });
     await settle();
     expect(seen.redraws).toBe(0);
 
