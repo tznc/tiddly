@@ -50,6 +50,14 @@ describe("expanding a row in All", () => {
     expect(addTiddler).not.toHaveBeenCalled();
   });
 
+  it("reads a Markdown note's text as Markdown", async () => {
+    notes = { Fig: { fields: { text: "**bold**", type: "text/x-markdown" } } };
+    const parse = vi.spyOn($tw.wiki, "parseText");
+    render(page(0));
+    await userEvent.click(screen.getByRole("button", { name: "Show preview" }));
+    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith("text/x-markdown", "**bold**", expect.anything()));
+  });
+
   it("reads a note the wiki has not loaded from its file, again after it changes", async () => {
     notes = { Pear: { fields: { _is_skinny: "" } } };
     const parse = vi.spyOn($tw.wiki, "parseText");

@@ -13,16 +13,13 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 
 use super::{
     line_breaks,
-    obsidian::{titles, write_like},
-    vfs::{created, write_atomic},
+    obsidian::{set_dates, titles, write_like},
     AppResult,
 };
 use crate::TwFields;
@@ -72,11 +69,6 @@ pub(crate) fn is_attachment_extension(ext: &str) -> Option<&'static str> {
         "pdf" => Some("application/pdf"),
         _ => None,
     }
-}
-
-fn format_tw_timestamp(time: SystemTime) -> String {
-    let datetime: DateTime<Utc> = time.into();
-    datetime.format("%Y%m%d%H%M%S%3f").to_string()
 }
 
 /// The two journal date-format settings read from `logseq/config.edn`,
@@ -507,17 +499,7 @@ pub(crate) fn read_page_file(
         fields.insert(key, value);
     }
 
-    let metadata = fs::metadata(path).ok();
-    if let Some(created) = created(path) {
-        fields
-            .entry("created".to_string())
-            .or_insert_with(|| format_tw_timestamp(created));
-    }
-    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields
-            .entry("modified".to_string())
-            .or_insert_with(|| format_tw_timestamp(modified));
-    }
+    set_dates(&mut fields, path);
 
     let head = &normalized[..normalized.len() - body.len()];
     heads.insert(path.to_path_buf(), head.to_string());
@@ -541,7 +523,8 @@ pub(crate) fn write_page_file(path: &Path, fields: &TwFields, head: &mut String)
     // The last line of a repeated key is the one the app shows.
     let shown: TwFields = old.iter().map(|(_, property)| property.clone()).collect();
     // The last `tags` line that names any gives the tags, and no tags means no line.
-    let named = |tags: &String| Some(parse_tw_tags_field(tags)).filter(|tags| !tags.is_empty());
+    let named =
+        |tags: &String| Some(super::parse_tw_tags_field(tags)).filter(|tags| !tags.is_empty());
     let shown_tags = old.iter().rev().filter(|(_, (key, _))| key == "tags");
     let shown_tags = shown_tags
         .filter_map(|(_, (_, value))| properties_tags_to_tw_tags(value))
@@ -689,71 +672,16 @@ fn tw_tags_field_from_list(tags: &[String]) -> String {
 }
 
 fn tw_tags_field_to_properties(field: &str) -> Option<String> {
-    let tags = parse_tw_tags_field(field);
+    let tags = super::parse_tw_tags_field(field);
     if tags.is_empty() {
         return None;
     }
     Some(tags.join(", "))
 }
 
-/// Parses TW's space-separated tags field, honoring `[[tag with spaces]]`
-/// bracket groups.
-fn parse_tw_tags_field(field: &str) -> Vec<String> {
-    let mut tags = Vec::new();
-    let mut rest = field;
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        if let Some(after_open) = rest.strip_prefix("[[") {
-            if let Some(end) = after_open.find("]]") {
-                let tag = after_open[..end].trim();
-                if !tag.is_empty() {
-                    tags.push(tag.to_string());
-                }
-                rest = &after_open[end + 2..];
-                continue;
-            }
-        }
-        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        let (tag, remainder) = rest.split_at(end);
-        if !tag.is_empty() {
-            tags.push(tag.to_string());
-        }
-        rest = remainder;
-    }
-    tags
-}
-
 // ---------- Attachments (images, PDFs) ----------
 
-pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwFields> {
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let mut fields = TwFields::new();
-    fields.insert("type".to_string(), mime.to_string());
-    fields.insert("text".to_string(), STANDARD.encode(bytes));
-
-    let metadata = fs::metadata(path).ok();
-    if let Some(created) = created(path) {
-        fields.insert("created".to_string(), format_tw_timestamp(created));
-    }
-    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields.insert("modified".to_string(), format_tw_timestamp(modified));
-    }
-    Ok(fields)
-}
-
-pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let encoded = fields.get("text").cloned().unwrap_or_default();
-    let bytes = STANDARD
-        .decode(encoded.as_bytes())
-        .map_err(|error| error.to_string())?;
-    write_atomic(path, &bytes).map_err(|error| error.to_string())
-}
+pub(crate) use super::obsidian::{read_attachment_file, write_attachment_file};
 
 #[cfg(test)]
 mod tests {

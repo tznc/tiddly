@@ -66,6 +66,7 @@ describe("runBlock", () => {
       ...block,
       dir: "sub",
       timeoutMs: undefined,
+      value: false,
     });
     expect(texts.Note).toBe("```sh :var c=Data!caption :dir sub\necho $c\n```\n\n```results\nhi\n```");
   });
@@ -130,6 +131,34 @@ describe("runBlock", () => {
       status: "error",
       message: "Code block not found",
     });
+  });
+
+  it("writes the value, not what the block prints, for :results value", async () => {
+    const outputOf = async (lang: string, extra: object) => {
+      const run = vi.fn(async () => response("shown\n", { stderr: "warning\n", ...extra }));
+      const { deps } = makeDeps(`\`\`\`${lang} :results value\nx\n\`\`\``, { run });
+      const outcome = await runBlock("Note", 0, deps);
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ value: true }));
+      return (outcome as { output: string }).output;
+    };
+    expect(await outputOf("python", { value: "42" })).toBe("42");
+    expect(await outputOf("sh", { value: "3", exitCode: 3 })).toBe("3");
+    expect(await outputOf("python", { value: "", exitCode: 1 })).toBe("shown\nwarning\n[exit 1]");
+    expect(await outputOf("node", { value: null, timedOut: true, exitCode: null })).toBe("shown\nwarning\n[timed out]");
+  });
+
+  it("runs in the session of the block, names it in the dialog, and says when it ended", async () => {
+    const { deps, texts } = makeDeps("```sh :session a\nexit\n```", {
+      run: vi.fn(async () => response("bye\n", { sessionEnded: true })),
+    });
+    await runBlock("Note", 0, deps);
+    expect(deps.confirm).toHaveBeenCalledWith(expect.objectContaining({ session: "a" }));
+    expect(deps.run).toHaveBeenCalledWith(expect.objectContaining({ session: "a" }));
+    expect(texts.Note).toContain("```results\nbye\n[session ended]\n```");
+    const stopped = makeDeps("```sh :session a\nx\n```", {
+      run: async () => response("", { stopped: true, sessionEnded: true }),
+    });
+    expect(await runBlock("Note", 0, stopped.deps)).toEqual({ status: "stopped", sessionEnded: true });
   });
 
   it("reports a failing or timed out block with :results silent", async () => {

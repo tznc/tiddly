@@ -7,8 +7,9 @@ import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import { openNotes } from "./NoteLinks";
 import { ShareDialog } from "./ShareDialog";
+import { StartProgress } from "./StartProgress";
 import Wiki from "./Wiki";
-import { useWikiDeepLinks } from "./deep-link";
+import { useWikiDeepLinks, type WikiLink } from "./deep-link";
 import {
   getSharedAppState,
   type Leave,
@@ -24,6 +25,7 @@ import {
   WikiSummary,
 } from "./lib/api";
 import { choseToStay, leaveWiki } from "./lib/leave-wiki";
+import { forgetUnsaved, unsavedToast } from "./wiki/bridge";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
 import { listenInWindow } from "./lib/listen-in-window";
 
@@ -45,10 +47,16 @@ function App() {
   const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
   // The event listeners outlive the render that added them.
   const latestTransition = useRef(runTransition);
+  const loadState = async () => {
+    setError(null);
+    try {
+      setSharedAppState(await getSharedAppState());
+    } catch (reason) {
+      setError(String(reason));
+    }
+  };
   const startup = async () => {
-    // fetch app initial state
-    const state = await getSharedAppState();
-    setSharedAppState(state);
+    await loadState();
 
     return Promise.all([
       listenInWindow<SharedAppState>("app-state-changed", (event) => setSharedAppState(event.payload)),
@@ -66,7 +74,9 @@ function App() {
   }, []);
 
   // "Open in app" on the tiddly.app dashboard, and permalinks.
-  useWikiDeepLinks(async ({ id, isSynced, hash }) => {
+  useWikiDeepLinks(openWiki);
+
+  async function openWiki({ id, isSynced, hash }: WikiLink) {
     if (window.__TIDDLY_NOTE__ !== undefined) return;
     try {
       const next = await leaveWiki(iframeRef.current, () => (isSynced ? openSyncedWiki(id) : switchWiki(id)));
@@ -75,12 +85,16 @@ function App() {
     } catch (reason) {
       if (!choseToStay(reason)) toast.error(String(reason));
     }
-  });
+  }
 
   useEffect(
     () =>
-      onWikiMessage(({ type, title }) => {
+      onWikiMessage(({ type, title, id }) => {
         if (type === "tiddly:close-window") void saveAndLeave("close");
+        // A cloud wiki picked in Settings > Account. On the web, BrowserWikisHost opens it.
+        if (type === "tiddly:open-wiki" && typeof id === "string" && import.meta.env.MODE !== "web") {
+          void openWiki({ id, isSynced: true, hash: "" });
+        }
         if (type !== "tiddly:open-note-window" || typeof title !== "string") return;
         // The new window reads the note from the wiki's folder, so the last edits go there first.
         const open = () => openNoteWindow(title);
@@ -112,10 +126,12 @@ function App() {
       if (choseToStay(reason)) return;
       void stayInWindow();
       toast.error(String(reason).replace(/^Error: /, ""), {
-        id: "leave-window",
+        // The same notice as for a failed save, so there is one.
+        id: unsavedToast(),
+        description: undefined,
         duration: Number.POSITIVE_INFINITY,
         action: { label: leave === "close" ? "Close anyway" : "Reload anyway", onClick: () => void leaveWindow(leave) },
-        cancel: { label: "Cancel", onClick: () => {} },
+        cancel: { label: "Cancel", onClick: forgetUnsaved },
       });
     }
   }
@@ -157,6 +173,9 @@ function App() {
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Error</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Could not open the workspace</h1>
             <p className="mt-4 leading-relaxed text-muted-foreground">{error}</p>
+            <Button className="mt-6" onClick={() => void loadState()} type="button">
+              Try again
+            </Button>
           </section>
         </main>
         {recentPickerModal}
@@ -171,9 +190,9 @@ function App() {
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Starting</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Preparing your workspace</h1>
-            <p className="mt-4 leading-relaxed text-muted-foreground">
-              Loading wiki metadata and selecting the active folder.
-            </p>
+            <div className="mt-6">
+              <StartProgress step="workspace" />
+            </div>
           </section>
         </main>
         {recentPickerModal}

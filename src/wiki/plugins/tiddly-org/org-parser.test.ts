@@ -4,6 +4,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 import { orgaPatch } from "../../../build/orga-patch";
+import { findCodeBlocks } from "./babel-core";
 
 const require = createRequire(import.meta.url);
 
@@ -621,5 +622,34 @@ example text
     expect(html).toContain("Boxes [1/3]");
     expect(html).toContain("Empty [0/0] [0%]");
     expect(html).toContain("Part [1/2] of the story");
+  });
+
+  it("shows the output of a code block in a list without its results line", () => {
+    const block = "  #+begin_src sh\n  x\n  #+end_src";
+    const html = render(tw, `- Then\n${block}\n\n  #+RESULTS: foo\n  : one\n\nNext\n\n  #+RESULTS:\n\nEnd`);
+    expect(html).not.toContain("#+");
+    expect(html).toMatch(/<pre class="tiddly-org-example">one<\/pre>\s*<p>Next\s*<\/p>\s*<p>End/);
+    expect(render(tw, "#+begin_src sh\nx\n#+end_src\n\n#+RESULTS[0a1b]: foo\n: one")).not.toContain("#+");
+    expect(render(tw, "Write #+RESULTS: foo below")).toContain("Write #+RESULTS: foo below");
+  });
+
+  it("shows the code of a block as it runs", () => {
+    const note = [
+      "- item\n  #+begin_src sh\n    echo a\n      two\n  #+end_src",
+      "#+begin_src python\n\n\tif x:\n\t\ty\n\n    z\n#+end_src",
+      "#+begin_src bash\n,* head\n,#+x\n,,* two\n  ,* in\n, plain\n#+end_src",
+      "#+begin_src node\n\n#+end_src",
+      "#+begin_quote\n#+begin_src sh\nquoted\n#+end_src\n#+end_quote",
+      "#+begin_example\n#+begin_src sh\nno\n#+end_src\n#+end_example",
+      ":NOTES:\n#+begin_src sh\nin text\n#+end_src\n:END:",
+      "* H\nSCHEDULED: <2027-01-05 Tue>\n:PROPERTIES:\n:A: b\n:END:\n:NOTES:\n#+begin_src sh\nno\n#+end_src\n:END:",
+    ].join("\n\n");
+    const code: unknown[] = [];
+    JSON.stringify(tw.wiki.parseText("text/x-org", note), (_key, node) => {
+      if (node?.type === "codeblock") code.push(node.attributes.code.value);
+      return node;
+    });
+    expect(code).toHaveLength(6);
+    expect(findCodeBlocks(note, "text/x-org").map((block) => block.code)).toEqual(code);
   });
 });

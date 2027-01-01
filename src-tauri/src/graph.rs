@@ -1,17 +1,19 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Params};
+use serde::Serialize;
 
-use crate::app_core::{indexable_text, org_link_aliases};
+use crate::app_core::{indexable_text, org_link_aliases, org_words, ORG_TYPE};
 use crate::sync::store::atomic;
 use crate::TwFields;
 
 const GRAPH_SCHEMA_VERSION: i64 = 1;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNode {
     pub id: String,
     pub title: String,
@@ -19,27 +21,31 @@ pub struct GraphNode {
     pub degree: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphEdge {
     pub source: String,
     pub target: String,
     pub relation: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNetworkResponse {
     pub nodes: Vec<GraphNode>,
     pub edges: Vec<GraphEdge>,
     pub stats: GraphStats,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphStats {
     pub node_count: usize,
     pub edge_count: usize,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphNodeDetailResponse {
     pub title: String,
     pub tags: Vec<String>,
@@ -47,7 +53,8 @@ pub struct GraphNodeDetailResponse {
     pub backlinks: Vec<GraphBacklink>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GraphBacklink {
     pub title: String,
     pub snippet: String,
@@ -97,6 +104,15 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Runs a statement that a loop repeats, compiling its SQL once.
+fn execute_cached(connection: &Connection, sql: &str, params: impl Params) -> Result<(), String> {
+    connection
+        .prepare_cached(sql)
+        .and_then(|mut statement| statement.execute(params))
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
 pub fn full_reindex(
     connection: &Connection,
     wiki_root: &str,
@@ -123,47 +139,46 @@ pub fn full_reindex(
     )
     .map_err(|error| error.to_string())?;
 
-    let mut docs: BTreeMap<String, (Vec<String>, Vec<String>, String)> = BTreeMap::new();
+    let mut docs: BTreeMap<&str, (Vec<String>, HashSet<String>)> = BTreeMap::new();
     for (title, fields) in notes {
         if !is_user_note(title, fields) {
             continue;
         }
         insert_aliases(&tx, wiki_root, title, fields)?;
-        let text = indexable_text(fields);
+        insert_card_edge(&tx, wiki_root, title, fields)?;
         docs.insert(
-            title.clone(),
+            title,
             (
                 parse_tag_list(fields.get("tags")),
-                extract_bracket_links(&text).into_iter().collect(),
-                text,
+                extract_bracket_links(&indexable_text(fields)),
             ),
         );
     }
 
     for title in docs.keys() {
-        tx.execute(
+        execute_cached(
+            &tx,
             "INSERT INTO graph_nodes (wiki_root, title, node_type) VALUES (?1, ?2, 'note')",
             params![wiki_root, title],
-        )
-        .map_err(|error| error.to_string())?;
+        )?;
     }
 
-    for (title, (tags, links, _)) in &docs {
+    for (title, (tags, links)) in &docs {
         for tag in tags {
-            tx.execute(
+            execute_cached(
+                &tx,
                 "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'tag')",
                 params![wiki_root, title, tag],
-            )
-            .map_err(|error| error.to_string())?;
+            )?;
         }
         for linked in links {
             let linked = &resolve_alias(&tx, wiki_root, linked)?;
-            if docs.contains_key(linked) {
-                tx.execute(
+            if docs.contains_key(linked.as_str()) {
+                execute_cached(
+                    &tx,
                     "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'wikilink')",
                     params![wiki_root, title, linked],
-                )
-                .map_err(|error| error.to_string())?;
+                )?;
             }
         }
     }
@@ -205,6 +220,7 @@ pub fn incremental_upsert(
             )
             .map_err(|error| error.to_string())?;
 
+            insert_card_edge(tx, wiki_root, title, fields)?;
             for tag in parse_tag_list(fields.get("tags")) {
                 tx.execute(
                 "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'tag')",
@@ -427,17 +443,38 @@ pub fn node_detail(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
 
+    let mut aliases_stmt = connection
+        .prepare("SELECT alias FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2")
+        .map_err(|error| error.to_string())?;
+    let aliases = aliases_stmt
+        .query_map(params![wiki_root, title], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let org_titles: BTreeSet<&str> = notes
+        .iter()
+        .filter(|(_, fields)| fields.get("type").map(String::as_str) == Some(ORG_TYPE))
+        .map(|(note_title, _)| note_title.as_str())
+        .collect();
+    let states = text_by_title
+        .get("$:/config/tiddly-org/todo-keywords")
+        .map_or("", String::as_str);
+
     let backlinks = backlink_titles
         .into_iter()
-        .map(|backlink_title| GraphBacklink {
-            snippet: build_backlink_snippet(
-                text_by_title
-                    .get(backlink_title.as_str())
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                title,
-            ),
-            title: backlink_title,
+        .map(|backlink_title| {
+            let text = text_by_title
+                .get(backlink_title.as_str())
+                .map(String::as_str)
+                .unwrap_or_default();
+            GraphBacklink {
+                snippet: if org_titles.contains(backlink_title.as_str()) {
+                    org_backlink_snippet(text, title, &aliases, states)
+                } else {
+                    build_backlink_snippet(text, title)
+                },
+                title: backlink_title,
+            }
         })
         .collect();
 
@@ -489,15 +526,34 @@ fn insert_aliases(
     Ok(())
 }
 
+/// Joins a card of a tree to its parent, which can be saved after the card.
+fn insert_card_edge(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+) -> Result<(), String> {
+    let field = |name: &str| fields.get(name).filter(|value| !value.is_empty());
+    if let (Some(_), Some(parent)) = (field("tree-root"), field("tree-parent")) {
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'card')",
+                params![wiki_root, title, parent],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 /// The note an `id:`/`denote:` link points at; any other link is a title already.
 fn resolve_alias(connection: &Connection, wiki_root: &str, link: &str) -> Result<String, String> {
     let owner = connection
-        .query_row(
-            "SELECT title FROM graph_aliases WHERE wiki_root = ?1 AND alias = ?2",
-            params![wiki_root, link],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
+        .prepare_cached("SELECT title FROM graph_aliases WHERE wiki_root = ?1 AND alias = ?2")
+        .and_then(|mut query| {
+            query
+                .query_row(params![wiki_root, link], |row| row.get::<_, String>(0))
+                .optional()
+        })
         .map_err(|error| error.to_string())?;
     Ok(owner.unwrap_or_else(|| link.to_string()))
 }
@@ -919,10 +975,36 @@ fn build_backlink_snippet(text: &str, focused_title: &str) -> String {
             })?;
             Some(plain_words(&text[..place]).len())
         })
-        .unwrap_or(0)
-        .min(compact.len());
+        .unwrap_or(0);
+    excerpt(&compact, idx, focused_title.len())
+}
+
+/// An Org link shows its label, and may name the note by its id, so go by the link's place.
+fn org_backlink_snippet(
+    text: &str,
+    focused_title: &str,
+    aliases: &[String],
+    states: &str,
+) -> String {
+    let compact = org_words(text, states);
+    if compact.is_empty() {
+        return "No preview available.".to_string();
+    }
+    let link = text.match_indices("[[").find(|(at, _)| {
+        let target = text[at + 2..].split(']').next().unwrap_or_default();
+        target.split('#').next() == Some(focused_title) || aliases.iter().any(|a| a == target)
+    });
+    let idx = link
+        .map(|(at, _)| org_words(&text[..at], states).len())
+        .or_else(|| compact.find(focused_title))
+        .unwrap_or(0);
+    excerpt(&compact, idx, focused_title.len())
+}
+
+fn excerpt(compact: &str, idx: usize, len: usize) -> String {
+    let idx = idx.min(compact.len());
     let start = compact.floor_char_boundary(idx.saturating_sub(48));
-    let end = compact.floor_char_boundary(idx + focused_title.len() + 48);
+    let end = compact.floor_char_boundary(idx + len + 48);
     let excerpt = compact[start..end].trim();
     format!(
         "{}{}{}",
@@ -1324,6 +1406,43 @@ mod tests {
                 snippet.contains("near") && snippet.contains("after"),
                 "{snippet}"
             );
+        }
+    }
+
+    #[test]
+    fn org_backlinks_show_words_around_the_link() {
+        let conn = open_db();
+        let org = |title: &str, id: &str, text: String| {
+            let note = [
+                ("title", title),
+                ("type", "text/x-org"),
+                ("id", id),
+                ("text", &text),
+            ];
+            (title.to_string(), fields(&note))
+        };
+        let far = "word ".repeat(100);
+        let mut notes = vec![
+            org("Plan", "abc", String::new()),
+            (
+                "$:/config/tiddly-org/todo-keywords".to_string(),
+                fields(&[("text", "HOLD | DROPPED")]),
+            ),
+        ];
+        for (title, link) in [
+            ("By id", "[[id:abc][the roses]]"),
+            ("By title", "[[Plan][the roses]]"),
+        ] {
+            let text = format!("#+TITLE: x\n* HOLD [#A] {far}\nnear {link} *after*\n{far}");
+            notes.push(org(title, "", text));
+        }
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        let backlinks = node_detail(&conn, "w", "Plan", &notes).unwrap().backlinks;
+        assert_eq!(backlinks.len(), 2);
+        for found in backlinks {
+            let snippet = found.snippet;
+            assert!(snippet.contains("near the roses after word"), "{snippet}");
+            assert!(!snippet.contains("HOLD"), "{snippet}");
         }
     }
 

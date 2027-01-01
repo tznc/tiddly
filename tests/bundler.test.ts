@@ -30,6 +30,7 @@ function stubWidgetRequire() {
     if (id === "$:/core/modules/widgets/widget.js") {
       function Widget(this: unknown) {}
       Widget.prototype = {
+        document: globalThis.document,
         initialise() {},
         computeAttributes: () => ({}),
         getAttribute: () => undefined,
@@ -40,9 +41,45 @@ function stubWidgetRequire() {
       };
       return { widget: Widget };
     }
-    throw new Error(`unexpected require ${id}`);
+    return requireReact(id);
   };
 }
+
+const SHARED_REACT = "$:/plugins/tauri-shim/react.js";
+const sharedReact: Record<string, unknown> = {};
+
+const requireReact = (id: string): unknown => {
+  if (id === SHARED_REACT) return sharedReact;
+  throw new Error(`unexpected require ${id}`);
+};
+
+beforeAll(async () => {
+  new Function("exports", await readGeneratedModuleFromLooseTidOrPack(SHARED_REACT))(sharedReact);
+});
+
+describe("bundler: shared React", () => {
+  it("builds one react-dom into the page, and no development copy", async () => {
+    const html = await fs.readFile(PUBLIC_WIKI_INDEX, "utf8");
+    expect(html.match(/rendererPackageName:\s*\\*["'`]react-dom/g)).toHaveLength(1);
+    expect(html).not.toContain("validateDOMNesting");
+  });
+
+  it("builds one focus stack for the layers, besides Excalidraw's older one", async () => {
+    const html = await fs.readFile(PUBLIC_WIKI_INDEX, "utf8");
+    expect(html.match(/focusScope\.autoFocusOnMount/g)).toHaveLength(2);
+  });
+
+  it("ships it outside every plugin pack, so no plugin setting can turn it off", async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tauri-shim-react.tid"), "utf8");
+    expect(raw).toMatch(/^title: \$:\/plugins\/tauri-shim\/react\.js\n.*\nmodule-type: library\n\n/);
+    expect(Object.keys(sharedReact).slice(0, 4)).toEqual([
+      "react",
+      "react/jsx-runtime",
+      "react-dom",
+      "react-dom/client",
+    ]);
+  });
+});
 
 type WidgetBundleCase = {
   moduleTitle: string;
@@ -56,7 +93,13 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-shell/widgets",
-    browserExportKeys: ["tiddly-header", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
+    browserExportKeys: [
+      "tiddly-header",
+      "tiddly-ai-actions",
+      "tiddly-agent-board",
+      "tiddly-agent-dock",
+      "tiddly-org-off-notice",
+    ],
   },
   {
     moduleTitle: "$:/plugins/tiddly-board/board.js",
@@ -196,6 +239,7 @@ function evalWidgetBundle(
     rootWidget: { dispatchEvent: () => void };
     modules: { execute: () => unknown };
     hooks: { addHook: () => void };
+    Wiki: { parsers: object };
     wiki: {
       addTiddler: () => void;
       addEventListener: () => void;
@@ -233,6 +277,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
         rootWidget: { dispatchEvent: () => {} },
         modules: { execute: () => ({ navigator: { prototype: {} }, "action-confirm": { prototype: {} } }) },
         hooks: { addHook: () => {} },
+        Wiki: { parsers: {} },
         wiki: {
           addTiddler: () => {},
           addEventListener: () => {},
@@ -608,7 +653,8 @@ describe("bundler: tiddly-org babel", () => {
     const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel.js");
     const startup: Record<string, unknown> = {};
     const codeblock = { prototype: {} as Record<string, unknown> };
-    const require = (path: string) => (path === "$:/core/modules/widgets/codeblock.js" ? { codeblock } : {});
+    const require = (path: string) =>
+      path === "$:/core/modules/widgets/codeblock.js" ? { codeblock } : requireReact(path);
     new Function("exports", "require", "$tw", source)(startup, require, { browser: true });
     expect(startup.name).toBe("tiddly-org-babel");
     (startup.startup as () => void)();
@@ -658,6 +704,14 @@ describe("bundler: tiddly-org babel", () => {
   });
 });
 
+describe("bundler: tiddly-graph layout worker", () => {
+  it("ships the worker's code inside the graph module", async () => {
+    const code = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-graph/graph.js");
+    expect(code).toContain("new Worker(");
+    expect(code).not.toContain("__GRAPH_LAYOUT_WORKER__");
+  });
+});
+
 describe("bundler: tiddly-cite bibliography procedure", () => {
   it("ships <<bibliography>> as a global procedure inside the plugin", async () => {
     const macros = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/macros");
@@ -699,7 +753,7 @@ describe("bundler: tiddly-excalidraw editor library", () => {
     const noop2d = new Proxy({}, { get: (_target, key) => (key === "measureText" ? () => ({ width: 0 }) : () => {}) });
     HTMLCanvasElement.prototype.getContext = (() => noop2d) as unknown as typeof HTMLCanvasElement.prototype.getContext;
     const module = { exports: {} as Record<string, unknown> };
-    new Function("module", "exports", "require", body)(module, module.exports, () => ({}));
+    new Function("module", "exports", "require", body)(module, module.exports, requireReact);
     for (const key of ["mountEditor", "renderSvg", "renderPng"]) expect(typeof module.exports[key]).toBe("function");
   });
 });
@@ -751,7 +805,7 @@ describe("bundler: tiddly-cite settings", () => {
     const tw: Record<string, unknown> = { browser: true };
     const listened: string[] = [];
     const win = { addEventListener: (type: string) => listened.push(type) };
-    new Function("exports", "$tw", "window", source)(startup, tw, win);
+    new Function("exports", "require", "$tw", "window", source)(startup, requireReact, tw, win);
     expect(startup.name).toBe("tiddly-cite-settings");
     (startup.startup as () => void)();
     const commands = tw.tiddlyCmdkCommands as { id: string; label: string }[];
@@ -843,14 +897,14 @@ describe("bundler: tiddly-ui kit library", () => {
     expect(fields["module-type"]).toBe("library");
   });
 
-  it("exports React, mount and the form components without requiring anything", () => {
+  it("exports React, mount and the form components, requiring only the shared React", () => {
     const module = { exports: {} as Record<string, unknown> };
-    new Function("module", "exports", "require", body)(module, module.exports, (id: string) => {
-      throw new Error(`unexpected require ${id}`);
-    });
+    new Function("module", "exports", "require", body)(module, module.exports, requireReact);
     for (const key of ["mount", "h", "Button", "Field", "FieldLabel", "Input", "Textarea", "NativeSelect", "Dialog"]) {
       expect(module.exports[key], key).toBeDefined();
     }
-    expect(typeof (module.exports.React as { createElement?: unknown }).createElement).toBe("function");
+    expect((module.exports.React as { createElement?: unknown }).createElement).toBe(
+      (sharedReact.react as { createElement?: unknown }).createElement,
+    );
   });
 });

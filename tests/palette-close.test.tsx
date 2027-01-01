@@ -40,3 +40,30 @@ it("closes the command menu from its Close button, by click and by Enter", async
   expect(menu()).toBeNull();
   expect(list()).toBe(before);
 }, 90000);
+
+it("returns the focus on Escape, and leaves it off the old control after a note is picked", async () => {
+  render(<App />);
+  wiki = new TestWiki();
+  const { iframeWin, iframeQueries, user } = await wiki.open();
+  const opener = await iframeQueries.findByRole("button", { name: "Review view" });
+  const openPalette = async () => {
+    opener.focus();
+    await user.keyboard("{Control>}k{/Control}");
+    return within(await iframeQueries.findByRole("dialog", { name: "Command Menu" }));
+  };
+  const menu = () => iframeQueries.queryByRole("dialog", { name: "Command Menu" });
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+
+  await openPalette();
+  await user.keyboard("{Escape}");
+  await settle();
+  expect(menu()).toBeNull();
+  expect(iframeWin.document.activeElement).toBe(opener);
+
+  const palette = await openPalette();
+  await user.type(palette.getByRole("combobox"), "GettingStarted");
+  await user.click((await palette.findAllByRole("option", { name: /GettingStarted/ }))[0]);
+  await settle();
+  expect(menu()).toBeNull();
+  expect(iframeWin.document.activeElement).not.toBe(opener);
+}, 90000);

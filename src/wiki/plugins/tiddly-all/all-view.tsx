@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
@@ -7,9 +7,14 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { NoteKind } from "../components/note-type-icon";
-import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
+import { listNoteTypes, noteTypeOf } from "../lib/note-types";
+import { notePreview } from "../lib/snippet";
+import { treeOf } from "../lib/tree-family";
 import { ExportNotesButton } from "../tiddly-docs/export-dialog";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { DRAWN_STYLES } from "../lib/text-styles";
+import { isMarkdownTiddlerType } from "../shared-utils";
+import { parseTwList } from "../shared-tags";
 import {
   ALL_VIEW_TITLE,
   collectAllTags,
@@ -36,6 +41,7 @@ type AllBridge = { tw_get_tiddler: (title: string) => Promise<AllTiddlerFields> 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<AllBridge> };
 
 const SHORT_TAG_COUNT = 8;
+const PAGE_SIZE = 100;
 const CHIP_CLASS = "h-7 px-2 py-0 text-xs";
 
 const BRIDGE_MISSING_ERROR = "All view bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
@@ -62,22 +68,36 @@ let keptTags: string[] = [];
 let keptSort: AllSort = "changed";
 let keptShowAllTags = false;
 let keptScroll = 0;
+// How many rows Show more has reached, for one choice of filter and sort.
+let keptMore = { view: "", limit: PAGE_SIZE };
 const keptOpen = new Set<string>();
 
+/** How far down the page an element starts, without what is scrolled. */
+const pageTop = (element: HTMLElement | null): number =>
+  element ? element.offsetTop + pageTop(element.offsetParent as HTMLElement | null) : 0;
+
 interface AllListRowProps {
-  note: AllNoteSummary;
-  kind?: NoteType;
+  title: string;
+  /** The stored note. A change replaces it, which draws the row again. */
+  stored: ReturnType<typeof $tw.wiki.getTiddler>;
+  tree: string;
+  /** The first words of a tree card. */
+  preview: string;
+  kindName?: string;
+  kindIcon?: string;
+  kindDescription?: string;
   navigate: (title: string) => void;
 }
 
-function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
-  const [open, setOpen] = useState(() => keptOpen.has(note.title));
+// Only the values above decide what a row shows, so a change to another note leaves it alone.
+const AllListRow = memo(function AllListRow(props: AllListRowProps): ReactElement {
+  const { title, stored, tree, preview, kindName, kindIcon, kindDescription, navigate } = props;
+  const [open, setOpen] = useState(() => keptOpen.has(title));
   const [fetched, setFetched] = useState<NoteBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Never write the body back to the store: the syncer would save it over the file, and over unsaved words.
-  const stored = $tw.wiki.getTiddler(note.title);
   const loaded = stored && typeof stored.fields.text === "string" && !("_is_skinny" in stored.fields);
   const body = loaded ? bodyOf(stored.fields) : fetched;
 
@@ -86,7 +106,7 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    (async () => bodyOf(await requireAllBridge().tw_get_tiddler(note.title)))()
+    (async () => bodyOf(await requireAllBridge().tw_get_tiddler(title)))()
       .then((result) => {
         if (!cancelled) setFetched(result);
       })
@@ -100,16 +120,17 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
       cancelled = true;
     };
     // `stored` is replaced when the note changes, so a fetched body is read again.
-  }, [open, loaded, stored, note.title]);
+  }, [open, loaded, stored, title]);
 
-  const tags = note.tags.filter((tag) => !kind || !tag.startsWith("$:/"));
+  const tags = parseTwList(stored?.fields.tags).filter((tag) => !kindName || !tag.startsWith("$:/"));
+  const date = String(stored?.fields.modified ?? "").trim() || String(stored?.fields.created ?? "").trim();
 
   return (
     <Collapsible.Root
       open={open}
       onOpenChange={(next) => {
-        if (next) keptOpen.add(note.title);
-        else keptOpen.delete(note.title);
+        if (next) keptOpen.add(title);
+        else keptOpen.delete(title);
         setOpen(next);
       }}
       className="rounded-md border border-border bg-card"
@@ -129,11 +150,16 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
         <button
           type="button"
           dir="auto"
-          className="min-w-0 flex-1 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => navigate(note.title)}
+          className={`min-w-0 cursor-pointer self-stretch truncate rounded-sm px-1 py-2 text-left font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring ${tree ? "max-w-[60%]" : "flex-1"}`}
+          onClick={() => navigate(title)}
         >
-          {note.title}
+          {title}
         </button>
+        {tree && (
+          <span className="ml-1 min-w-0 flex-1 truncate text-xs text-muted-foreground">
+            {[`in ${tree}`, preview].filter(Boolean).join(" · ")}
+          </span>
+        )}
         <span className="ml-1 flex max-w-[33%] min-w-0 items-center justify-end gap-1 md:max-w-[50%]">
           {tags.slice(0, 2).map((tag, i) => (
             <Badge
@@ -158,18 +184,18 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
                 </span>
               ),
           )}
-          {kind && (
+          {kindName && (
             // The kind's name is as wide as a tag, so a phone shows its icon only.
             <span className="flex shrink-0 max-md:*:gap-0 max-md:*:text-[0px]">
-              <NoteKind type={kind} />
+              <NoteKind type={{ name: kindName, icon: kindIcon! }} />
             </span>
           )}
         </span>
       </div>
       <Collapsible.Content className="border-t border-border px-3 py-2">
         <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{note.modified || note.created}</span>
-          <Button type="button" onClick={() => navigate(note.title)}>
+          <span>{date}</span>
+          <Button type="button" onClick={() => navigate(title)}>
             Open
           </Button>
         </div>
@@ -179,15 +205,21 @@ function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
             {error}
           </div>
         ) : null}
-        {body && kind && !body.type.startsWith("text/") ? (
-          <div className="text-xs text-muted-foreground">{kind.description}</div>
+        {body && kindName && !body.type.startsWith("text/") ? (
+          <div className="text-xs text-muted-foreground">{kindDescription}</div>
         ) : body ? (
-          <WikitextPreview text={body.text} title={note.title} className="tiddly-all-body max-w-none text-sm" />
+          <WikitextPreview
+            reading
+            text={body.text}
+            type={isMarkdownTiddlerType(body) ? body.type : undefined}
+            title={title}
+            className={`tiddly-all-body max-w-none ${DRAWN_STYLES}`}
+          />
         ) : null}
       </Collapsible.Content>
     </Collapsible.Root>
   );
-}
+});
 
 interface AllListPageProps {
   navigate: (title: string) => void;
@@ -201,7 +233,11 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const [activeTags, setActiveTags] = useState(keptTags);
   const [sort, setSort] = useState(keptSort);
   const [showAllTags, setShowAllTags] = useState(keptShowAllTags);
+  const [more, setMore] = useState(keptMore);
   const sectionRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const focusRow = useRef<number | null>(null);
+  const lastShown = useRef({ view: "", title: "" });
   const scrollRestored = useRef(false);
 
   useEffect(() => {
@@ -219,21 +255,27 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
     keptTags = activeTags;
     keptSort = sort;
     keptShowAllTags = showAllTags;
-  }, [query, activeTags, sort, showAllTags]);
+    keptMore = more;
+  }, [query, activeTags, sort, showAllTags, more]);
 
   // Runs after the rows and their previews are drawn: an effect of a child runs before its parent's.
   useEffect(() => {
     const section = sectionRef.current;
     const scroller = section?.closest("main");
     if (!section || !scroller || notes.length === 0) return;
+    // Kept from the top of this page, as the notes above it can change.
+    const start = () => pageTop(section) - pageTop(scroller);
     if (!scrollRestored.current) {
       scrollRestored.current = true;
-      scroller.scrollTop = keptScroll;
+      if (keptScroll > 0) {
+        scroller.scrollTop = keptScroll + start();
+        section.dataset.keptPlace = "";
+      }
     }
     // Opening another page scrolls to the top while this one is still drawn, so the story list decides.
     const keep = (): void => {
       if (section.isConnected && $tw.wiki.getTiddlerList("$:/StoryList").includes(ALL_VIEW_TITLE)) {
-        keptScroll = scroller.scrollTop;
+        keptScroll = scroller.scrollTop - start();
       }
     };
     scroller.addEventListener("scroll", keep);
@@ -244,10 +286,39 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   const topTags = useMemo(() => new Set(mostUsedTags(notes, SHORT_TAG_COUNT)), [notes]);
   const shownTags = showAllTags ? allTags : allTags.filter((tag) => topTags.has(tag) || activeTags.includes(tag));
   const types = listNoteTypes($tw.wiki);
+  // The field takes each key at once; the list follows when React has time.
+  const listQuery = useDeferredValue(query);
+  // Sorted once for each change, so that a key in the filter only filters.
+  const sorted = useMemo(() => sortNoteSummaries(notes, sort), [notes, sort]);
   const filtered = useMemo(
-    () => sortNoteSummaries(filterNoteSummaries(notes, { query, tags: activeTags }), sort),
-    [notes, query, activeTags, sort],
+    () => filterNoteSummaries(sorted, { query: listQuery, tags: activeTags }),
+    [sorted, listQuery, activeTags],
   );
+
+  // Another filter or sort starts from the first rows again.
+  const view = JSON.stringify([listQuery, activeTags, sort]);
+  if (more.view !== view) setMore({ view, limit: PAGE_SIZE });
+  const limit = more.view === view ? more.limit : PAGE_SIZE;
+  // A change can push the last row past the limit. Keep it, with its focus and preview.
+  const last = lastShown.current;
+  const pushed = last.view === view ? filtered.findIndex((note) => note.title === last.title) : -1;
+  const shown = filtered.slice(0, pushed >= limit && pushed < limit + PAGE_SIZE ? pushed + 1 : limit);
+  useEffect(() => {
+    lastShown.current = { view, title: shown.at(-1)?.title ?? "" };
+  });
+
+  // The button that had the focus moves down or goes, so the focus goes to the title of the first new row.
+  useEffect(() => {
+    if (focusRow.current === null) return;
+    listRef.current?.children[focusRow.current]
+      ?.querySelector<HTMLElement>("button[dir]")
+      ?.focus({ preventScroll: true });
+    focusRow.current = null;
+  }, [more]);
+
+  const latestNavigate = useRef(navigate);
+  latestNavigate.current = navigate;
+  const openNote = useCallback((title: string) => latestNavigate.current(title), []);
 
   const filtering = query !== "" || activeTags.length > 0;
 
@@ -310,7 +381,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>
-          Showing {filtered.length} of {notes.length} notes
+          {filtered.length} of {notes.length} notes
         </span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <ExportNotesButton titles={filtered.map((note) => note.title)} />
@@ -327,15 +398,37 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        {filtered.map((note) => (
-          <AllListRow
-            key={note.title}
-            note={note}
-            kind={noteTypeOf(types, $tw.wiki.getTiddler(note.title)?.fields ?? {})}
-            navigate={navigate}
-          />
-        ))}
+      <div ref={listRef} className="flex flex-col gap-2">
+        {shown.map((note) => {
+          const stored = $tw.wiki.getTiddler(note.title);
+          const kind = noteTypeOf(types, stored?.fields ?? {});
+          const tree = treeOf($tw.wiki, note.title);
+          return (
+            <AllListRow
+              key={note.title}
+              title={note.title}
+              stored={stored}
+              tree={tree}
+              preview={tree ? notePreview(stored?.fields ?? {}) : ""}
+              kindName={kind?.name}
+              kindIcon={kind?.icon}
+              kindDescription={kind?.description}
+              navigate={openNote}
+            />
+          );
+        })}
+        {filtered.length > shown.length ? (
+          <Button
+            type="button"
+            className="self-center"
+            onClick={() => {
+              focusRow.current = shown.length;
+              setMore({ view, limit: shown.length + PAGE_SIZE });
+            }}
+          >
+            Show more ({filtered.length - shown.length} left)
+          </Button>
+        ) : null}
         {filtered.length === 0 ? (
           <div className="text-sm text-muted-foreground">No notes match the current filters.</div>
         ) : null}

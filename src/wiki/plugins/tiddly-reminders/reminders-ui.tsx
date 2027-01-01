@@ -1,5 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactElement,
+} from "react";
 
+import { DateField } from "../components/date-field";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -32,6 +42,7 @@ import {
   groupReminders,
   isRecurring,
   markReminderDone,
+  nextWeeklyOccurrence,
   parseStore,
   QUICK_PRESETS,
   quickPresets,
@@ -142,16 +153,39 @@ function isImeKey(e: KeyboardEvent): boolean {
   return e.nativeEvent.isComposing || e.keyCode === 229;
 }
 
-function DateError(): ReactElement {
-  return <span className="text-destructive">Pick a date and time</span>;
-}
-
 function withTime(at: string, time: string): string {
   const date = at.slice(0, 10) || toDatetimeLocalValue(new Date().toISOString()).slice(0, 10);
   return `${date}T${time}`;
 }
 
 const timeOf = (at: string) => at.slice(11, 16);
+const isInvalid = (at: string) => Number.isNaN(new Date(at).getTime());
+
+/** A date and a time, held as one `datetime-local` value. */
+function DateTimeField({ label, at, onChange }: { label: string; at: string; onChange: (at: string) => void }) {
+  return (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <div className="flex flex-wrap gap-2">
+        <DateField
+          className="min-w-44 flex-1"
+          label={label}
+          onChange={(day) => onChange(`${day}T${timeOf(at)}`)}
+          value={at.slice(0, 10)}
+        />
+        <Input
+          aria-invalid={isInvalid(at)}
+          aria-label="Time"
+          className="w-40 grow"
+          onChange={(e) => onChange(withTime(at, e.target.value))}
+          type="time"
+          value={timeOf(at)}
+        />
+      </div>
+      {isInvalid(at) && <span className="text-destructive">Pick a date and time</span>}
+    </div>
+  );
+}
 
 export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
@@ -188,6 +222,16 @@ function editorStateToSchedule(state: EditorState): ReminderSchedule {
   return { type: "weekly", time: timeOf(state.at) || "09:00", daysOfWeek: days };
 }
 
+/** "Days of week" keeps a date the user cannot see. When leaving it, a time already past moves to the next one. */
+function changeMode(state: EditorState, mode: ScheduleMode): EditorState {
+  const at = new Date(state.at);
+  const now = new Date();
+  if (state.mode !== "weekly" || !(at <= now)) return { ...state, mode };
+  const days = state.weeklyDays.size ? [...state.weeklyDays] : [0, 1, 2, 3, 4, 5, 6];
+  const next = nextWeeklyOccurrence(days, at.getHours(), at.getMinutes(), now);
+  return { ...state, mode, at: toDatetimeLocalValue(next.toISOString()) };
+}
+
 const WEEKDAY_TOGGLES = [
   { day: 0, label: "S" },
   { day: 1, label: "M" },
@@ -206,6 +250,18 @@ interface ScheduleEditorDialogProps {
   onSave: (text: string, schedule: ReminderSchedule) => void;
 }
 
+/** Times pass while a page or form stays open. Timers stop while a computer sleeps, so focus checks too. */
+function useClock(refresh: () => void): void {
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    const clock = setInterval(refresh, 30_000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      clearInterval(clock);
+    };
+  }, []);
+}
+
 export function ScheduleEditorDialog({
   open,
   initial,
@@ -214,11 +270,13 @@ export function ScheduleEditorDialog({
   onSave,
 }: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
-  const dateValue = state.mode === "weekly" ? null : state.at;
-  const dateInvalid = dateValue !== null && Number.isNaN(new Date(dateValue).getTime());
+  const dateInvalid = state.mode !== "weekly" && isInvalid(state.at);
   const noWeekday = state.mode === "weekly" && state.weeklyDays.size === 0;
   const canSave = state.text.trim() !== "" && !dateInvalid && !noWeekday;
   const save = () => onSave(state.text.trim(), editorStateToSchedule(state));
+  // The presets and their times must be from the same moment.
+  const [now, setNow] = useState(() => new Date());
+  useClock(() => setNow(new Date()));
 
   return (
     <Dialog
@@ -227,7 +285,7 @@ export function ScheduleEditorDialog({
         if (!next) onCancel();
       }}
     >
-      <DialogContent>
+      <DialogContent data-tiddly-part="reminders:form">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>Schedule a one-off reminder, or make it repeat.</DialogDescription>
@@ -249,13 +307,10 @@ export function ScheduleEditorDialog({
           />
 
           <Tabs className="gap-1 border-b border-border">
-            <TabsTrigger active={state.mode === "once"} onClick={() => setState((s) => ({ ...s, mode: "once" }))}>
+            <TabsTrigger active={state.mode === "once"} onClick={() => setState((s) => changeMode(s, "once"))}>
               Once
             </TabsTrigger>
-            <TabsTrigger
-              active={state.mode === "interval"}
-              onClick={() => setState((s) => ({ ...s, mode: "interval" }))}
-            >
+            <TabsTrigger active={state.mode === "interval"} onClick={() => setState((s) => changeMode(s, "interval"))}>
               Recurring
             </TabsTrigger>
             <TabsTrigger active={state.mode === "weekly"} onClick={() => setState((s) => ({ ...s, mode: "weekly" }))}>
@@ -264,12 +319,12 @@ export function ScheduleEditorDialog({
           </Tabs>
 
           <div className="flex flex-wrap gap-1.5">
-            {quickPresets(new Date()).map((preset) => (
+            {quickPresets(now).map((preset) => (
               <button
                 key={preset.id}
                 type="button"
                 className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent"
-                onClick={() => setState((s) => ({ ...s, ...defaultEditorState(s.text, preset.build(new Date())) }))}
+                onClick={() => setState((s) => ({ ...s, ...defaultEditorState(s.text, preset.build(now)) }))}
               >
                 {preset.label}
               </button>
@@ -277,30 +332,12 @@ export function ScheduleEditorDialog({
           </div>
 
           {state.mode === "once" && (
-            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-              Date &amp; time
-              <Input
-                type="datetime-local"
-                value={state.at}
-                aria-invalid={dateInvalid}
-                onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
-              />
-              {dateInvalid && <DateError />}
-            </label>
+            <DateTimeField at={state.at} label="Date" onChange={(at) => setState((s) => ({ ...s, at }))} />
           )}
 
           {state.mode === "interval" && (
             <div className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                Starting
-                <Input
-                  type="datetime-local"
-                  value={state.at}
-                  aria-invalid={dateInvalid}
-                  onChange={(e) => setState((s) => ({ ...s, at: e.target.value }))}
-                />
-                {dateInvalid && <DateError />}
-              </label>
+              <DateTimeField at={state.at} label="Starting" onChange={(at) => setState((s) => ({ ...s, at }))} />
               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 Every
                 <Input
@@ -527,6 +564,83 @@ function ReminderRow({
   );
 }
 
+interface QuickAddProps {
+  presets: ReturnType<typeof quickPresets>;
+  /** Set here, so that the page can empty the field once the text is saved. */
+  clearRef: MutableRefObject<() => void>;
+  onSubmit: (lines: string[], scheduleBuilder: (now: Date) => ReminderSchedule) => void;
+  onMore: (text: string) => void;
+}
+
+/** Holds the typed text, so that a key draws the field again and not the whole list. */
+function QuickAdd({ presets, clearRef, onSubmit, onMore }: QuickAddProps): ReactElement {
+  const [quickText, setQuickText] = useState("");
+  const hintId = useId();
+  clearRef.current = () => setQuickText("");
+  // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
+  // which stays reliable across environments that don't run a real layout engine.
+  const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
+  const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
+    const lines = splitLines(quickText);
+    if (lines.length > 0) onSubmit(lines, scheduleBuilder);
+  };
+  const defaultLabel = presets[0].label.toLowerCase();
+  const submitDefault = () => trySubmit(presets[0].build);
+
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <div className="flex gap-2">
+          <textarea
+            rows={quickAddRows}
+            placeholder="Remind me to…"
+            aria-describedby={hintId}
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              if (isImeKey(e)) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submitDefault();
+              }
+            }}
+            className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          />
+          <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
+            Save for {defaultLabel}
+          </Button>
+        </div>
+        <div id={hintId} className="hidden text-xs text-muted-foreground pointer-fine:block">
+          Enter saves for {defaultLabel}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {presets.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            disabled={!quickText.trim()}
+            className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() => trySubmit(preset.build)}
+          >
+            {preset.label}
+          </button>
+        ))}
+        {/* The dialog has a one-line title, so it cannot take several reminders. */}
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          disabled={splitLines(quickText).length > 1}
+          onClick={() => onMore(quickText.trim())}
+        >
+          More options…
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export interface RemindersPageProps {
   navigate: (title: string) => void;
 }
@@ -534,18 +648,17 @@ export interface RemindersPageProps {
 /** Sent on `window` when the store changes outside this page, such as from the Calendar header. */
 export const REMINDERS_CHANGED_EVENT = "tiddly-reminders:changed";
 
-type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderSchedule };
+type PendingMulti = { lines: string[]; schedule: ReminderSchedule };
 
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [version, setVersion] = useState(0);
-  const [quickText, setQuickText] = useState("");
-  const hintId = useId();
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
   const [newDraft, setNewDraft] = useState<EditorState | null>(null);
   const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
   const pageRef = useRef<HTMLDivElement>(null);
+  const clearQuickAdd = useRef(() => {});
   // The row whose checkbox takes the focus after the next render.
   const focusId = useRef<string | null>(null);
   const store = useMemo(() => readStore(), [version]);
@@ -554,22 +667,12 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   // Task deadlines in their warning window, derived from tiddler fields (not stored as reminders).
   const deadlines = useMemo(() => loadDeadlineWarnings($tw.wiki, now), [now]);
 
-  // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
-  // which stays reliable across environments that don't run a real layout engine.
-  const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
-
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
     window.addEventListener(REMINDERS_CHANGED_EVENT, refresh);
-    // Times pass while the page stays open. Timers stop while a computer sleeps, so focus checks too.
-    window.addEventListener("focus", refresh);
-    const clock = setInterval(refresh, 30_000);
-    return () => {
-      window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
-      window.removeEventListener("focus", refresh);
-      clearInterval(clock);
-    };
+    return () => window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
   }, []);
+  useClock(refresh);
 
   useEffect(() => {
     if (!focusId.current) return;
@@ -578,25 +681,25 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   }, [version]);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
-  const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
-    const lines = splitLines(quickText);
-    if (lines.length === 0) return;
+  const submitQuickAdd = (lines: string[], scheduleBuilder: (now: Date) => ReminderSchedule) => {
+    // The time the preset had when it was shown, or its label could be wrong.
+    const schedule = scheduleBuilder(now);
     if (lines.length === 1) {
-      createReminder(lines[0], scheduleBuilder(new Date()));
-      setQuickText("");
+      createReminder(lines[0], schedule);
+      clearQuickAdd.current();
       refresh();
       return;
     }
-    setPendingMulti({ lines, scheduleBuilder });
+    setPendingMulti({ lines, schedule });
   };
 
   const confirmMultiCreate = () => {
     if (!pendingMulti) return;
     for (const line of pendingMulti.lines) {
-      createReminder(line, pendingMulti.scheduleBuilder(new Date()));
+      createReminder(line, pendingMulti.schedule);
     }
     setPendingMulti(null);
-    setQuickText("");
+    clearQuickAdd.current();
     refresh();
   };
 
@@ -658,69 +761,25 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const handleSaveNew = (text: string, schedule: ReminderSchedule) => {
     createReminder(text, schedule);
     setNewDraft(null);
-    setQuickText("");
+    clearQuickAdd.current();
     refresh();
   };
 
-  const presets = quickPresets(new Date());
-  const defaultLabel = presets[0].label.toLowerCase();
-  const submitDefault = () => trySubmit(quickPresets(new Date())[0].build);
-
+  const presets = quickPresets(now);
   const activeCount = groups.overdue.length + groups.today.length;
+  const dueCount = activeCount + deadlines.filter((entry) => entry.daysDelta <= 0).length;
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
 
   return (
     <div ref={pageRef} className="mx-auto flex max-w-2xl flex-col gap-4">
-      {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
+      {dueCount > 0 && <div className="text-sm text-muted-foreground">{dueCount} due</div>}
 
-      <div className="flex flex-col gap-1">
-        <div className="flex gap-2">
-          <textarea
-            rows={quickAddRows}
-            placeholder="Remind me to…"
-            aria-describedby={hintId}
-            value={quickText}
-            onChange={(e) => setQuickText(e.target.value)}
-            onKeyDown={(e) => {
-              if (isImeKey(e)) return;
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                submitDefault();
-              }
-            }}
-            className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          />
-          <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
-            Save for {defaultLabel}
-          </Button>
-        </div>
-        <div id={hintId} className="hidden text-xs text-muted-foreground pointer-fine:block">
-          Enter saves for {defaultLabel}
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            disabled={!quickText.trim()}
-            className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-            onClick={() => trySubmit(preset.build)}
-          >
-            {preset.label}
-          </button>
-        ))}
-        {/* The dialog has a one-line title, so it cannot take several reminders. */}
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-7 px-2 text-xs"
-          disabled={splitLines(quickText).length > 1}
-          onClick={() => setNewDraft(defaultEditorState(quickText.trim()))}
-        >
-          More options…
-        </Button>
-      </div>
+      <QuickAdd
+        presets={presets}
+        clearRef={clearQuickAdd}
+        onSubmit={submitQuickAdd}
+        onMore={(text) => setNewDraft(defaultEditorState(text))}
+      />
 
       {deadlines.length > 0 && (
         <div className="flex flex-col gap-1.5" data-tiddly-part="reminders:deadlines">

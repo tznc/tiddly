@@ -49,6 +49,6 @@ describe("Embed in a Markdown note", () => {
     expect(tw.wiki.getTiddler("Host")?.fields.text).toBe(text);
 
     await user.click(note.getByRole("button", { name: "Other" }));
-    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Host", "Other"]));
+    await waitFor(() => expect(tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Other", "Host"]));
   });
 });

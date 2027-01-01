@@ -5,7 +5,7 @@ import { createTree, insertChild, renameNode, ROOT_ID, treeToTiddlerPatches } fr
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
 import { REFERENCE_TAG } from "../tiddly-cite/config";
 import { snapshotFields, snapshotTitle } from "../tiddly-pdf/region-core";
-import { addedLabel, listInboxTitles, type InboxWiki, whenLabel } from "./inbox-core";
+import { addedLabel, listInboxTitles, type InboxWiki, savePickedTags, tagProblem, whenLabel } from "./inbox-core";
 
 const wikiOf = (tiddlers: Record<string, Record<string, unknown>>): InboxWiki => ({
   getTiddler: (title) => (tiddlers[title] ? { fields: tiddlers[title] } : undefined),
@@ -70,6 +70,17 @@ describe("listInboxTitles", () => {
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
   });
 
+  it("leaves the cards of a tree out, unless the user put one in or its tree is gone", () => {
+    const card = (title: string, root: string, more = {}) => ({ title, "tree-root": root, ...more });
+    const wiki = wikiOf({
+      Trip: { title: "Trip", tags: "$:/tags/TreeRoot" },
+      "Trip/Card 1": card("Trip/Card 1", "Trip"),
+      "Trip/Card 2": card("Trip/Card 2", "Trip", { tag: "inbox" }),
+      "Lost/Card 1": card("Lost/Card 1", "Lost"),
+    });
+    expect(listInboxTitles(wiki)).toEqual(["Lost/Card 1", "Trip", "Trip/Card 2"].sort());
+  });
+
   it("leaves only the empty lines of an outline out", () => {
     let tree = insertChild(createTree(), ROOT_ID, "Untitled");
     tree = renameNode(tree, "Untitled", "call the bank");
@@ -91,6 +102,22 @@ describe("listInboxTitles", () => {
   it("keeps an app-made note that was put in the inbox", () => {
     const wiki = wikiOf({ "2026-12-26": { title: "2026-12-26", tags: "Journal", tag: "inbox" } });
     expect(listInboxTitles(wiki)).toEqual(["2026-12-26"]);
+  });
+});
+
+describe("savePickedTags", () => {
+  it("keeps a tag with brackets that the note already has", () => {
+    const fields = { tags: "[[[x] y]] herbs", tag: "inbox" };
+    expect(savePickedTags(fields, new Set(["[x] y", "herbs", "garden"])).tags).toBe("[[[x] y]] herbs garden");
+  });
+});
+
+describe("tagProblem", () => {
+  it("says why a name cannot be a tag", () => {
+    expect(tagProblem("$:/tags/Macro")).toBe("Names that start with “$:/” belong to the app.");
+    expect(tagProblem("a]] b")).toBe("A tag cannot hold these brackets.");
+    expect(tagProblem("garden")).toBeUndefined();
+    expect(tagProblem("[x] y")).toBeUndefined();
   });
 });
 

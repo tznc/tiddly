@@ -2,7 +2,7 @@ import { type ReactElement, useEffect, useState } from "react";
 import { Button } from "../components/ui/button";
 import type { Draft, DraftStatus } from "./drafts";
 
-const BUTTON_LABELS: Record<Exclude<DraftStatus, "on">, string> = {
+const BUTTON_LABELS: Record<Exclude<DraftStatus, "on" | "kit">, string> = {
   draft: "Turn on",
   review: "Turn on",
   off: "Turn on",
@@ -15,6 +15,7 @@ const STATUS_LABELS: Record<DraftStatus, string> = {
   off: "Off",
   edited: "Needs update",
   on: "On",
+  kit: "Needs UI kit",
 };
 
 /** How the workshop names a plugin's status. */
@@ -40,6 +41,7 @@ export const TurnOn = ({
   useEffect(() => setError(null), [draft]);
   const current = status(draft);
   if (current === "on") return <span className="px-2 text-sm text-success">On</span>;
+  if (current === "kit") return <span className="text-sm text-muted-foreground">{reason ?? statusLabel("kit")}</span>;
   return (
     <>
       {error && (

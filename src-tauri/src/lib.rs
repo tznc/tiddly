@@ -32,6 +32,7 @@ pub mod ai_turns;
 mod anki;
 mod app_core;
 mod babel;
+mod babel_driver;
 mod babel_trust;
 mod browser;
 pub mod catalog;
@@ -48,6 +49,7 @@ mod leaving;
 #[cfg(desktop)]
 mod note_window;
 mod pdf_writeback;
+mod pipe_tables;
 pub mod plugin_guide;
 mod publish;
 mod rag;
@@ -348,6 +350,23 @@ fn get_shared_app_state(
 ) -> AppResult<SharedAppState> {
     let label = window_label_from_invoke(window_label);
     host.snapshot_for_window(&label)
+}
+
+/// Long enough for the wiki page to load, since indexing holds the lock that its commands need.
+const INDEX_AFTER: StdDuration = StdDuration::from_secs(5);
+
+/// Indexes the wiki that the app started on. A search or a look at the graph before then does it.
+fn index_after_start(app: AppHandle) {
+    thread::spawn(move || {
+        thread::sleep(INDEX_AFTER);
+        let host = app.state::<AppHost>();
+        let Ok(mut core) = host.core.lock() else {
+            return;
+        };
+        if core.has_unindexed_wikis() {
+            let _ = core.indexed_connection();
+        }
+    });
 }
 
 /// Shows the folder picker. `Ok(None)` means the user closed it.
@@ -1894,6 +1913,9 @@ fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<Bab
         .map_err(|error| error.to_string())?
         .connection()?;
     babel_trust::set_enabled(&connection, enabled)?;
+    if !enabled {
+        babel_driver::SESSIONS.end_all();
+    }
     Ok(BabelSettings { enabled })
 }
 
@@ -2565,7 +2587,7 @@ fn graph_index_status(
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         store.wiki_root().display().to_string()
     };
-    let connection = core.connection()?;
+    let connection = core.indexed_connection()?;
     let status = graph::status(&connection, &wiki_root)?;
     Ok(GraphIndexStatus {
         ready: status.ready,
@@ -2616,7 +2638,7 @@ fn graph_network(
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         store.wiki_root().display().to_string()
     };
-    let connection = core.connection()?;
+    let connection = core.indexed_connection()?;
     let graph = graph::network(&connection, &wiki_root)?;
     Ok(GraphNetworkResponse {
         nodes: graph
@@ -2660,7 +2682,7 @@ fn graph_node_detail(
             store.note_snapshot(),
         )
     };
-    let connection = core.connection()?;
+    let connection = core.indexed_connection()?;
     let detail = graph::node_detail(&connection, &wiki_root, &title, &notes)?;
     Ok(GraphNodeDetailResponse {
         title: detail.title,
@@ -2910,10 +2932,6 @@ pub fn run() {
                 sync: Mutex::default(),
                 secrets,
             });
-            #[cfg(desktop)]
-            for window in app.webview_windows().values() {
-                zoom::restore(window.as_ref());
-            }
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
             let handle = app.handle().clone();
@@ -2928,12 +2946,17 @@ pub fn run() {
                 }
                 Err(error) => eprintln!("[tiddly] agent tool channel unavailable: {error}"),
             }
+            // Only now, because a page can call commands as soon as it loads.
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+            }
             #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
                 app.set_menu(menu)?;
             }
             spawn_workflow_scheduler(app.handle().clone());
+            index_after_start(app.handle().clone());
             #[cfg(desktop)]
             spawn_wiki_watcher(app.handle().clone());
             Ok(())
@@ -3300,8 +3323,13 @@ pub fn run() {
     #[cfg(feature = "e2e")]
     let builder = e2e::register(builder);
     builder
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                babel_driver::SESSIONS.end_all();
+            }
+        });
 }
 
 #[cfg(desktop)]
@@ -3494,6 +3522,21 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    /// Tauri opens a window with `create: true` before `setup` runs. On Android its page
+    /// then calls commands from another thread, before `AppHost` exists.
+    #[test]
+    fn setup_opens_the_windows_itself() {
+        for config in [
+            include_str!("../tauri.conf.json"),
+            include_str!("../tauri.macos.conf.json"),
+        ] {
+            let config: serde_json::Value = serde_json::from_str(config).unwrap();
+            for window in config["app"]["windows"].as_array().unwrap() {
+                assert_eq!(window["create"], false);
+            }
+        }
+    }
 
     #[test]
     fn an_import_records_all_its_notes_in_one_transaction() {

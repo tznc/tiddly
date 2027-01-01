@@ -65,6 +65,22 @@ describe("workshop frame", () => {
     expect(document.getElementById("wiki")?.style.display).toBe("none");
   });
 
+  it("lets the plugin load nothing from the network, and says what it stopped", async () => {
+    const policies = [...document.querySelectorAll<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]')];
+    expect(policies.map(({ content }) => content)).toEqual([
+      "default-src 'unsafe-inline' 'unsafe-eval' data: blob:; font-src 'self' data:",
+    ]);
+    await show("export default () => <p>One</p>;");
+    const blocked = (blockedURI: string) =>
+      document.dispatchEvent(Object.assign(new Event("securitypolicyviolation"), { blockedURI }));
+    blocked("https://api.example.com/books");
+    blocked("https://api.example.com/books");
+    blocked("inline");
+    expect(logs()).toMatchObject([
+      { level: "warn", text: "The preview blocked https://api.example.com/books. “Allow network” lets it load." },
+    ]);
+  });
+
   it("shows the plugin, then swaps in an edit without a reload", async () => {
     await show("export default () => <h1>One</h1>;");
     expect(page().textContent).toBe("One");

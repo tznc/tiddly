@@ -63,6 +63,30 @@ it("captures the top bar's save status and the wiki switcher menu", async () => 
   wiki.disposeWikiShellIframe();
 }, 60000);
 
+it("captures Rename wiki… and its dialog", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, user } = await wiki.open();
+  await user.click(iframeDoc.querySelector(".tb-title") as HTMLButtonElement);
+  await iframeQueries.findByRole("button", { name: "New sub-wiki…" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-11-rename-item",
+    viewport: { width: 1280, height: 400 },
+    expectations: ['Below the divider, "Rename wiki…" comes first, then "New sub-wiki…".'],
+  });
+  await user.click(iframeQueries.getByRole("button", { name: "Rename wiki…" }));
+  await iframeQueries.findByRole("dialog", { name: "Rename wiki" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-12-rename-dialog",
+    viewport: { width: 1280, height: 500 },
+    expectations: [
+      'A centered dialog titled "Rename wiki" has a Name field that holds the current name.',
+      '"Cancel" and "Rename" sit at the bottom right.',
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
 it("captures the save status on a phone", async () => {
   render(<App />);
   const wiki = new TestWiki();
@@ -79,6 +103,63 @@ it("captures the save status on a phone", async () => {
     ],
   });
 
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures the sync status and the account's wikis", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+  const show = async (status: string, icon: string) => {
+    iframeWin.postMessage({ type: "tiddly:save-state", state: { status, icon } }, "*");
+    await iframeQueries.findByRole("button", { name: `Sync: ${status}` });
+  };
+
+  await show("Synced", "synced");
+  iframeWin.postMessage(
+    {
+      type: "tiddly:wiki-list",
+      activeId: "1",
+      wikis: [
+        { id: "local-1", name: "Recipes" },
+        { id: "1", name: "My wiki", account: true },
+        { id: "2", name: "testing123123", account: true },
+      ],
+    },
+    "*",
+  );
+  await user.click(iframeDoc.querySelector(".tb-title") as HTMLButtonElement);
+  await iframeQueries.findByRole("button", { name: "testing123123" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-08-account-wikis",
+    viewport: { width: 1280, height: 400 },
+    expectations: [
+      'The menu lists "Recipes", the open wiki (highlighted) and "testing123123", and has no "Delete wiki…".',
+      'A "Synced" button with a cloud and a check sits left of Graph at the right end of the top bar.',
+    ],
+  });
+  await user.click(iframeDoc.querySelector(".tb-title") as HTMLButtonElement);
+
+  await show("Sync paused", "stopped");
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-09-sync-paused-narrow",
+    viewport: { width: 768, height: 300 },
+    expectations: ['"Sync paused" with a crossed-out cloud fits in the top bar, and nothing overlaps or is cut off.'],
+  });
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures the sync status on a phone", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin } = await wiki.open({ phone: true });
+  iframeWin.postMessage({ type: "tiddly:save-state", state: { status: "Synced", icon: "synced" } }, "*");
+  await iframeQueries.findByRole("button", { name: "Sync: Synced" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-10-synced-phone",
+    viewport: { width: 390, height: 844 },
+    expectations: ["The top bar stays one row, with a cloud icon (no text) before Graph, and nothing is cut off."],
+  });
   wiki.disposeWikiShellIframe();
 }, 60000);
 

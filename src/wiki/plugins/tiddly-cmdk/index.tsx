@@ -11,7 +11,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { Command, useCommandState } from "cmdk";
 import { Search } from "lucide-react";
-import { buildSearchEntries, matchRank, recentTitles } from "./search-entries";
+import { buildSearchEntries, matchingEntries, recentTitles, titlesFirst, type SearchEntry } from "./search-entries";
 import { notePreview } from "../lib/snippet";
 import { treeOf } from "../lib/tree-family";
 import { parseTwList } from "../shared-tags";
@@ -20,6 +20,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { NoteKind } from "../components/note-type-icon";
+import { currentNote } from "../lib/note-view";
 import {
   listNoteTypes,
   NEW_NOTE_EVENT,
@@ -100,12 +101,15 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   const chosen = useRef("");
   // True while cmdk handles a key or the pointer: it also changes the selection by itself.
   const picking = useRef(false);
-  const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
-  const recent = useMemo(() => recentTitles($tw.wiki), [open]);
+  // A row can open another note, so the focus must not go back to where the menu was opened.
+  const ran = useRef(false);
+  // Read at each opening. A closed palette reads and matches nothing.
+  const entries = useMemo(() => (open ? buildSearchEntries($tw.wiki) : []), [open]);
+  const recent = useMemo(() => (open ? recentTitles($tw.wiki) : []), [open]);
 
-  // Registered commands act on the tiddler at the top of the story (as the Inspector shows).
+  // Registered commands act on the current note (as the Inspector shows).
   const target = useMemo(() => {
-    const top = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const top = currentNote($tw.wiki as unknown as Parameters<typeof currentNote>[0]);
     return top && !top.startsWith("$:/") ? top : "";
   }, [open]);
   const [pending, setPending] = useState<PaletteCommand | null>(null);
@@ -193,31 +197,21 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   }, [open, searchQuery, pending]);
 
   const lowered = query.trim().toLowerCase();
-  const lexicalResults = lowered
-    ? entries.filter((entry) => {
-        return (
-          entry.title.toLowerCase().includes(lowered) ||
-          entry.text.toLowerCase().includes(lowered) ||
-          matchRank(lowered, entry) > 0
-        );
-      })
-    : entries;
-
   const inTitle = (note: { title: string }) => Number(note.title.toLowerCase().includes(lowered));
   const tagsOf = useMemo(() => new Map(entries.map((entry) => [entry.title, entry.tags])), [entries]);
-  // Every word in the title, then in title and tags, then the rest; the rest keep title matches first.
-  const byWords = ({ title }: { title: string }) =>
-    Math.max(1, matchRank(lowered, { title, tags: tagsOf.get(title) ?? [], text: "" }));
-  const titlesFirst = <T extends { title: string }>(notes: T[]) =>
-    [...notes].sort((a, b) => byWords(b) - byWords(a) || inTitle(b) - inTitle(a));
+  // One key renders the palette several times; match the notes once. With nothing typed,
+  // the recent notes come first and are not listed again.
+  const [lexicalResults, visibleLexical] = useMemo(() => {
+    const found = lowered ? matchingEntries(entries, lowered) : entries;
+    const others: SearchEntry[] = lowered ? found : found.filter((note) => !recent.includes(note.title));
+    return [found, titlesFirst(others, lowered, (note) => note.tags, NOTE_LIMIT)];
+  }, [entries, lowered, recent]);
   // Until the search for the typed text returns, list its title and text matches.
-  const visibleSemantic = semanticQuery === query.trim() ? titlesFirst(semanticResults.slice(0, NOTE_LIMIT)) : [];
-  // With nothing typed, the recent notes come first and are not listed again.
+  const visibleSemantic =
+    semanticQuery === query.trim()
+      ? titlesFirst(semanticResults.slice(0, NOTE_LIMIT), lowered, (note) => tagsOf.get(note.title) ?? [], NOTE_LIMIT)
+      : [];
   const visibleRecent = lowered ? [] : recent;
-  const visibleLexical = titlesFirst(lexicalResults.filter((note) => !visibleRecent.includes(note.title))).slice(
-    0,
-    NOTE_LIMIT,
-  );
   const visibleNotes: { title: string; snippet?: string }[] =
     visibleSemantic.length > 0 ? visibleSemantic : visibleLexical;
   const listedTitles = new Set(visibleNotes.map((note) => note.title));
@@ -305,6 +299,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
   }, [open, rowValues, selected]);
 
   const closeAndReset = () => {
+    ran.current = true;
     setOpen(false);
     setQuery("");
     setPending(null);
@@ -399,7 +394,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     // The text of such a note is data, not words.
     const preview = /^(application|image|audio|video)\//.test(String(fields.type ?? ""))
       ? ""
-      : notePreview({ type: fields.type, text: excerpt || fields.text });
+      : // An excerpt can be all markup, such as an Org title line.
+        (excerpt && notePreview({ type: fields.type, text: excerpt })) || notePreview(fields);
     const tree = treeOf($tw.wiki, title);
     const tags = parseTwList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
     return (
@@ -461,7 +457,14 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     >
       <DialogContent
         className="p-0 outline-none"
-        onPointerDownOutside={closeAndReset}
+        onPointerDownOutside={() => {
+          closeAndReset();
+          ran.current = false;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (ran.current) event.preventDefault();
+          ran.current = false;
+        }}
         onKeyDown={() => (picking.current = false)}
         onPointerMove={() => (picking.current = false)}
       >
@@ -572,7 +575,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
             )}
             {(pending || searched) && (
               <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
-                No results found.
+                {pending?.emptyText?.() ?? "No results found."}
               </Command.Empty>
             )}
           </Command.List>

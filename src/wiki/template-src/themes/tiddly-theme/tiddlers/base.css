@@ -112,6 +112,12 @@ a {
   color: var(--destructive);
 }
 
+/* The row that the focus moves to when its neighbour goes. */
+.tiddly-trash-table tr:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 .tiddly-trash-table td:first-child {
   padding-right: 8px;
 }
@@ -162,6 +168,13 @@ a {
   outline: none;
 }
 
+/* iOS zooms the page to a field with smaller text. */
+@media (pointer: coarse) {
+  .tiddly-trash-manager input[type="search"] {
+    font-size: 16px;
+  }
+}
+
 .tiddly-trash-manager input[type="search"]::placeholder {
   color: var(--muted-foreground);
 }
@@ -169,6 +182,14 @@ a {
 .tiddly-trash-manager input[type="search"]:focus-visible {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+.tiddly-trash-damaged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 /* A trashed note's first words and tags, under its title. */
@@ -193,11 +214,22 @@ a {
 .tiddly-trash-preview > .tiddly-trash-preview-tags {
   flex: none;
   max-width: 60%;
+  white-space: normal;
+}
+
+.tiddly-trash-preview > .tiddly-trash-preview-match {
+  flex: none;
+  max-width: 60%;
 }
 
 .tiddly-trash-preview-tags > span {
   display: inline-block;
-  margin-right: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+  margin: 0 4px 2px 0;
   padding: 0 6px;
   border-radius: 4px;
   background: var(--muted);
@@ -210,8 +242,46 @@ a {
   }
 }
 
-/* On a phone the tags would leave the words no room, so they go below. */
+/* A phone has no room for columns: each row is a list item, with the date under the words and the tags. */
 @media (max-width: 639px) {
+  .tiddly-trash-table,
+  .tiddly-trash-table tbody {
+    display: block;
+  }
+
+  .tiddly-trash-table thead {
+    display: none;
+  }
+
+  .tiddly-trash-table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
+    align-items: center;
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .tiddly-trash-table td {
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tiddly-trash-table td:is(:first-child, :last-child) {
+    grid-row: 1 / span 2;
+  }
+
+  .tiddly-trash-table td:nth-child(3) {
+    grid-area: 2 / 2;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--muted-foreground);
+  }
+
+  .tiddly-trash-table td:nth-child(3)::before {
+    content: "Trashed: ";
+  }
+
   .tiddly-trash-preview {
     flex-wrap: wrap;
   }
@@ -220,8 +290,9 @@ a {
     flex: 1 0 100%;
   }
 
-  .tiddly-trash-preview > .tiddly-trash-preview-tags {
+  .tiddly-trash-preview > :is(.tiddly-trash-preview-tags, .tiddly-trash-preview-match) {
     max-width: 100%;
+    white-space: normal;
   }
 }
 

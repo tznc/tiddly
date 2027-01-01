@@ -54,6 +54,7 @@ class BibliographyWidget extends BaseWidget {
     const reference = this.getAttribute("entry", "");
     if (reference) {
       this.titles = [reference];
+      container.setAttribute("data-groups", JSON.stringify([[{ key: reference.replace(/^@/, "") }]]));
       const html = cached(reference);
       if (html) show([html]);
       return;
@@ -61,6 +62,8 @@ class BibliographyWidget extends BaseWidget {
     const filter = this.getAttribute("filter", "");
     this.titles = filter ? wiki.filterTiddlers(filter, this) : [this.getVariable("currentTiddler")];
     const groups = bibliographyGroups(this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""));
+    // Exports read a filtered list here (tiddly-docs/citations.ts).
+    if (filter) container.setAttribute("data-groups", JSON.stringify(groups));
     if (groups.length === 0) return;
 
     const showCached = () => {

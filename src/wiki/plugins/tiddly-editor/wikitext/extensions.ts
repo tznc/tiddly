@@ -7,6 +7,7 @@ import {
   Superscript,
   Subscript,
   Highlight,
+  Entity,
 } from "./nodes/structural";
 import { HtmlBlock } from "./nodes/htmlBlock";
 import { WidgetBlock } from "./nodes/widgetBlock";
@@ -46,6 +47,7 @@ export function wikitextExtensions(tiddlerTitle: string) {
     Superscript,
     Subscript,
     Highlight,
+    Entity,
     HtmlBlock,
     WidgetBlock,
     MacroCallBlock.configure({ tiddlerTitle }),

@@ -11,6 +11,7 @@
  */
 
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -48,16 +49,18 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { orgEnabled } from "../tiddly-org/enabled";
-import { type FieldPatch, isDoneKeyword, TODO_FIELD } from "../tiddly-org/org-core";
+import { type FieldPatch, isDoneKeyword, TODO_FIELD, type TodoSequence } from "../tiddly-org/org-core";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "../tiddly-org/todo-actions";
 import { followRename } from "../lib/follow-rename";
 import { stashNotes } from "../lib/stash-notes";
+import { writeStore } from "../lib/trash-store";
 import { cardsOf } from "../lib/tree-family";
-import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
+import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
+  Story: new () => { navigateTiddler(title: string): void };
   rootWidget?: { dispatchEvent?: (event: Record<string, unknown>) => void };
   utils: {
     each<T>(
@@ -68,6 +71,7 @@ declare const $tw: {
     stringifyList(values: string[]): string;
   };
   wiki: {
+    addToHistory(title: string): void;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
     renameTiddler(from: string, to: string, options: Record<string, boolean>): void;
@@ -86,9 +90,8 @@ declare const $tw: {
 };
 
 /** Org progress cookie (`[1/3]`) for a bullet with checkboxes or task-state children. */
-function rowCookie(id: string, childIds: string[]): string | undefined {
+function rowCookie(id: string, childIds: string[], seq: TodoSequence): string | undefined {
   const text = $tw.wiki.getTiddlerText(id, "");
-  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
   const children = childIds.map((child) => $tw.wiki.getTiddler(child)?.fields ?? {});
   const progress = progressFor(text, children, seq);
   return progress.total > 0 ? formatCookie(progress, cookieKind(id, text)) : undefined;
@@ -236,29 +239,17 @@ function trashRemovedPages(removedIds: string[]): void {
     removedIds,
     tiddlerFieldsToSerializable,
   );
-  wiki.addTiddler(
-    new $tw.Tiddler(wiki.getTiddler(TRASH_STORE_TITLE), {
-      title: TRASH_STORE_TITLE,
-      type: "application/json",
-      text: serializeStore(store),
-    }),
-  );
+  writeStore(wiki, store);
   for (const title of removed) wiki.deleteTiddler(title);
 }
 
-const STORY_LIST_TITLE = "$:/StoryList";
-
 // A plain `tm-navigate` dispatch only bubbles to listeners on its own widget's ancestor
 // chain; a React component mounted outside TW's widget tree (like this one) has no such
-// ancestor to bubble to. Prepending the title to $:/StoryList directly is the same
-// mechanism tiddly-trash's restore flow uses to open a tiddler from outside the tree.
-function navigateTo(title: string): void {
-  const wiki = $tw.wiki;
-  const list = wiki.getTiddlerList(STORY_LIST_TITLE).filter((t) => t !== title);
-  wiki.addTiddler(
-    new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }),
-  );
-}
+// ancestor to bubble to. A Story opens the tiddler as the story's navigator would.
+const navigateTo = (title: string) => {
+  new $tw.Story().navigateTiddler(title);
+  $tw.wiki.addToHistory(title);
+};
 
 /** A new line's note is "Untitled" or "Untitled 2" until it is named; the line itself shows empty. */
 export const UNNAMED = /^Untitled( \d+)?$/;
@@ -354,7 +345,8 @@ interface BulletRowProps {
   onOpen: (id: string) => void;
 }
 
-function BulletRow(props: BulletRowProps): ReactElement {
+/** Memoized: every prop is a plain value or a stable callback, so only a changed line is drawn again. */
+const BulletRow = memo(function BulletRow(props: BulletRowProps): ReactElement {
   const {
     id,
     depth,
@@ -501,7 +493,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
       )}
     </div>
   );
-}
+});
 
 export interface OutlineViewProps {
   rootTitle: string;
@@ -515,6 +507,8 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
   const [tree, setTree] = useState<BulletTree>(() => loadTree(rootTitle));
   const treeRef = useRef(tree);
   treeRef.current = tree;
+  const drawnTreeRef = useRef(tree);
+  drawnTreeRef.current = tree;
   const focusRequestRef = useRef<FocusRequest | null>(null);
   const inputsRef = useRef<Map<string, HTMLInputElement>>(new Map());
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -551,6 +545,11 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
   }, []);
 
   const rows = useMemo(() => getVisibleFlatList(tree, ROOT_ID), [tree]);
+  // Read by the key handler, which must keep its identity for the rows to skip a draw.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const onExitRef = useRef(onExit);
+  onExitRef.current = onExit;
 
   useLayoutEffect(() => {
     const request = focusRequestRef.current;
@@ -635,8 +634,14 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
 
   const handleKeyDown = useCallback(
     (id: string, draft: string, commit: () => string | undefined, event: KeyboardEvent<HTMLInputElement>) => {
+      const rows = rowsRef.current;
+      const onExit = onExitRef.current;
       const input = event.currentTarget;
       const index = rows.findIndex((row) => row.id === id);
+      // For a key that may change nothing: its request would wait, and take the focus from another line later.
+      const keepFocus = (line: string) => {
+        if (treeRef.current !== drawnTreeRef.current) focusRequestRef.current = { id: line };
+      };
 
       // Modifier-key combos are checked before their plain-key counterparts below --
       // `event.key === "Enter"` alone would otherwise match Ctrl/Cmd+Enter too.
@@ -680,7 +685,7 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
         } else {
           applyMutation((t) => indentNode(t, committedId));
         }
-        focusRequestRef.current = { id: committedId };
+        keepFocus(committedId);
         return;
       }
 
@@ -732,19 +737,21 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
       if (event.altKey && event.key === "ArrowUp") {
         event.preventDefault();
         applyMutation((t) => moveNodeUp(t, id));
-        focusRequestRef.current = { id };
+        keepFocus(id);
         return;
       }
 
       if (event.altKey && event.key === "ArrowDown") {
         event.preventDefault();
         applyMutation((t) => moveNodeDown(t, id));
-        focusRequestRef.current = { id };
+        keepFocus(id);
         return;
       }
     },
-    [rows, applyMutation, freshTitle, rootTitle, onExit],
+    [applyMutation, freshTitle, rootTitle],
   );
+
+  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
 
   return (
     <div ref={containerRef} className="tiddly-outline-block" contentEditable={false}>
@@ -760,7 +767,7 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
               done={node.done}
               collapsed={node.collapsed}
               hasChildren={node.children.length > 0}
-              cookie={rowCookie(row.id, node.children)}
+              cookie={rowCookie(row.id, node.children, seq)}
               registerInput={registerInput}
               onCommitRename={handleCommitRename}
               onKeyDown={handleKeyDown}

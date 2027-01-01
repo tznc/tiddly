@@ -154,6 +154,7 @@ fn change_round_trips_through_bytes() {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -179,6 +180,7 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
             text: Some(vec![0, 1, 2, 255]),
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         },
     };
     let bytes = change.to_bytes();
@@ -214,4 +216,18 @@ fn a_put_with_a_field_this_version_does_not_know_still_parses() {
     assert!(
         matches!(change.op, Op::Put { ref fields, .. } if fields.get("tags") == Some(&Some("x".to_string())))
     );
+}
+
+#[test]
+fn a_full_counter_moves_the_clock_on_a_millisecond() {
+    let full = Hlc {
+        wall_ms: 10,
+        counter: u32::MAX,
+        device: device(2),
+    };
+    let mut clock = HlcClock::new(device(1));
+    clock.observe(full, 0);
+    assert!(clock.last() > full);
+    let observed = clock.last();
+    assert!(clock.now(5) > observed);
 }

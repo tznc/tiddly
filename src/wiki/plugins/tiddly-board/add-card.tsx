@@ -14,45 +14,61 @@ interface AddCardProps {
   /** The board's own title, which is not offered as a card. */
   board: string;
   wiki: { filterTiddlers(filter: string): string[] };
+  /** The titles of the board's cards, which are not offered again. */
+  onBoard: string[];
   /** Returns what went wrong, or null. */
   onAdd: (title: string) => string | null;
+  /** Set on the button that Enter in this note's title goes to. */
+  titleNext?: string;
 }
 
 /** "Add card": type to find a note, or create one with that title. */
-export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
+export function AddCard({ board, wiki, onBoard, onAdd, titleNext }: AddCardProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  /** The row that the arrow keys went to; null until they do. */
+  /** The row that the arrow keys or the mouse went to; null until they do. */
   const [moved, setMoved] = useState<number | null>(null);
   const [problem, setProblem] = useState("");
   const [added, setAdded] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  /** The mouse picked the active row, so the list must not scroll from under it. */
+  const pointed = useRef(false);
   /** Escape closes the field and puts the focus back on the button. */
   const escaped = useRef(false);
   const typed = text.replace(/\s+/g, " ").trim();
 
   const titles = open ? wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]") : [];
   const needle = typed.toLowerCase();
+  // The card that the typed title reads like, unless it is exactly the title of another note.
+  const exact = text.trim();
+  const already =
+    needle && (onBoard.includes(exact) || !titles.includes(exact))
+      ? (onBoard.find((title) => title === exact) ?? onBoard.find((title) => titleKey(title) === needle))
+      : undefined;
   const findOptions = () => {
     if (!needle) return [];
     const keyed = titles.map((title) => ({ title, key: titleKey(title) }));
-    const found = keyed.filter(({ title, key }) => title !== board && key.includes(needle));
+    const found = keyed.filter(({ title, key }) => title !== board && !onBoard.includes(title) && key.includes(needle));
     const rank = ({ title, key }: (typeof keyed)[number]) =>
       title === text.trim() ? -1 : key === needle ? 0 : key.startsWith(needle) ? 1 : 2;
     found.sort((a, b) => rank(a) - rank(b));
     const existing = found.slice(0, SUGGESTIONS).map(({ title }) => ({ title, isNew: false }));
     // Titles that differ only in case would be the same file on most disks.
-    const taken = keyed.some(({ key }) => key === needle);
+    const taken = already !== undefined || keyed.some(({ key }) => key === needle);
     return taken ? existing : [...existing, { title: typed, isNew: true }];
   };
   const options = findOptions();
   // Enter takes a note only if its title starts with what was typed, and otherwise creates one.
   const startsAsTyped = options[0] && titleKey(options[0].title).startsWith(needle);
-  const active = moved ?? (startsAsTyped ? 0 : options.findIndex((option) => option.isNew));
+  const active = moved ?? (already ? -1 : startsAsTyped ? 0 : options.findIndex((option) => option.isNew));
 
   // The list scrolls to the highlighted row. scrollIntoView would move the page too.
   useLayoutEffect(() => {
+    if (pointed.current) {
+      pointed.current = false;
+      return;
+    }
     const box = list.current;
     const row = box?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!box || !row) return;
@@ -61,7 +77,10 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
       row.offsetTop + row.offsetHeight - box.clientHeight,
     );
   }, [active, typed]);
-  const message = problem || (needle === titleKey(board) ? "A board cannot be a card on itself." : "");
+  const message =
+    problem ||
+    (needle === titleKey(board) ? "A board cannot be a card on itself." : "") ||
+    (already ? `“${already}” is already on this board.` : "");
 
   const pick = (title: string | undefined) => {
     if (!title) return;
@@ -83,7 +102,8 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
     return (
       <Button
         autoFocus={escaped.current}
-        className="w-full justify-start gap-1 px-2 py-1 text-muted-foreground"
+        className="w-full justify-start gap-1 px-2 py-1 text-muted-foreground pointer-coarse:min-h-(--control-h)"
+        data-title-next={titleNext}
         onClick={() => {
           escaped.current = false;
           setOpen(true);
@@ -98,6 +118,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   }
   return (
     <div
+      className="px-0.5"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) close();
       }}
@@ -108,7 +129,8 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
         aria-expanded={options.length > 0}
         aria-label="Card title"
         autoFocus
-        className="h-8 text-sm"
+        // The field looks like a card in the column above it.
+        className="h-11.5 border-border bg-card px-2 text-[14px] font-medium leading-snug text-card-foreground shadow-sm placeholder:font-normal focus-visible:ring-2 focus-visible:ring-ring md:text-[14px] dark:bg-card"
         onChange={(event) => {
           setText(event.target.value);
           setMoved(null);
@@ -130,7 +152,7 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
             close();
           }
         }}
-        placeholder="Find a note or type a new title"
+        placeholder="Find or create a note"
         role="combobox"
         value={text}
       />
@@ -138,11 +160,20 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
         {options.map((option, index) => (
           <div
             aria-selected={index === active}
-            className={cn("cursor-pointer break-words rounded-sm px-2 py-1 text-sm", index === active && "bg-accent")}
+            className={cn(
+              "cursor-pointer break-words rounded-sm px-2 py-1 text-sm pointer-coarse:py-[calc((var(--control-h)-1.25rem)/2)]",
+              index === active && "bg-accent",
+            )}
             id={`${id}-${index}`}
             key={`${option.isNew}${option.title}`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => pick(option.title)}
+            // Not mouseenter, which a list sends when it scrolls or redraws under a resting mouse.
+            onMouseMove={() => {
+              if (index === active) return;
+              pointed.current = true;
+              setMoved(index);
+            }}
             role="option"
           >
             {option.isNew ? `Create “${option.title}”` : option.title}

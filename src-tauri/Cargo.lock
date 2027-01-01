@@ -6663,7 +6663,7 @@ dependencies = [
 
 [[package]]
 name = "tiddly"
-version = "0.1.1"
+version = "0.1.5"
 dependencies = [
  "base64 0.22.1",
  "block2",
@@ -8095,8 +8095,7 @@ dependencies = [
 [[package]]
 name = "weavon-pdf"
 version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5a97fb8958f53df3ce9e7b9a2b62e0bd0c8b8699affef6b72499805a5aa7657"
+source = "git+https://github.com/Ziinc/weavon?rev=d1f3e2c95095d20dfefd710f42409c7b370ed56d#d1f3e2c95095d20dfefd710f42409c7b370ed56d"
 dependencies = [
  "flate2",
  "weavon-align",

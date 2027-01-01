@@ -20,15 +20,19 @@ const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 /** Commands from Settings > Plugins. An approval is only good with the key that signed it. */
 const PLUGIN_CHOICES = new Set(["approve_plugin", "set_plugin_disabled"]);
 
+type Part = "files" | "approval" | "db";
+
 /** What to keep after a successful command: writes change the folder and
  * outbox; sync commands can also pull tiddlers. */
-const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
-  if (PLUGIN_CHOICES.has(cmd)) {
-    return { files: core.exportFiles?.(), approval: core.exportApprovalKey?.(), db: core.exportDb?.() };
-  }
-  return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
-    ? { files: core.exportFiles?.(), db: core.exportDb?.() }
-    : undefined;
+const changedBy = (cmd: string): Part[] => {
+  if (PLUGIN_CHOICES.has(cmd)) return ["files", "approval", "db"];
+  return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status") ? ["files", "db"] : [];
+};
+
+const read = (core: WasmCore, part: Part): SavedWiki => {
+  if (part === "files") return { files: core.exportFiles?.() };
+  if (part === "approval") return { approval: core.exportApprovalKey?.() };
+  return { db: core.exportDb?.() };
 };
 
 /** The device keys in `after` that differ from `before`, as JSON; a removed key is null. */
@@ -75,6 +79,8 @@ export const serveCore = (
   let core: Promise<WasmCore> | undefined;
   let deleted = false;
   let unsaved: SavedWiki = {};
+  /** Changed parts that are not in `unsaved` yet. */
+  const unread = new Set<Part>();
   /** The device keys as this tab last loaded or saved them. */
   let keys = "{}";
   const keysOf = (loaded: WasmCore) => loaded.exportSecrets?.() ?? "{}";
@@ -141,11 +147,14 @@ export const serveCore = (
         await saveKeys(loaded).catch((failure) => console.error("[tiddly] could not save the device keys", failure));
         throw error;
       }
-      const saved = toSave(loaded, cmd);
-      if (!saved && cmd !== SAVE_AGAIN && keysOf(loaded) === keys) return { id, result };
-      unsaved = { ...unsaved, ...saved };
+      const changed = changedBy(cmd);
+      if (!changed.length && cmd !== SAVE_AGAIN && keysOf(loaded) === keys) return { id, result };
+      for (const part of changed) unread.add(part);
       try {
         await saveKeys(loaded);
+        // Reading the wiki can fail too, so it counts as not saved.
+        for (const part of unread) unsaved = { ...unsaved, ...read(loaded, part) };
+        unread.clear();
         await save(unsaved);
         unsaved = {};
         return { id, result, wiki: "saved" };

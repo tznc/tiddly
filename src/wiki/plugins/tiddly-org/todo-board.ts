@@ -16,8 +16,8 @@ export const TODO_ITEMS_FILTER = "[has[todo]!is[system]!has[draft.of]]";
 
 const priorityRank = (card: TodoCard) => (card.priority ? card.priority.charCodeAt(0) : 0x7f);
 
-/** What the card reads: the heading's own title, or the note's. */
-export const cardName = ({ title, heading }: TodoCard): string => heading?.path[heading.path.length - 1] ?? title;
+/** What cards sort by: the heading's own title, or the note's. */
+const cardName = ({ title, heading }: TodoCard): string => heading?.path[heading.path.length - 1] ?? title;
 
 export const buildTodoBoard = (
   items: { title: string; fields: Fields }[],

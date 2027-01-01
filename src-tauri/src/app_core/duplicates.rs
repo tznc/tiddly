@@ -2,13 +2,13 @@
 //! everything in it; a different one left by a format switch moves to `<wiki>/conflicts`.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     path::{Path, PathBuf},
 };
 
 use super::{
-    is_note_file, markdown, meta_path, remove_note_files, AppResult, StoredTiddler, WikiStore,
+    is_note_file, markdown, meta_path, org, remove_note_files, AppResult, StoredTiddler, WikiStore,
 };
 
 impl WikiStore {
@@ -99,7 +99,8 @@ impl WikiStore {
     }
 
     /// The newest file decides the format. Among files of that format the shortest name wins
-    /// (`Note.tid`, not `Note (conflicted copy).tid`), whatever their dates or order on disk.
+    /// (`Note.tid`, not `Note (conflicted copy).tid`), then the one in the fewest folders,
+    /// whatever their dates or order on disk.
     fn shown_index(&self, files: &[StoredTiddler]) -> usize {
         let modified = |path: &Path| self.fs.metadata(path).ok().map(|meta| meta.modified);
         let format = files
@@ -109,7 +110,10 @@ impl WikiStore {
         let name_len = |path: &Path| path.file_name().map(OsStr::len);
         (0..files.len())
             .filter(|&index| files[index].path.extension() == format)
-            .min_by_key(|&index| (name_len(&files[index].path), &files[index].path))
+            .min_by_key(|&index| {
+                let path = &files[index].path;
+                (name_len(path), path.components().count(), path)
+            })
             .unwrap_or(0)
     }
 
@@ -129,7 +133,7 @@ impl WikiStore {
             let holds_all = other.fields.iter().all(|(name, value)| {
                 name == "revision" || name == "modified" || shown.fields.get(name) == Some(value)
             });
-            if holds_all {
+            if holds_all && self.header_is_whole(&other.path) {
                 if remove_note_files(self.fs.as_ref(), &other.path).is_ok() {
                     eprintln!("[tiddly] removed {path}, a copy of {kept}");
                     return;
@@ -145,6 +149,30 @@ impl WikiStore {
         self.hidden_files.push(format!(
             "Two files are titled \"{title}\". Tiddly shows {kept}. It does not show {path}."
         ));
+    }
+
+    /// Whether every header line of a note file was read as a field. A line without a colon and
+    /// all but the last of a repeated name are not, so they are only in the file.
+    fn header_is_whole(&self, path: &Path) -> bool {
+        let header = if markdown::is_markdown_path(path) {
+            meta_path(path)
+        } else {
+            path.to_path_buf()
+        };
+        if org::is_org_path(path) || !self.fs.exists(&header) {
+            return true;
+        }
+        let Ok(contents) = self.fs.read_to_string(&header) else {
+            return false;
+        };
+        let mut names = BTreeSet::from(["text"]); // the body replaces a `text` line
+        contents
+            .lines()
+            .take_while(|line| !line.is_empty())
+            .all(|line| {
+                line.split_once(':')
+                    .is_some_and(|(name, _)| names.insert(name))
+            })
     }
 
     /// Moves a note file, and its `.meta`, to a free name in the conflicts folder.
@@ -259,6 +287,41 @@ mod tests {
         store.reload_from_disk().unwrap();
         assert_eq!(store.get_tiddler("Note").unwrap()["text"], "body");
         assert_eq!(store.file_warnings().join("\n"), warnings);
+    }
+
+    #[test]
+    fn a_header_line_that_the_app_cannot_keep_saves_the_leftover() {
+        for header in [
+            "title: Note\na line typed by hand",
+            "title: Note\ntags: b\ntags: a",
+            "title: Note\ntext: typed",
+        ] {
+            let temp = tempdir().unwrap();
+            let leftover = format!("{header}\n\nbody");
+            put(&temp, "Note.tid", &leftover, 600);
+            put(&temp, "Note.md", "body", 60);
+            put(&temp, "Note.md.meta", META, 60);
+            open(&temp);
+            assert_eq!(read(&temp, "conflicts/Note.tid"), leftover);
+        }
+
+        let temp = tempdir().unwrap();
+        let meta = format!("{META}a line typed by hand\n");
+        put(&temp, "Note.md", "body", 600);
+        put(&temp, "Note.md.meta", &meta, 600);
+        put(&temp, "Note.tid", TID, 60);
+        open(&temp);
+        assert_eq!(read(&temp, "conflicts/Note.md.meta"), meta);
+    }
+
+    #[test]
+    fn a_copy_in_a_subfolder_is_not_shown_in_place_of_the_note() {
+        let temp = tempdir().unwrap();
+        put(&temp, "Backup/Note.tid", "title: Note\n\nbackup", 60);
+        put(&temp, "Note.tid", TID, 600);
+        let (_, text, warnings) = open(&temp);
+        assert_eq!(text, "body");
+        assert!(warnings.contains("does not show tiddlers/Backup/Note.tid"));
     }
 
     #[test]

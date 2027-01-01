@@ -273,15 +273,12 @@ impl SyncSession {
         }
         match self.remote()?.begin_round(wiki_id) {
             Ok(open_until) => {
-                self.rounds.started(wiki_id, open_until);
+                self.rounds.started(wiki_id, open_until.is_some());
                 Ok(())
             }
-            Err(SyncError::RateLimited(next_at)) => {
-                if let Some(at) = next_at {
-                    self.rounds.limited(at);
-                }
-                Err(SyncError::RateLimited(next_at))
-            }
+            Err(SyncError::RateLimited(next_at)) => Err(SyncError::RateLimited(
+                next_at.map(|at| self.rounds.limited(at)),
+            )),
             Err(e) => Err(e),
         }
     }
@@ -312,6 +309,13 @@ impl SyncSession {
             &auth.api_key,
             &auth.access_token,
         ))
+    }
+
+    /// [`Self::remote`] for a round that [`Self::begin_round`] opened.
+    pub fn round_remote(&self, wiki_id: Uuid) -> Result<SupabaseRemote, SyncError> {
+        let mut remote = self.remote()?;
+        remote.free_round = !self.rounds.is_paid(wiki_id);
+        Ok(remote)
     }
 
     fn user_id(&self) -> Result<Uuid, SyncError> {
