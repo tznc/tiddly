@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(29);
 
 -- a1 owns the wikis and pays; a2 is invited as an editor; a3 is a stranger. One device each.
 insert into auth.users (id, email, email_confirmed_at)
@@ -54,8 +54,12 @@ select results_eq('select version, signed_by, members, signature from public.wik
 select results_eq('select key_version, signed_by, signature from public.wiki_key_signatures',
   $$ values (1, pg_temp.u(1), pg_temp.b(1, 64)) $$, 'its first key signature is stored');
 
-select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor', pg_temp.b(3, 64));
-select is((select signature from public.wiki_invites), pg_temp.b(3, 64), 'an invite keeps its signature');
+select throws_ok($$ select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor',
+    null, pg_temp.b(3, 64)) $$, '23514', null, 'a signed invite needs a nonce');
+select public.invite_signed_wiki_member((select signed from t), 'u2@signed.test', 'editor',
+  pg_temp.b(10, 16), pg_temp.b(3, 64));
+select results_eq('select nonce, signature from public.wiki_invites',
+  $$ values (pg_temp.b(10, 16), pg_temp.b(3, 64)) $$, 'an invite keeps its nonce and signature');
 
 select pg_temp.act_as(pg_temp.u(2));
 select public.accept_wiki_invite(id) from public.my_wiki_invites();
@@ -77,6 +81,10 @@ select lives_ok($$ select public.sign_wiki_members((select signed from t), 3, '\
 select pg_temp.act_as(pg_temp.u(2));
 select throws_ok($$ select public.sign_wiki_members((select signed from t), 4, '\x04', pg_temp.b(5, 64)) $$,
   '42501', 'only owners can sign the member list', 'an editor cannot store a list');
+select throws_ok($$ select public.invite_signed_wiki_member((select signed from t), 'u3@signed.test', 'editor',
+    pg_temp.b(10, 16), pg_temp.b(3, 64)) $$, '42501', 'only owners can invite', 'an editor cannot store an invite');
+select is((select count(*) from public.wiki_member_lists) + (select count(*) from public.wiki_key_signatures),
+  2::bigint, 'a member reads both tables');
 select public.rotate_signed_wiki_key((select signed from t), 2, 0, array[pg_temp.dev(1), pg_temp.dev(2)],
   array['\x21', '\x22']::bytea[], '\x99', pg_temp.b(6, 64));
 select lives_ok('select pg_temp.commit()', 'a signed rotation passes the checks');
@@ -89,6 +97,9 @@ select is((select count(*) from public.wiki_member_lists) + (select count(*) fro
 select pg_temp.act_as(pg_temp.u(1));
 select throws_ok('delete from public.wiki_member_lists', '42501', null, 'nobody writes lists directly');
 select throws_ok('delete from public.wiki_key_signatures', '42501', null, 'nobody writes key signatures directly');
+select throws_ok($$ update public.wiki_member_lists set version = 9 $$, '42501', null, 'nobody edits lists directly');
+select throws_ok($$ insert into public.wiki_key_signatures values ((select signed from t), 9, pg_temp.u(1), pg_temp.b(1, 64)) $$,
+  '42501', null, 'nobody adds key signatures directly');
 
 select throws_ok($$ select public.rotate_wiki_key((select signed from t), 3, 0, array[pg_temp.dev(1), pg_temp.dev(2)],
     array['\x31', '\x32']::bytea[], '\x99'); select pg_temp.commit() $$,

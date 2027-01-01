@@ -24,7 +24,12 @@ create table public.wiki_key_signatures (
   primary key (wiki_id, key_version)
 );
 
-alter table public.wiki_invites add column signature bytea check (octet_length(signature) = 64);
+-- The nonce makes each invite's signature unique. Clients add only an invite
+-- that the owner's current member list still names.
+alter table public.wiki_invites
+  add column nonce bytea check (octet_length(nonce) = 16),
+  add column signature bytea check (octet_length(signature) = 64),
+  add check ((nonce is null) = (signature is null));
 
 alter table public.wiki_member_lists enable row level security;
 alter table public.wiki_key_signatures enable row level security;
@@ -153,7 +158,13 @@ begin
 end;
 $$;
 
-create function public.invite_signed_wiki_member(p_wiki_id uuid, p_email text, p_role text, p_signature bytea)
+create function public.invite_signed_wiki_member(
+  p_wiki_id uuid,
+  p_email text,
+  p_role text,
+  p_nonce bytea,
+  p_signature bytea
+)
 returns uuid
 language plpgsql
 security definer
@@ -162,7 +173,7 @@ as $$
 declare
   v_id uuid := public.invite_wiki_member(p_wiki_id, p_email, p_role);
 begin
-  update public.wiki_invites set signature = p_signature where id = v_id;
+  update public.wiki_invites set nonce = p_nonce, signature = p_signature where id = v_id;
   return v_id;
 end;
 $$;
