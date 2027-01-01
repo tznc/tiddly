@@ -119,6 +119,18 @@ function formatNextDue(due: Date, now: Date): string {
   return `${day}, ${due.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
+/** Says that a tick turned `reminder` into `next`. `onUndo` runs after Undo puts `reminder` back. */
+export function showDoneNotice(reminder: ReminderV1, next: ReminderV1, now: Date, onUndo: () => void): void {
+  const undo = () => {
+    // An edit, a deletion or another tick since this one wins over Undo.
+    if (JSON.stringify(readStore().items[reminder.id]) !== JSON.stringify(next)) return;
+    writeStore(upsertReminder(readStore(), reminder));
+    onUndo();
+  };
+  const due = isRecurring(reminder.schedule) ? `. Next: ${formatNextDue(computeDueDate(next, now), now)}` : "";
+  showNotice({ text: `Done: ${reminder.text}${due}`, action: { label: "Undo", run: undo } });
+}
+
 const BUCKET_LABELS: Record<ReminderBucket, string> = {
   overdue: "Overdue",
   today: "Today",
@@ -716,15 +728,10 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     const next = markReminderDone(reminder, now);
     writeStore(upsertReminder(readStore(), next));
     refresh();
-    const undo = () => {
-      // An edit, a deletion or another tick since this one wins over Undo.
-      if (JSON.stringify(readStore().items[reminder.id]) !== JSON.stringify(next)) return;
+    showDoneNotice(reminder, next, now, () => {
       focusId.current = reminder.id;
-      writeStore(upsertReminder(readStore(), reminder));
       refresh();
-    };
-    const due = isRecurring(reminder.schedule) ? `. Next: ${formatNextDue(computeDueDate(next, now), now)}` : "";
-    showNotice({ text: `Done: ${reminder.text}${due}`, action: { label: "Undo", run: undo } });
+    });
   };
 
   const handleSnooze = (reminder: ReminderV1, until: string) => {

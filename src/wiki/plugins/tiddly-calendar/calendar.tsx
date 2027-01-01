@@ -38,7 +38,7 @@ import {
   restoreReminder,
   upsertReminder,
 } from "../tiddly-reminders/reminders-core";
-import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
+import { defaultEditorState, ScheduleEditorDialog, showDoneNotice } from "../tiddly-reminders/reminders-ui";
 
 const REMINDERS_TAB_TITLE = "$:/plugins/tiddly-reminders/ui/CalendarReminders";
 
@@ -656,9 +656,12 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder = store.items[id];
     if (!reminder) return;
-    const next = reminder.done ? restoreReminder(reminder) : markReminderDone(reminder, new Date());
+    const now = new Date();
+    const next = reminder.done ? restoreReminder(reminder) : markReminderDone(reminder, now);
+    const refresh = () => setRefreshToken((token) => token + 1);
     wiki.writeReminders(upsertReminder(store, next));
-    setRefreshToken((token) => token + 1);
+    refresh();
+    if (!reminder.done) showDoneNotice(reminder, next, now, refresh);
   };
 
   const openReminderItem = (item: CalendarItem) => {
