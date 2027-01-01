@@ -87,10 +87,6 @@ import {
   subwikiMoveTiddler as ipcSubwikiMoveTiddler,
   subwikiRename as ipcSubwikiRename,
   subwikiSwitch as ipcSubwikiSwitch,
-  terminalKill as ipcTerminalKill,
-  terminalResize as ipcTerminalResize,
-  terminalSpawn as ipcTerminalSpawn,
-  terminalWrite as ipcTerminalWrite,
   twDeleteTiddler as ipcTwDeleteTiddler,
   twGetSkinnyTiddlers as ipcTwGetSkinnyTiddlers,
   twGetStatus as ipcTwGetStatus,
@@ -103,7 +99,6 @@ import {
   zoteroCayw as ipcZoteroCayw,
   zoteroSearch as ipcZoteroSearch,
   zoteroStatus as ipcZoteroStatus,
-  type AgentProvider,
   type AiProvider,
   type AiProviderStatus,
   type AiKeyStatus,
@@ -142,7 +137,6 @@ import {
   type SemanticSearchResponse,
   type SubwikiListResponse,
   type SubwikiRecord,
-  type TerminalSessionInfo,
   type TwFields,
   type TwPutTiddlerResult,
   type TwStatus,
@@ -157,7 +151,6 @@ import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
-  AgentProvider,
   AnkiCard,
   AnkiDeck,
   AnkiRating,
@@ -186,22 +179,12 @@ export type {
   SemanticSearchResult,
   SubwikiListResponse,
   SubwikiRecord,
-  TerminalSessionInfo,
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
   ZoteroStatus,
 } from "../lib/api";
-
-export interface TerminalOutputPayload {
-  sessionId: string;
-  data: string;
-}
-
-export interface TerminalExitPayload {
-  sessionId: string;
-}
 
 export interface WorkflowRunEventPayload {
   wikiId: string;
@@ -278,7 +261,7 @@ export interface TauriBridge {
   workflow_history: (title?: string, limit?: number) => Promise<WorkflowRunRecord[]>;
   /**
    * Subscribes to the background scheduler's `workflow-run-completed` event (fired after
-   * every auto-triggered run, on interval/daily/onSave), same pattern as {@link terminal_subscribe}:
+   * every auto-triggered run, on interval/daily/onSave), same pattern as {@link ai_subscribe}:
    * the iframe has no Tauri IPC of its own, so this proxies the outer shell's own listener.
    * Returns an unsubscribe function.
    */
@@ -326,7 +309,7 @@ export interface TauriBridge {
   browser_send: typeof browserSend;
   browser_snapshot: typeof browserSnapshot;
   browser_close: typeof browserClose;
-  /** Proxies the shell's `browser-event` listener, like {@link terminal_subscribe}. */
+  /** Proxies the shell's `browser-event` listener, like {@link workflow_subscribe}. */
   browser_subscribe: (handler: (event: BrowserEvent) => void) => () => void;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
   calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
@@ -339,20 +322,6 @@ export interface TauriBridge {
   docs_render: (request: DocRequest, target: string) => Promise<string>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
   docs_save_data: (target: string, data: string, folder: string, fileStem: string) => Promise<DocExportResult>;
-  terminal_spawn: (provider: AgentProvider, cwd: string, cols: number, rows: number) => Promise<TerminalSessionInfo>;
-  terminal_write: (sessionId: string, data: string) => Promise<void>;
-  terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
-  terminal_kill: (sessionId: string) => Promise<void>;
-  /**
-   * Registers output/exit callbacks against the outer shell's own `terminal-output` /
-   * `terminal-exit` Tauri event listeners -- the wiki iframe has no Tauri IPC of its
-   * own, so it can't call `listen()` directly. The listeners are set up once, lazily,
-   * on first subscription. Returns an unsubscribe function.
-   */
-  terminal_subscribe: (
-    onOutput: (payload: TerminalOutputPayload) => void,
-    onExit: (payload: TerminalExitPayload) => void,
-  ) => () => void;
   /** Headless run of the user's coding-agent CLI (e.g. `claude -p`) in `request.cwd`. */
   ai_run: (request: AiRunRequest) => Promise<{ runId: string }>;
   ai_cancel: (runId: string) => Promise<void>;
@@ -364,24 +333,8 @@ export interface TauriBridge {
   ai_test_connection: (provider: ByokProvider) => Promise<string[]>;
   ai_usage: () => Promise<AiUsage>;
   ai_hosted_models: () => Promise<HostedModel[]>;
-  /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link terminal_subscribe}. */
+  /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link workflow_subscribe}. */
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
-}
-
-const terminalOutputHandlers = new Set<(payload: TerminalOutputPayload) => void>();
-const terminalExitHandlers = new Set<(payload: TerminalExitPayload) => void>();
-let terminalListenersReady: Promise<void> | null = null;
-
-function ensureTerminalListeners(): void {
-  if (terminalListenersReady) return;
-  terminalListenersReady = Promise.all([
-    listen<TerminalOutputPayload>("terminal-output", (event) => {
-      terminalOutputHandlers.forEach((handler) => handler(event.payload));
-    }),
-    listen<TerminalExitPayload>("terminal-exit", (event) => {
-      terminalExitHandlers.forEach((handler) => handler(event.payload));
-    }),
-  ]).then(() => undefined);
 }
 
 const aiEventHandlers = new Set<(payload: AiEventPayload) => void>();
@@ -612,19 +565,6 @@ export const bridge: TauriBridge = {
   docs_render: (request, target) => ipcDocsRender(request, target),
   docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
   docs_save_data: (target, data, folder, fileStem) => ipcDocsSaveData(target, data, folder, fileStem),
-  terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
-  terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
-  terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
-  terminal_kill: (sessionId) => ipcTerminalKill(sessionId),
-  terminal_subscribe: (onOutput, onExit) => {
-    ensureTerminalListeners();
-    terminalOutputHandlers.add(onOutput);
-    terminalExitHandlers.add(onExit);
-    return () => {
-      terminalOutputHandlers.delete(onOutput);
-      terminalExitHandlers.delete(onExit);
-    };
-  },
   ai_run: (request) => ipcAiRun(request),
   ai_cancel: (runId) => ipcAiCancel(runId),
   ai_provider_status: (provider) => ipcAiProviderStatus(provider),
