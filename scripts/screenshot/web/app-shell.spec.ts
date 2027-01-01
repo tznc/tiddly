@@ -91,7 +91,7 @@ test("app-shell: a link to an account wiki asks a signed-out visitor to sign in"
   await capture(page, {
     name: `app-shell-05-wiki-link-signed-out-${info.project.name}`,
     expectations: [
-      'The page says "Sign in to open alice/thesis" with one button, "Continue with Google", and no site navbar.',
+      'The page says "Sign in to open alice/thesis" with one button, "Continue with Google" with the Google icon on white, and no site navbar.',
     ],
   });
 });

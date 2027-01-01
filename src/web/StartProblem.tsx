@@ -1,9 +1,9 @@
 // What the web app shows in place of the wiki when it cannot open it in this tab.
 import { Loader2Icon } from "lucide-react";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ComponentType, type ReactNode, useState, useSyncExternalStore } from "react";
 import { Button } from "../components/button";
 
-type Action = { label: string; run: () => unknown };
+type Action = { label: string; icon?: ComponentType; run: () => unknown };
 
 export type Problem = { title: string; text: string; action: Action; other?: Action };
 
@@ -43,7 +43,11 @@ const StartProblem = ({ title, text, action, other }: Problem) => {
       disabled={running !== null}
       onClick={() => start(choice)}
     >
-      {running?.label === choice.label && <Loader2Icon aria-hidden className="animate-spin motion-reduce:hidden" />}
+      {running?.label === choice.label ? (
+        <Loader2Icon aria-hidden className="animate-spin motion-reduce:hidden" />
+      ) : (
+        choice.icon && <choice.icon />
+      )}
       {choice.label}
     </Button>
   );
