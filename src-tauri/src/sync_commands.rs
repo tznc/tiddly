@@ -151,11 +151,7 @@ fn account(state: &AppHost) -> SyncResult<Uuid> {
     Ok(lock(&state.sync)?.user_id()?)
 }
 
-fn changed_while_asked() -> SyncCommandError {
-    "The account or wiki changed while you were asked. Nothing was done."
-        .to_string()
-        .into()
-}
+const CHANGED: &str = "The account or wiki changed while you were asked. Nothing was done.";
 
 fn approve_link(state: &AppHost, code: &str) -> CommandResult<()> {
     let code = LinkCode::parse(code)
@@ -172,7 +168,7 @@ fn approve_link(state: &AppHost, code: &str) -> CommandResult<()> {
     )?;
     let mut session = lock(&state.sync)?;
     if session.user_id().map_err(SyncCommandError::from)? != user {
-        return Err(changed_while_asked().into());
+        return Err(SyncCommandError::from(CHANGED.to_string()).into());
     }
     Ok(session
         .approve_link(&state.secrets, &code)
@@ -243,7 +239,7 @@ fn confirm_identity(
     )?;
     let mut session = lock(&state.sync)?;
     if session.user_id().map_err(SyncCommandError::from)? != user {
-        return Err(changed_while_asked().into());
+        return Err(SyncCommandError::from(CHANGED.to_string()).into());
     }
     Ok(session
         .confirm_identity(&state.secrets, user_id, &now)
@@ -258,11 +254,8 @@ fn person_name(state: &AppHost, label: &str, user_id: Uuid) -> String {
         let remote = lock(&state.sync)?.remote()?;
         let members = remote.fetch_member_directory(wiki_id).unwrap_or_default();
         if let Some(m) = members.into_iter().find(|m| m.user_id == user_id) {
-            return Ok(Some(format!(
-                "{} ({})",
-                one_line(&m.email),
-                one_line(&m.display_name)
-            )));
+            let (email, name) = (one_line(&m.email), one_line(&m.display_name));
+            return Ok(Some(format!("{email} ({name})")));
         }
         let invites = remote.fetch_wiki_invites(wiki_id)?;
         Ok(invites
@@ -390,11 +383,8 @@ fn invite(state: &AppHost, label: &str, email: &str, role: &str) -> CommandResul
         _ => return Err(SyncCommandError::from("Unknown role.".to_string()).into()),
     };
     // The dialog must show the whole address as it is sent, so no shortening.
-    if email.len() > 254
-        || email
-            .chars()
-            .any(|c| !c.is_ascii_graphic() && !c.is_alphanumeric())
-    {
+    let odd = |c: char| !c.is_ascii_graphic() && !c.is_alphanumeric();
+    if email.len() > 254 || email.chars().any(odd) {
         return Err(SyncCommandError::from("Enter one email address.".to_string()).into());
     }
     let wiki_id = linked_wiki_id(state, label)?;
@@ -414,7 +404,7 @@ fn invite(state: &AppHost, label: &str, email: &str, role: &str) -> CommandResul
         "Send invite",
     )?;
     if linked_wiki_id(state, label)? != wiki_id || account(state)? != user {
-        return Err(changed_while_asked().into());
+        return Err(SyncCommandError::from(CHANGED.to_string()).into());
     }
     Ok(lock(&state.sync)?
         .remote()
@@ -665,9 +655,8 @@ mod tests {
     use crate::confirm::Confirmer;
     use crate::sync::crypto::WikiKey;
     use crate::sync::identity::{wrap_for_device, DeviceKeys, IdentityKey};
-    use crate::sync::session::{
-        store_local_keys, FileSecretStore, LocalKeys, SecretStore, SyncSession,
-    };
+    use crate::sync::session::SecretStore;
+    use crate::sync::session::{store_local_keys, FileSecretStore, LocalKeys, SyncSession};
     use crate::sync::supabase::bytea;
     use crate::{AppCore, CoreLock, PlatformMode};
 

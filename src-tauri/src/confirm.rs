@@ -4,7 +4,6 @@
 use std::sync::Mutex;
 
 use tauri::AppHandle;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// Error of a command the user did not agree to. The shell stays quiet about it.
 const DECLINED: &str = "declined: Nothing was changed, because you did not confirm.";
@@ -27,30 +26,7 @@ impl Confirmer {
 
     /// Asks in a system dialog. Not for the main thread: it waits for the answer.
     pub fn native(app: AppHandle) -> Self {
-        Self::new(move |message, ok| {
-            // GTK reads the message as a printf format.
-            #[cfg(target_os = "linux")]
-            let message = message.replace('%', "%%");
-            let dialog = app
-                .dialog()
-                .message(message)
-                .title("Tiddly")
-                .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    ok.to_string(),
-                    "Cancel".to_string(),
-                ));
-            #[cfg(desktop)]
-            let dialog = {
-                use tauri::Manager;
-                let mut windows = app.webview_windows().into_values();
-                match windows.find(|window| window.is_focused().unwrap_or(false)) {
-                    Some(window) => dialog.parent(&window),
-                    None => dialog,
-                }
-            };
-            dialog.blocking_show()
-        })
+        Self::new(move |message, ok| ask(&app, message, ok))
     }
 
     /// An error unless the user agrees. Only one dialog is open at a time, so a
@@ -65,6 +41,38 @@ impl Confirmer {
             Err(DECLINED.into())
         }
     }
+}
+
+/// Cancel comes first, so it has the focus: a plugin can open the dialog while the user
+/// types, and Enter or Space must not agree. This needs rfd itself, because the dialog
+/// plugin takes a closed dialog for the second button. So does rfd's async dialog on Linux.
+#[cfg(desktop)]
+fn ask(app: &AppHandle, message: &str, ok: &str) -> bool {
+    use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+    use tauri::Manager;
+
+    // GTK reads the message as a printf format.
+    #[cfg(target_os = "linux")]
+    let message = &message.replace('%', "%%");
+    let mut dialog = MessageDialog::new()
+        .set_title("Tiddly")
+        .set_description(message)
+        .set_level(MessageLevel::Warning)
+        .set_buttons(MessageButtons::OkCancelCustom("Cancel".into(), ok.into()));
+    let mut windows = app.webview_windows().into_values();
+    if let Some(window) = windows.find(|window| window.is_focused().unwrap_or(false)) {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.show() == MessageDialogResult::Custom(ok.into())
+}
+
+#[cfg(mobile)]
+fn ask(app: &AppHandle, message: &str, ok: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+    let buttons = MessageDialogButtons::OkCancelCustom(ok.into(), "Cancel".into());
+    let dialog = app.dialog().message(message).title("Tiddly");
+    dialog.buttons(buttons).blocking_show()
 }
 
 /// Untrusted text as one short line, so that it cannot fake the rest of a message.

@@ -83,6 +83,8 @@ rmcp = { version = "3.15", default-features = false, features = ["client"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# confirm.rs: the same rfd that tauri-plugin-dialog runs on.
+rfd = { version = "0.16", default-features = false }
 # wiki_watch.rs: reload a wiki as soon as its files change on disk.
 notify = "8"
 
