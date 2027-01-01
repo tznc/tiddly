@@ -61,6 +61,8 @@ describe("referenceFields", () => {
     expect(Object.keys(fields)).not.toContain("cite-doi");
     expect(Object.keys(fields)).not.toContain("zotero-key");
     expect(fields["cite-year"]).toBe("");
+    const maths = { id: "m", type: "book", title: 'On <span class="nocase">x²</span>' };
+    expect(referenceFields(maths, "(m)", "", "")["cite-title"]).toBe("On x²");
   });
 });
 
