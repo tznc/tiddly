@@ -940,7 +940,8 @@ type PendingSaveEntry = {
     const info = $tw.syncer?.tiddlerInfo[title];
     // Not while the wiki under this window changes, or once it is deleted: the save would go elsewhere.
     const gone = (window as Window & { __TIDDLY_WIKI_DELETED__?: boolean }).__TIDDLY_WIKI_DELETED__;
-    if (!tiddler || !this.hasStatus || this.isReadOnly || gone) return false;
+    // The syncer never saves a $:/temp/ note, so it must not record this one as saved.
+    if (!tiddler || !this.hasStatus || this.isReadOnly || gone || title.startsWith("$:/temp/")) return false;
     if (info && this.wiki.getChangeCount(title) <= (info.changeCount ?? 0)) return false;
     const changeCount = this.wiki.getChangeCount(title);
     // Recorded as the syncer's own task does, so a page that stays does not save the note again.
