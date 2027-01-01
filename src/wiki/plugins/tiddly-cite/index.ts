@@ -39,6 +39,7 @@ const queueFor = (api: CiteBridge, style: string, field: FieldReader) => {
 
 class CiteWidget extends BaseWidget {
   private span?: HTMLSpanElement;
+  private latest?: object;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
@@ -81,9 +82,12 @@ class CiteWidget extends BaseWidget {
     if (items.length === 0) return;
     const style = wiki.getTiddlerText(STYLE_CONFIG, "").trim();
     const field: FieldReader = (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined;
+    const run = {};
+    this.latest = run;
     queueFor(api as CiteBridge, style, field)
       .request(this.getVariable("currentTiddler"), items)
       .then(({ html, missing, warning }) => {
+        if (this.latest !== run) return;
         span.className = "tiddly-cite";
         span.removeAttribute("title");
         const reasons: string[] = [];
@@ -105,6 +109,7 @@ class CiteWidget extends BaseWidget {
         span.replaceChildren(...safeCiteHtml(html));
       })
       .catch((error: unknown) => {
+        if (this.latest !== run) return;
         span.classList.add("tiddly-cite-error");
         span.title = String(error);
       });
