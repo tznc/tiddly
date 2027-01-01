@@ -140,57 +140,61 @@ fn add_ris_ids(text: &str) -> String {
 
 /// Braces a capitalized word that touches maths, as in `$^{14}$C` or `$10^{-3}$\,K`, so that the
 /// BibTeX reader's sentence casing leaves a unit or an element symbol as it is. Escapes the dollars
-/// of prices, such as `US$5 to US$10`, so that they are not read as maths. A URL, DOI or file path
-/// is not text, so it stays as it is.
+/// of prices, such as `US$5 to US$10`: read as maths they lose their spaces, and an odd one empties
+/// the field. A URL, DOI or file path is not text, so it stays as it is.
 fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
     static MATHS: OnceLock<Regex> = OnceLock::new();
     let word = "[A-Za-z]*[A-Z][A-Za-z]*";
     let maths = MATHS.get_or_init(|| {
         let value = r#"(?:\{(?:[^{}]|\{[^{}]*\})*\}|"[^"]*")"#;
         // The first branch steps over URL, DOI and file values, the second over TeX commands
-        // and `\$`.
+        // and `\$`, and the last finds a dollar with no partner on its line.
         Regex::new(&format!(
-            r"(?i:\b(?:url|doi|file)\s*=\s*|\\url){value}|\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$)((?:\\[,;:! ]|~)?)({word})?"
+            r"(?i:\b(?:url|doi|file)\s*=\s*|\\url){value}|\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$)((?:\\[,;:! ]|~)?)({word})?|(\$)"
         ))
         .expect("a valid pattern")
     });
     let (mut out, mut copied, mut from) = (String::new(), 0, 0);
+    // Where the closing dollar of the last price is.
+    let mut after_price = None;
     while let Some(found) = maths.captures_at(text, from) {
         let all = found.get(0).expect("group 0 is the match");
         from = all.end();
+        let price = match (found.get(2), found.get(5)) {
+            (Some(math), _) => {
+                is_price(&math.as_str()[1..math.len() - 1], &text[math.end()..]).then_some(math)
+            }
+            (None, Some(lone)) => {
+                let amount = text[lone.end()..].trim_start_matches([' ', '~']);
+                let escaped = after_price == Some(lone.start())
+                    || amount.starts_with(|c: char| c.is_ascii_digit());
+                escaped.then_some(lone)
+            }
+            _ => continue,
+        };
+        if let Some(price) = price {
+            // The currency, such as the `R` of `R$ 10`, keeps its case too.
+            let before = &text[copied..price.start()];
+            let (start, currency) =
+                before.split_at(before.trim_end_matches(char::is_alphabetic).len());
+            out.push_str(start);
+            if currency.contains(char::is_uppercase) && !start.ends_with('\\') {
+                out.push_str(&format!("{{{currency}}}"));
+            } else {
+                out.push_str(currency);
+            }
+            out.push_str(r"\$");
+            copied = price.start() + 1;
+            // The second dollar is another price, or opens maths of its own.
+            if price.len() > 1 {
+                from = price.end() - 1;
+                after_price = Some(from);
+            }
+            continue;
+        }
         let Some(math) = found.get(2) else {
             continue;
         };
-        // As in Pandoc, no space before the closing dollar and no digit after it. An amount with
-        // two words after it is a price too. TeX such as `$\sim$10` is maths all the same.
-        let body = &math.as_str()[1..math.len() - 1];
-        let worded = || {
-            let words = body.split_whitespace().skip(1);
-            let word = |word: &&str| word.len() > 1 && word.chars().all(char::is_alphabetic);
-            words.filter(word).count() > 1
-        };
-        let price = !body.contains(['\\', '^', '_'])
-            && (body.ends_with(char::is_whitespace)
-                || text[math.end()..].starts_with(|c: char| c.is_ascii_digit())
-                || (body.starts_with(|c: char| c.is_ascii_digit()) && worded()));
-        if price {
-            let second = math.end() - 1;
-            out.push_str(&text[copied..math.start()]);
-            out.push_str(r"\$");
-            copied = math.start() + 1;
-            // The second dollar can open maths of its own. Left alone, it would empty the field.
-            let opens = maths
-                .captures_at(text, second)
-                .and_then(|next| next.get(2))
-                .is_some_and(|next| next.start() == second);
-            if !opens {
-                out.push_str(&text[copied..second]);
-                out.push_str(r"\$");
-                copied = math.end();
-            }
-            from = copied.max(second);
-            continue;
-        }
         let braced = |group| match found.get(group) {
             Some(word) => format!("{{{}}}", word.as_str()),
             None => String::new(),
@@ -204,6 +208,31 @@ fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
     }
     out.push_str(&text[copied..]);
     Cow::Owned(out)
+}
+
+/// Whether the text between two dollars is an amount and the words after it, such as the `5 to US`
+/// of `US$5 to US$10`. `after` is the text that follows the second dollar.
+fn is_price(body: &str, after: &str) -> bool {
+    let amount = body.trim_start();
+    let number = |c: char| c.is_ascii_digit() || ".,".contains(c);
+    let rest = amount.trim_start_matches(number);
+    let tex = rest.replace(r"\%", "").contains(['\\', '^', '_']);
+    if rest.len() == amount.len() || amount.starts_with(['.', ',']) || tex {
+        return false;
+    }
+    if rest.is_empty() {
+        // In `$10$^{*}$` the second dollar opens the maths.
+        return after.starts_with(['^', '_']);
+    }
+    let words = rest
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|word| word.len() > 1);
+    let spaced = body.ends_with(char::is_whitespace);
+    (body.len() > amount.len() && !spaced)
+        || (spaced && after.starts_with(|c: char| !c.is_whitespace()))
+        || (after.starts_with(|c: char| c.is_ascii_digit())
+            && (rest.contains(char::is_whitespace) || rest.ends_with(['-', '–', '—', '/'])))
+        || (rest.contains(char::is_whitespace) && words.count() > 1)
 }
 
 /// CSL-JSON, keyed by the citation key where an item names one (Zotero's own `id` is a URI).
@@ -414,7 +443,7 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     let Some(weavon::Writer::Text(plain)) = weavon::formats::writer("plain") else {
         return Err("Weavon has no plain text writer".into());
     };
-    let mut dates = HashMap::new();
+    let mut dates = Vec::new();
     if let Some(references) = doc.meta.0.get_mut("references") {
         walk_inlines_mut(references, |inline| {
             let Inline::Math(_, tex) = inline else {
@@ -441,14 +470,13 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
         });
         if let MetaValue::MetaList(references) = references {
             for reference in references {
-                let MetaValue::MetaMap(map) = reference else {
-                    continue;
-                };
-                if let (Some(MetaValue::MetaString(id)), Some(MetaValue::MetaString(date))) =
-                    (map.get("id"), map.get("issued"))
-                {
-                    dates.insert(id.to_string(), date.to_string());
-                }
+                dates.push(match reference {
+                    MetaValue::MetaMap(map) => match map.get("issued") {
+                        Some(MetaValue::MetaString(date)) => Some(date.to_string()),
+                        _ => None,
+                    },
+                    _ => None,
+                });
             }
         }
     }
@@ -464,26 +492,30 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     }
     let mut items: Vec<Value> = serde_json::from_str(&json)
         .map_err(|error| format!("Weavon wrote invalid CSL-JSON: {error}"))?;
-    for item in &mut items {
-        keep_date_text(item, &dates, format);
+    // By place and not by key: two entries can have the same key.
+    if items.len() == dates.len() {
+        for (item, date) in items.iter_mut().zip(&dates) {
+            if let Some(date) = date {
+                keep_date_text(item, date, format);
+            }
+        }
     }
     Ok(items)
 }
 
 /// Weavon writes a date that is not a number, such as `in press` or `Spring 2018`, with no parts.
 /// Puts the text back as a literal date, which every style prints. Reads the numbers of a RIS date.
-fn keep_date_text(item: &mut Value, dates: &HashMap<String, String>, format: BibFormat) {
-    let Some(date) = item["id"].as_str().and_then(|id| dates.get(id)) else {
-        return;
-    };
+fn keep_date_text(item: &mut Value, date: &str, format: BibFormat) {
     if let (BibFormat::Ris, Some(parts)) = (format, ris_date_parts(date)) {
         item["issued"] = json!({ "date-parts": [parts] });
     } else if item["issued"]["date-parts"][0].is_null() {
         // `{\noopsort{a}}1973` sorts as `a` and prints 1973. Other TeX is not printed.
         static HIDDEN: OnceLock<Regex> = OnceLock::new();
-        let hidden = HIDDEN
-            .get_or_init(|| Regex::new(r"\\noopsort\{[^{}]*\}|[{}]").expect("a valid pattern"));
+        let hidden = HIDDEN.get_or_init(|| {
+            Regex::new(r"(?i)\\(?:noopsort|sortnoop)\s*\{[^{}]*\}|[{}]").expect("a valid pattern")
+        });
         let date = hidden.replace_all(date, "");
+        let date = date.trim();
         if let Ok(year) = date.parse::<u32>() {
             item["issued"] = json!({ "date-parts": [[year]] });
         } else if !date.is_empty() && !date.contains('\\') {
@@ -1209,6 +1241,32 @@ mod tests {
             "Over x² and $5 to $10"
         );
         assert_eq!(bib_title("Of $5 mm$ and $10$ km"), "Of 5mm and 10 km");
+        for (tex, shown) in [
+            ("Budget US$ 5 and US$ 10", "Budget US$ 5 and US$ 10"),
+            ("De R$ 10 a R$ 20 por dia", "De R$ 10 a R$ 20 por dia"),
+            (r"Between US$5\% and US$10", "Between US$5% and US$10"),
+            ("$5 (US) vs. A$ 10", "$5 (US) vs. A$ 10"),
+            ("A US$5 note", "A US$5 note"),
+            ("On $x$ and US$5", "On x and US$5"),
+            (
+                "Living on US$ 5, US$ 10 or US$ 20",
+                "Living on US$ 5, US$ 10 or US$ 20",
+            ),
+            ("From $5-$10 a day", "From $5-$10 a day"),
+        ] {
+            assert_eq!(bib_title(tex), shown);
+        }
+        // Real maths, also before a digit or around a number.
+        for (tex, shown) in [
+            ("Mutant $p$53$^{+}$ Cells", "Mutant p53<sup>+</sup> cells"),
+            (r"Maps $K$3$\times$E", "Maps K3×E"),
+            ("On $K$3 surfaces", "On K3 surfaces"),
+            ("With $2p$3 and $10$ fold", "With 2p3 and 10 fold"),
+            (r"For $5 \text{ for all } x$", r"For 5 for all x"),
+            ("From $5 to $10$^{*}$ a day", "From $5 to $10$^{*}$ a day"),
+        ] {
+            assert_eq!(bib_title(tex), shown);
+        }
         let mixed = bib_title("At $5 and $x^2$");
         assert_eq!(mixed, "At $5 and x²");
         // TeX commands mark real maths, also before a digit.
@@ -1226,6 +1284,18 @@ mod tests {
         }
         assert_eq!(year("{in press}"), json!({ "literal": "in press" }));
         assert!(year(r"\emph{in press}")["literal"].is_null());
+    }
+
+    #[test]
+    fn a_repeated_key_does_not_change_the_date_of_the_first_entry() {
+        let bib = r"@book{k, title={A}} @book{k, title={B}, year={\noopsort{a} 1973}}
+            @book{k, title={C}, year={{\SortNoop{a}}1999}}";
+        let items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
+        let years = items
+            .iter()
+            .map(|item| item["issued"]["date-parts"][0][0].clone());
+        let expected = [Value::Null, json!(1973), json!(1999)];
+        assert_eq!(years.collect::<Vec<_>>(), expected);
     }
 
     #[test]
