@@ -87,10 +87,6 @@ import {
   subwikiMoveTiddler as ipcSubwikiMoveTiddler,
   subwikiRename as ipcSubwikiRename,
   subwikiSwitch as ipcSubwikiSwitch,
-  terminalKill as ipcTerminalKill,
-  terminalResize as ipcTerminalResize,
-  terminalSpawn as ipcTerminalSpawn,
-  terminalWrite as ipcTerminalWrite,
   twDeleteTiddler as ipcTwDeleteTiddler,
   twGetSkinnyTiddlers as ipcTwGetSkinnyTiddlers,
   twGetStatus as ipcTwGetStatus,
@@ -103,7 +99,6 @@ import {
   zoteroCayw as ipcZoteroCayw,
   zoteroSearch as ipcZoteroSearch,
   zoteroStatus as ipcZoteroStatus,
-  type AgentProvider,
   type AiProvider,
   type AiProviderStatus,
   type AiKeyStatus,
@@ -142,7 +137,6 @@ import {
   type SemanticSearchResponse,
   type SubwikiListResponse,
   type SubwikiRecord,
-  type TerminalSessionInfo,
   type TwFields,
   type TwPutTiddlerResult,
   type TwStatus,
@@ -157,7 +151,6 @@ import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
-  AgentProvider,
   AnkiCard,
   AnkiDeck,
   AnkiRating,
@@ -186,22 +179,12 @@ export type {
   SemanticSearchResult,
   SubwikiListResponse,
   SubwikiRecord,
-  TerminalSessionInfo,
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
   ZoteroStatus,
 } from "../lib/api";
-
-export interface TerminalOutputPayload {
-  sessionId: string;
-  data: string;
-}
-
-export interface TerminalExitPayload {
-  sessionId: string;
-}
 
 export interface WorkflowRunEventPayload {
   wikiId: string;
@@ -227,6 +210,8 @@ export interface TauriBridge {
   tw_put_tiddler: (title: string, fields: TwFields) => Promise<TwPutTiddlerResult>;
   tw_delete_tiddler: (title: string) => Promise<void>;
   tw_rename_tiddler: (oldTitle: string, newTitle: string) => Promise<TwPutTiddlerResult>;
+  /** The syncadaptor's notes that are not on disk, with the reason for each. Empty when all are. */
+  report_unsaved: (unsaved: [title: string, reason: string][]) => void;
   semantic_search: (query: string, limit?: number, debug?: boolean) => Promise<SemanticSearchResponse>;
   /** AnkiConnect (shell commands, not syncadaptor ones): review decks kept in Anki. */
   anki_status: () => Promise<AnkiStatus>;
@@ -278,7 +263,7 @@ export interface TauriBridge {
   workflow_history: (title?: string, limit?: number) => Promise<WorkflowRunRecord[]>;
   /**
    * Subscribes to the background scheduler's `workflow-run-completed` event (fired after
-   * every auto-triggered run, on interval/daily/onSave), same pattern as {@link terminal_subscribe}:
+   * every auto-triggered run, on interval/daily/onSave), same pattern as {@link ai_subscribe}:
    * the iframe has no Tauri IPC of its own, so this proxies the outer shell's own listener.
    * Returns an unsubscribe function.
    */
@@ -326,7 +311,7 @@ export interface TauriBridge {
   browser_send: typeof browserSend;
   browser_snapshot: typeof browserSnapshot;
   browser_close: typeof browserClose;
-  /** Proxies the shell's `browser-event` listener, like {@link terminal_subscribe}. */
+  /** Proxies the shell's `browser-event` listener, like {@link workflow_subscribe}. */
   browser_subscribe: (handler: (event: BrowserEvent) => void) => () => void;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
   calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
@@ -339,20 +324,6 @@ export interface TauriBridge {
   docs_render: (request: DocRequest, target: string) => Promise<string>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
   docs_save_data: (target: string, data: string, folder: string, fileStem: string) => Promise<DocExportResult>;
-  terminal_spawn: (provider: AgentProvider, cwd: string, cols: number, rows: number) => Promise<TerminalSessionInfo>;
-  terminal_write: (sessionId: string, data: string) => Promise<void>;
-  terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
-  terminal_kill: (sessionId: string) => Promise<void>;
-  /**
-   * Registers output/exit callbacks against the outer shell's own `terminal-output` /
-   * `terminal-exit` Tauri event listeners -- the wiki iframe has no Tauri IPC of its
-   * own, so it can't call `listen()` directly. The listeners are set up once, lazily,
-   * on first subscription. Returns an unsubscribe function.
-   */
-  terminal_subscribe: (
-    onOutput: (payload: TerminalOutputPayload) => void,
-    onExit: (payload: TerminalExitPayload) => void,
-  ) => () => void;
   /** Headless run of the user's coding-agent CLI (e.g. `claude -p`) in `request.cwd`. */
   ai_run: (request: AiRunRequest) => Promise<{ runId: string }>;
   ai_cancel: (runId: string) => Promise<void>;
@@ -364,24 +335,8 @@ export interface TauriBridge {
   ai_test_connection: (provider: ByokProvider) => Promise<string[]>;
   ai_usage: () => Promise<AiUsage>;
   ai_hosted_models: () => Promise<HostedModel[]>;
-  /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link terminal_subscribe}. */
+  /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link workflow_subscribe}. */
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
-}
-
-const terminalOutputHandlers = new Set<(payload: TerminalOutputPayload) => void>();
-const terminalExitHandlers = new Set<(payload: TerminalExitPayload) => void>();
-let terminalListenersReady: Promise<void> | null = null;
-
-function ensureTerminalListeners(): void {
-  if (terminalListenersReady) return;
-  terminalListenersReady = Promise.all([
-    listen<TerminalOutputPayload>("terminal-output", (event) => {
-      terminalOutputHandlers.forEach((handler) => handler(event.payload));
-    }),
-    listen<TerminalExitPayload>("terminal-exit", (event) => {
-      terminalExitHandlers.forEach((handler) => handler(event.payload));
-    }),
-  ]).then(() => undefined);
 }
 
 const aiEventHandlers = new Set<(payload: AiEventPayload) => void>();
@@ -411,16 +366,51 @@ function ensureWorkflowListener(): void {
 }
 
 const FOLDER_TOAST = "wiki-folder";
+const FOLDER_GONE = /^Cannot (find|read) the wiki folder/;
 
 /** TiddlyWiki's own alerts are not on screen here, so the shell says that the wiki folder is gone. */
 const sayIfFolderIsGone = <T>(call: Promise<T>): Promise<T> =>
   call.catch((error: unknown) => {
     const message = String(error);
-    if (/^Cannot (find|read) the wiki folder/.test(message)) {
+    if (FOLDER_GONE.test(message)) {
       toast.error(message, { id: FOLDER_TOAST, duration: Infinity });
     }
     throw error;
   });
+
+/** The titles and reasons of the last report, so a retry neither redraws nor reopens a closed notice. */
+let told = new Set<string>();
+let notice = 0;
+export const unsavedToast = () => `not-saved-${notice}`;
+
+/** The notice goes. A new one needs an id of its own: with the old id it would go away too. */
+const closeUnsaved = (id: string) => {
+  if (id !== unsavedToast()) return;
+  notice += 1;
+  toast.dismiss(id);
+};
+
+/** The user closed the notice, and it shows again at the next retry. */
+export const forgetUnsaved = () => {
+  notice += 1;
+  told.clear();
+};
+
+const sayUnsaved: TauriBridge["report_unsaved"] = (unsaved) => {
+  const failed = unsaved.filter(([, reason]) => !FOLDER_GONE.test(reason));
+  const news = failed.find(([title, reason]) => !told.has(title) || !told.has(reason));
+  if (news) {
+    const id = unsavedToast();
+    toast.error("Your last changes are not saved", {
+      id,
+      onDismiss: () => closeUnsaved(id),
+      description: `${news[1].replace(/\.?$/, ".")} Keep this window open: Tiddly tries again every few seconds.`,
+      duration: Infinity,
+      closeButton: true,
+    });
+  } else if (!failed.length && told.size) closeUnsaved(unsavedToast());
+  told = new Set(failed.flat());
+};
 
 /** Lets the sync driver schedule a round soon after a local write (see `src/sync/SyncProvider.tsx`). */
 const notifyLocalChange = () => {
@@ -503,6 +493,7 @@ export const bridge: TauriBridge = {
       throw error;
     }
   },
+  report_unsaved: sayUnsaved,
   org_resolve_link: (link) => ipcOrgResolveLink(link),
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
   can_publish: () => supabase !== null && import.meta.env.MODE !== "web",
@@ -612,19 +603,6 @@ export const bridge: TauriBridge = {
   docs_render: (request, target) => ipcDocsRender(request, target),
   docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
   docs_save_data: (target, data, folder, fileStem) => ipcDocsSaveData(target, data, folder, fileStem),
-  terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
-  terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
-  terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
-  terminal_kill: (sessionId) => ipcTerminalKill(sessionId),
-  terminal_subscribe: (onOutput, onExit) => {
-    ensureTerminalListeners();
-    terminalOutputHandlers.add(onOutput);
-    terminalExitHandlers.add(onExit);
-    return () => {
-      terminalOutputHandlers.delete(onOutput);
-      terminalExitHandlers.delete(onExit);
-    };
-  },
   ai_run: (request) => ipcAiRun(request),
   ai_cancel: (runId) => ipcAiCancel(runId),
   ai_provider_status: (provider) => ipcAiProviderStatus(provider),

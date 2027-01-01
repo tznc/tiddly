@@ -477,6 +477,7 @@ impl AppCore {
             write_subwikis_for_main_root(&main_root, &subwikis)?;
             self.window_wiki.insert(window.clone(), store_id);
             self.window_active_subwiki.insert(window, entry_id);
+            self.track_open_wikis();
             return Ok(());
         }
 

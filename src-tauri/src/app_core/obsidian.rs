@@ -10,6 +10,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -19,6 +20,7 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_yaml::{Mapping, Value};
 
 use super::{
+    line_breaks, meta_path, parse_tid_content,
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -580,7 +582,54 @@ pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwField
     if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
         fields.insert("modified".to_string(), format_tw_timestamp(modified));
     }
+    fields.extend(
+        read_meta(path)?
+            .into_iter()
+            .filter(|(name, _)| is_own(name)),
+    );
     Ok(fields)
+}
+
+/// Whether an attachment's own file cannot give this field back, as with `tags`.
+fn is_own(name: &str) -> bool {
+    !BOOKKEEPING_FIELDS.contains(&name)
+}
+
+fn read_meta(path: &Path) -> AppResult<TwFields> {
+    let meta = meta_path(path);
+    match fs::read_to_string(&meta) {
+        Ok(text) => {
+            let mut fields = parse_tid_content(&text);
+            fields.remove("text");
+            Ok(fields)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(TwFields::new()),
+        Err(error) => Err(format!("{}: {error}", meta.display())),
+    }
+}
+
+/// Saves the fields an image or PDF cannot hold beside it, in `<file>.meta`, as for a drawing.
+/// A file without such fields gets none.
+fn write_meta(path: &Path, fields: &TwFields) -> AppResult<()> {
+    let old = read_meta(path)?;
+    let mut new = old.clone();
+    new.retain(|name, _| !is_own(name));
+    let own = fields
+        .iter()
+        .filter(|(name, value)| is_own(name) && !value.is_empty());
+    new.extend(own.map(|(name, value)| (name.clone(), value.clone())));
+    if new == old {
+        return Ok(());
+    }
+    let meta = meta_path(path);
+    if new.is_empty() {
+        return fs::remove_file(&meta).map_err(|error| error.to_string());
+    }
+    let lines: String = line_breaks::fold(&new, &[])
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\n"))
+        .collect();
+    write_atomic(&meta, lines.as_bytes()).map_err(|error| error.to_string())
 }
 
 pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult<()> {
@@ -591,6 +640,7 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
     let bytes = STANDARD
         .decode(encoded.as_bytes())
         .map_err(|error| error.to_string())?;
+    write_meta(path, fields)?;
     write_atomic(path, &bytes).map_err(|error| error.to_string())
 }
 

@@ -521,6 +521,8 @@ export type DocSection = {
   source: string;
   /** For `org`: a data URI for each link target that names an image tiddler. */
   images?: Record<string, string>;
+  /** The note of a Markdown section with a reference list: its filter's `currentTiddler`. */
+  owner?: string;
 };
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
@@ -539,34 +541,6 @@ export const docsExport = (request: DocRequest, targets: string[], folder: strin
 /** Writes `data`, a note's fields as `tid`, `json` or `csv`, to `<fileStem>.<target>` in `folder`. */
 export const docsSaveData = (target: string, data: string, folder: string, fileStem: string) =>
   tauriInvoke<DocExportResult>("docs_save_data", { target, data, folder, fileStem });
-
-/** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
-
-export type AgentProvider = "cursor" | "claude" | "codex";
-
-export interface TerminalSessionInfo {
-  sessionId: string;
-  provider: AgentProvider;
-  cwd: string;
-}
-
-export const terminalSpawn = (provider: AgentProvider, cwd: string, cols: number, rows: number) =>
-  tauriInvoke<TerminalSessionInfo>("terminal_spawn", {
-    provider,
-    cwd,
-    cols,
-    rows,
-  });
-
-export const terminalWrite = (sessionId: string, data: string) =>
-  tauriInvoke<void>("terminal_write", { sessionId, data });
-
-export const terminalResize = (sessionId: string, cols: number, rows: number) =>
-  tauriInvoke<void>("terminal_resize", { sessionId, cols, rows });
-
-export const terminalKill = (sessionId: string) => tauriInvoke<void>("terminal_kill", { sessionId });
-
-export const terminalList = () => tauriInvoke<TerminalSessionInfo[]>("terminal_list");
 
 /** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
@@ -696,6 +670,8 @@ export interface SyncReport {
   rejected: number;
   /** The member is a viewer: nothing was pushed. */
   viewOnly?: boolean;
+  /** The free plan's window closed first: changes may be left to pull. */
+  windowClosed?: boolean;
 }
 
 export type SyncErrorCode =

@@ -506,10 +506,22 @@ SnoozeInboxWidget.prototype.invokeAction = function (this: WidgetInstance & Snoo
   return true;
 };
 
+/** How many lines are drawn at first, and how many more each Show more adds. */
+const PAGE_SIZE = 100;
+
 /** Outlives the widget, so the Inbox comes back where you left it. Another wiki loads in a new iframe. */
-const place: { tab: "inbox" | "snoozed"; expanded: Set<string>; opened?: { title: string; index: number } } = {
+const place: {
+  tab: "inbox" | "snoozed";
+  expanded: Set<string>;
+  opened?: { title: string; index: number };
+  /** How many lines Show more has reached, and the last one drawn. */
+  limit: number;
+  last: string;
+} = {
   tab: "inbox",
   expanded: new Set(),
+  limit: PAGE_SIZE,
+  last: "",
 };
 
 /** Scrolls to the line that a note was opened from, or to the line now at its position. */
@@ -633,8 +645,14 @@ interface InboxManager extends WidgetInstance {
   picking?: string;
   pressed?: boolean;
   redrawHeld?: boolean;
+  /** Everything the drawn page shows. A redraw that would show the same is left out. */
+  drawn?: unknown[];
+  /** When the page next changes by itself: a snooze ends, or the day does. */
+  wakesAt?: number;
+  clock?: ReturnType<typeof setTimeout>;
   rerender(container: HTMLElement): void;
-  renderList(container: HTMLElement): void;
+  /** False when the page already shows what it would draw. */
+  renderList(container: HTMLElement): boolean;
 }
 function InboxManagerWidget(this: InboxManager, parseTreeNode: unknown, options: unknown) {
   this.notes = new Map();
@@ -660,8 +678,13 @@ InboxManagerWidget.prototype.execute = function () {};
 
 InboxManagerWidget.prototype.refresh = function (this: InboxManager, changedTiddlers: Record<string, boolean>) {
   this.refreshChildren(changedTiddlers);
-  const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
-  if (significant) {
+  // The list reads notes and one setting. A draft is no note yet.
+  const concerns =
+    Date.now() >= this.wakesAt! ||
+    Object.keys(changedTiddlers).some((title) =>
+      title.startsWith("$:/") ? title === TODO_KEYWORDS_CONFIG : !this.wiki.getTiddler(title)?.fields["draft.of"],
+    );
+  if (concerns) {
     const container = this.domNodes[0] as HTMLElement | undefined;
     if (this.pressed) this.redrawHeld = true;
     else if (container) this.rerender(container);
@@ -674,9 +697,40 @@ InboxManagerWidget.prototype.rerender = function (this: InboxManager, container:
   const active = document.activeElement as HTMLElement | null;
   const focused = active && container.contains(active) ? active : null;
   const focusedTitle = focused?.closest("li")?.dataset.tiddlyTitle;
-  this.renderList(container);
+  if (!this.renderList(container)) return;
   if (focused?.dataset.inboxKey) focusInItem(container, focusedTitle, focused.dataset.inboxKey);
 };
+
+InboxManagerWidget.prototype.onDestroy = function (this: InboxManager) {
+  clearTimeout(this.clock);
+};
+
+/** Redraws when the first snoozed note is due, or at midnight, when the dates read differently. */
+function wakeLater(manager: InboxManager, container: HTMLElement, snoozed: string[]): void {
+  const now = Date.now();
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  manager.wakesAt = snoozed.reduce((first, title) => {
+    const until = Date.parse(String(manager.wiki.getTiddler(title)?.fields[SNOOZE_UNTIL_FIELD]));
+    return until > now && until < first ? until : first;
+  }, midnight.getTime());
+  clearTimeout(manager.clock);
+  manager.clock = setTimeout(
+    () => {
+      if (!container.isConnected) return;
+      if (manager.pressed) manager.redrawHeld = true;
+      else manager.rerender(container);
+    },
+    manager.wakesAt - now + 1,
+  );
+}
+
+/** Each save gives a note a new `modified` date, which the list does not show. */
+function looksSame(now: unknown, drawn: unknown): boolean {
+  if (now === drawn) return true;
+  const note = now as { isEqual?(other: unknown, exclude: string[]): boolean } | undefined;
+  return Boolean(drawn && note?.isEqual?.(drawn, ["modified"]));
+}
 
 InboxManagerWidget.prototype.renderList = function (this: InboxManager, container: HTMLElement) {
   const wiki = this.wiki;
@@ -685,13 +739,35 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   const inboxTitles = listInboxTitles(wiki);
   const snoozedTitles = listSnoozedTitles(wiki);
   const titles = [...new Set(tab === "inbox" ? inboxTitles : snoozedTitles)];
+  // A change can push the last line past the limit. Keep it, with its focus and expanded note.
+  const pushed = titles.indexOf(place.last);
+  const shown = titles.slice(0, pushed >= place.limit && pushed < place.limit + PAGE_SIZE ? pushed + 1 : place.limit);
+  place.last = shown.at(-1) ?? "";
+  const dates = shown.map((title) => {
+    const fields = wiki.getTiddler(title)?.fields ?? {};
+    return tab === "inbox" ? addedLabel(fields.created) : `Back ${whenLabel(String(fields[SNOOZE_UNTIL_FIELD]))}`;
+  });
+  wakeLater(this, container, snoozedTitles);
+  // A changed note is a new object, so this also sees a new preview or tag.
+  const drawn = [
+    tab,
+    inboxTitles.length,
+    snoozedTitles.length,
+    shown.length,
+    wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""),
+    ...titles,
+    ...shown.map((title) => wiki.getTiddler(title)),
+    ...dates,
+  ];
+  if (drawn.length === this.drawn?.length && drawn.every((value, i) => looksSame(value, this.drawn![i]))) return false;
+  this.drawn = drawn;
 
   // Taking a note out of the page, even for a moment, loses the reader's place in it.
   const oldList = container.querySelector<HTMLUListElement>(":scope > ul");
   const kept = new Map<string, HTMLElement>();
   for (const item of Array.from(oldList?.children ?? []) as HTMLElement[]) {
     const title = item.dataset.tiddlyTitle!;
-    if (place.expanded.has(title) && this.notes.has(title) && titles.includes(title)) kept.set(title, item);
+    if (place.expanded.has(title) && this.notes.has(title) && shown.includes(title)) kept.set(title, item);
     else item.remove();
   }
   for (const [title, view] of this.notes) {
@@ -720,7 +796,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     btn.style.cssText = "border:0;cursor:pointer;font-family:inherit;" + (tab === id ? "" : "background:transparent;");
     btn.dataset.inboxKey = `tab-${id}`;
     btn.onclick = () => {
-      place.tab = id;
+      if (place.tab !== id) Object.assign(place, { tab: id, limit: PAGE_SIZE, last: "" });
       rerender();
     };
     return btn;
@@ -748,7 +824,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     const all = document.createElement("button");
     all.type = "button";
     all.className = "tc-btn";
-    all.textContent = "Mark all done";
+    // It marks the lines that are not drawn too, so it says how many there are.
+    all.textContent = shown.length < titles.length ? `Mark all ${titles.length} done` : "Mark all done";
     all.dataset.inboxKey = "Mark all done";
     all.onclick = () => {
       // A listed note can have been snoozed or deleted since the list was drawn.
@@ -761,7 +838,10 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     head.appendChild(all);
   }
   container.insertBefore(head, oldList);
-  if (!titles.length) return void oldList?.remove();
+  if (!titles.length) {
+    oldList?.remove();
+    return true;
+  }
 
   const list = oldList ?? document.createElement("ul");
   list.className = "tiddly-inbox-list";
@@ -770,6 +850,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
 
   const advance = (index: number, action: () => void) => {
     const next = titles[index + 1] ?? titles[index - 1];
+    // A list that grew past the limit keeps its length, so the next line is drawn and can take the focus.
+    if (index === shown.length - 1) place.last = next;
     action();
     rerender();
     if (container.querySelector("li")) focusInItem(container, next, "toggle");
@@ -777,7 +859,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   };
 
   let cursor = list.firstElementChild;
-  titles.forEach((title, index) => {
+  shown.forEach((title, index) => {
     const tiddler = wiki.getTiddler(title);
     if (!tiddler) return;
     const old = kept.get(title);
@@ -799,18 +881,11 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     preview.className = "tiddly-inbox-preview";
     preview.textContent = notePreview(tiddler.fields ?? {}).slice(0, 220) || "(No text)";
     toggle.append(name, " ", preview);
-    const added = tab === "inbox" ? addedLabel(tiddler.fields?.created) : "";
-    if (added) {
+    if (dates[index]) {
       const date = document.createElement("span");
-      date.className = "tiddly-inbox-date";
-      date.textContent = added;
+      date.className = tab === "inbox" ? "tiddly-inbox-date" : "tiddly-inbox-back";
+      date.textContent = dates[index];
       toggle.append(" ", date);
-    }
-    if (tab === "snoozed") {
-      const back = document.createElement("span");
-      back.className = "tiddly-inbox-back";
-      back.textContent = `Back ${whenLabel(String(tiddler.fields?.[SNOOZE_UNTIL_FIELD]))}`;
-      toggle.append(" ", back);
     }
 
     const body = old?.querySelector<HTMLElement>(":scope > .tiddly-inbox-note") ?? document.createElement("div");
@@ -830,6 +905,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
         renderNote(this, title, body);
       } else {
         place.expanded.delete(title);
+        this.drawn = undefined;
         rerender();
       }
     };
@@ -843,7 +919,9 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       b.title = label;
       b.dataset.inboxKey = label;
       b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
-      b.className = "tc-btn-invisible" + (danger ? " tc-popup-keep" : "");
+      // The stylesheet hides these until the row is used. A class keeps that rule from restyling the whole page.
+      const quiet = ["Trash", "Snooze", "Tags"].includes(label) ? " tiddly-inbox-quiet" : "";
+      b.className = "tc-btn-invisible" + quiet + (danger ? " tc-popup-keep" : "");
       b.onclick = onClick;
       return b;
     };
@@ -880,6 +958,24 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     show(place.expanded.has(title));
     if (!old && place.expanded.has(title)) renderNote(this, title, body);
   });
+
+  if (shown.length === titles.length) return true;
+  const more = document.createElement("div");
+  more.className = "tiddly-inbox-head tiddly-inbox-more";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "tc-btn";
+  button.textContent = `Show more (${titles.length - shown.length} left)`;
+  button.dataset.inboxKey = "Show more";
+  button.onclick = () => {
+    place.limit = shown.length + PAGE_SIZE;
+    rerender();
+    // The button moves down or goes, so the focus goes to the title of the first new line.
+    list.children[shown.length]?.querySelector<HTMLElement>("[aria-expanded]")?.focus({ preventScroll: true });
+  };
+  more.appendChild(button);
+  container.appendChild(more);
+  return true;
 };
 
 // ─── Home widget: small Inbox summary tile for the Home grid ─────────────────

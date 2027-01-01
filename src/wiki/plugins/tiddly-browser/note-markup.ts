@@ -1,4 +1,5 @@
 /** What a quote, link or picture from a page looks like in a note. Page text is not trusted: it stays text. */
+import { textPrimitives } from "tiddlywiki/core/modules/config.js";
 import { parseRef, trimHalves } from "./page-ref";
 import type { Block } from "./page-text";
 
@@ -8,6 +9,13 @@ const formatOf = (type: string): Format =>
   type === "text/x-org" ? "org" : /^text\/(x-)?markdown$/.test(type) ? "markdown" : "wikitext";
 
 const entity = (text: string): string => [...text].map((char) => `&#${char.codePointAt(0)};`).join("");
+
+// TiddlyWiki links a CamelCase word unless `~` comes first. A page's own `~` there becomes an entity, or it would
+// be the one that TiddlyWiki takes away.
+const CAMEL_CASE = new RegExp(
+  `~+(?=${textPrimitives.wikiLink})|(?<!${textPrimitives.blockPrefixLetters}|~)(?=${textPrimitives.wikiLink})`,
+  "g",
+);
 
 /** The same words, with nothing left that the format would read as markup. */
 const escapeLine = (format: Format, line: string): string => {
@@ -22,12 +30,17 @@ const escapeLine = (format: Format, line: string): string => {
       .replace(/^\s*[-+#=]|^\s*\d+(?=[.)])/, entity)
       .replace(/-(?=-)/g, entity);
   }
-  return line
-    .replace(/[&<>{}[\]`\\|]/g, entity)
-    .replace(/([_/'^~,@$"-])(?=\1)/g, entity)
-    .replace(/^[!*#;:."=-]/, entity)
-    .replace(/\$(?=:\/)|:(?=\S)/g, entity)
-    .replace(/(^|[^A-Za-z0-9])([A-Z])(?=[a-z]+[A-Z])/g, (_, before: string, first: string) => before + entity(first));
+  return (
+    line
+      .replace(/[&<>{}[\]`\\|]/g, entity)
+      .replace(/([_/'^~,@$"(-])(?=\1)/g, entity)
+      .replace(/^(\s*)([!*#;:."=-])/, (_, space: string, mark: string) => space + entity(mark))
+      // Not every `:`, so that a search still finds `10:30`. These are the schemes of the addresses TiddlyWiki links.
+      .replace(/\$(?=:\/)|(?<=file|https?|mailto|ftp|irc|news|data|skype):(?=\S)/g, entity)
+      // Where the citation rule would read `@name`.
+      .replace(/(?<![\w@.\-[])@(?=\w)/g, entity)
+      .replace(CAMEL_CASE, (tildes) => `${entity(tildes)}~`)
+  );
 };
 
 const cleanLabel = (text: string): string =>

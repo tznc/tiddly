@@ -1,6 +1,6 @@
 [package]
 name = "tiddly"
-version = "0.1.4"
+version = "0.1.5"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -38,7 +38,8 @@ regex-lite = "0.1"
 html5ever = "0.29"
 chrono = { version = "0.4", features = ["clock"] }
 rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
-tauri = { version = "2", features = [] }
+# 2.11.1 is the first release without GHSA-7gmj-67g7-phm9.
+tauri = { version = "2.11.1", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
@@ -46,7 +47,6 @@ tauri-plugin-deep-link = "~2.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
-portable-pty = "0.9"
 uuid = { version = "1", features = ["v4"] }
 serde_yaml = "0.9"
 base64 = "0.22"
@@ -88,7 +88,7 @@ notify = "8"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # browser: the same wry that Tauri runs on.
-wry = { version = "0.54", default-features = false, features = ["os-webview"] }
+wry = { version = "0.55", default-features = false, features = ["os-webview"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 cairo-rs = { version = "0.18", default-features = false, features = ["png"] }

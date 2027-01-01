@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MutableRefObject,
+  type ReactElement,
+} from "react";
 
 import { DateField } from "../components/date-field";
 import { Badge } from "../components/ui/badge";
@@ -555,6 +564,83 @@ function ReminderRow({
   );
 }
 
+interface QuickAddProps {
+  presets: ReturnType<typeof quickPresets>;
+  /** Set here, so that the page can empty the field once the text is saved. */
+  clearRef: MutableRefObject<() => void>;
+  onSubmit: (lines: string[], scheduleBuilder: (now: Date) => ReminderSchedule) => void;
+  onMore: (text: string) => void;
+}
+
+/** Holds the typed text, so that a key draws the field again and not the whole list. */
+function QuickAdd({ presets, clearRef, onSubmit, onMore }: QuickAddProps): ReactElement {
+  const [quickText, setQuickText] = useState("");
+  const hintId = useId();
+  clearRef.current = () => setQuickText("");
+  // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
+  // which stays reliable across environments that don't run a real layout engine.
+  const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
+  const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
+    const lines = splitLines(quickText);
+    if (lines.length > 0) onSubmit(lines, scheduleBuilder);
+  };
+  const defaultLabel = presets[0].label.toLowerCase();
+  const submitDefault = () => trySubmit(presets[0].build);
+
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <div className="flex gap-2">
+          <textarea
+            rows={quickAddRows}
+            placeholder="Remind me to…"
+            aria-describedby={hintId}
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => {
+              if (isImeKey(e)) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submitDefault();
+              }
+            }}
+            className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          />
+          <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
+            Save for {defaultLabel}
+          </Button>
+        </div>
+        <div id={hintId} className="hidden text-xs text-muted-foreground pointer-fine:block">
+          Enter saves for {defaultLabel}
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {presets.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            disabled={!quickText.trim()}
+            className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() => trySubmit(preset.build)}
+          >
+            {preset.label}
+          </button>
+        ))}
+        {/* The dialog has a one-line title, so it cannot take several reminders. */}
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-7 px-2 text-xs"
+          disabled={splitLines(quickText).length > 1}
+          onClick={() => onMore(quickText.trim())}
+        >
+          More options…
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export interface RemindersPageProps {
   navigate: (title: string) => void;
 }
@@ -566,14 +652,13 @@ type PendingMulti = { lines: string[]; schedule: ReminderSchedule };
 
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [version, setVersion] = useState(0);
-  const [quickText, setQuickText] = useState("");
-  const hintId = useId();
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
   const [newDraft, setNewDraft] = useState<EditorState | null>(null);
   const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
   const pageRef = useRef<HTMLDivElement>(null);
+  const clearQuickAdd = useRef(() => {});
   // The row whose checkbox takes the focus after the next render.
   const focusId = useRef<string | null>(null);
   const store = useMemo(() => readStore(), [version]);
@@ -581,10 +666,6 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const groups = useMemo(() => groupReminders(Object.values(store.items), now), [store, now]);
   // Task deadlines in their warning window, derived from tiddler fields (not stored as reminders).
   const deadlines = useMemo(() => loadDeadlineWarnings($tw.wiki, now), [now]);
-
-  // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
-  // which stays reliable across environments that don't run a real layout engine.
-  const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
 
   const refresh = () => setVersion((v) => v + 1);
   useEffect(() => {
@@ -600,14 +681,12 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   }, [version]);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
-  const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
-    const lines = splitLines(quickText);
-    if (lines.length === 0) return;
+  const submitQuickAdd = (lines: string[], scheduleBuilder: (now: Date) => ReminderSchedule) => {
     // The time the preset had when it was shown, or its label could be wrong.
     const schedule = scheduleBuilder(now);
     if (lines.length === 1) {
       createReminder(lines[0], schedule);
-      setQuickText("");
+      clearQuickAdd.current();
       refresh();
       return;
     }
@@ -620,7 +699,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       createReminder(line, pendingMulti.schedule);
     }
     setPendingMulti(null);
-    setQuickText("");
+    clearQuickAdd.current();
     refresh();
   };
 
@@ -682,14 +761,11 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const handleSaveNew = (text: string, schedule: ReminderSchedule) => {
     createReminder(text, schedule);
     setNewDraft(null);
-    setQuickText("");
+    clearQuickAdd.current();
     refresh();
   };
 
   const presets = quickPresets(now);
-  const defaultLabel = presets[0].label.toLowerCase();
-  const submitDefault = () => trySubmit(presets[0].build);
-
   const activeCount = groups.overdue.length + groups.today.length;
   const dueCount = activeCount + deadlines.filter((entry) => entry.daysDelta <= 0).length;
   const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
@@ -698,54 +774,12 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
     <div ref={pageRef} className="mx-auto flex max-w-2xl flex-col gap-4">
       {dueCount > 0 && <div className="text-sm text-muted-foreground">{dueCount} due</div>}
 
-      <div className="flex flex-col gap-1">
-        <div className="flex gap-2">
-          <textarea
-            rows={quickAddRows}
-            placeholder="Remind me to…"
-            aria-describedby={hintId}
-            value={quickText}
-            onChange={(e) => setQuickText(e.target.value)}
-            onKeyDown={(e) => {
-              if (isImeKey(e)) return;
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                submitDefault();
-              }
-            }}
-            className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          />
-          <Button type="button" disabled={!quickText.trim()} onClick={submitDefault}>
-            Save for {defaultLabel}
-          </Button>
-        </div>
-        <div id={hintId} className="hidden text-xs text-muted-foreground pointer-fine:block">
-          Enter saves for {defaultLabel}
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            disabled={!quickText.trim()}
-            className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-            onClick={() => trySubmit(preset.build)}
-          >
-            {preset.label}
-          </button>
-        ))}
-        {/* The dialog has a one-line title, so it cannot take several reminders. */}
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-7 px-2 text-xs"
-          disabled={splitLines(quickText).length > 1}
-          onClick={() => setNewDraft(defaultEditorState(quickText.trim()))}
-        >
-          More options…
-        </Button>
-      </div>
+      <QuickAdd
+        presets={presets}
+        clearRef={clearQuickAdd}
+        onSubmit={submitQuickAdd}
+        onMore={(text) => setNewDraft(defaultEditorState(text))}
+      />
 
       {deadlines.length > 0 && (
         <div className="flex flex-col gap-1.5" data-tiddly-part="reminders:deadlines">
