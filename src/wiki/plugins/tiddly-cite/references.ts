@@ -34,6 +34,12 @@ const year = (item: CslItem): string => {
 const plainText = (html: string): string =>
   new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() ?? "";
 
+/** Fields for the reader's eyes only. A reference tiddler is published with the wiki, so it never holds them. */
+const PRIVATE_FIELDS = new Set(["note", "annote", "abstract", "keyword"]);
+
+const shareable = (item: CslItem) =>
+  Object.fromEntries(Object.entries(item).filter(([key]) => !PRIVATE_FIELDS.has(key)));
+
 /**
  * The cite fields of a reference tiddler. `entry` stays HTML: show it only through `safeCiteHtml`,
  * never through TiddlyWiki's parser (library text is not wikitext) or innerHTML.
@@ -48,7 +54,7 @@ export const referenceFields = (
     title: referenceTitle(item.id),
     tags: REFERENCE_TAG,
     "cite-key": item.id,
-    "cite-csl": JSON.stringify(item),
+    "cite-csl": JSON.stringify(shareable(item)),
     "cite-authors": authors(item),
     "cite-year": year(item),
     "cite-title": typeof item.title === "string" ? item.title : "",
@@ -74,6 +80,25 @@ export interface SyncDeps {
   render: (groups: CiteItem[][]) => Promise<CiteRendered>;
   style: string;
 }
+
+/** Removes the private fields from the `cite-csl` of reference tiddlers, with or without a source. */
+export const stripPrivateFields = (titles: string[], wiki: ReferenceWiki): void => {
+  for (const title of titles) {
+    const existing = wiki.getFields(title);
+    if (!existing?.tags?.includes(REFERENCE_TAG)) continue;
+    let item: CslItem;
+    try {
+      item = JSON.parse(existing["cite-csl"] ?? "") as CslItem;
+      if (!Object.keys(item).some((key) => PRIVATE_FIELDS.has(key))) continue;
+    } catch {
+      continue;
+    }
+    wiki.putFields({
+      ...existing,
+      "cite-csl": JSON.stringify(shareable(item)),
+    });
+  }
+};
 
 /** Titles held in the trash, tree cards included. */
 const trashedTitles = (wiki: ReferenceWiki): Set<string> =>
