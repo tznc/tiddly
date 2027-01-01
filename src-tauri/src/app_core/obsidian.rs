@@ -27,6 +27,7 @@ use super::{
 use crate::TwFields;
 
 const OBSIDIAN_MARKER_DIR: &str = ".obsidian";
+const SVG: &str = "image/svg+xml";
 
 /// Tiddler fields that are TW-internal bookkeeping and must never leak into
 /// a note's visible YAML frontmatter block. `title` is the exception when the
@@ -55,7 +56,7 @@ pub(crate) fn is_attachment_extension(ext: &str) -> Option<&'static str> {
         "png" => Some("image/png"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "gif" => Some("image/gif"),
-        "svg" => Some("image/svg+xml"),
+        "svg" => Some(SVG),
         "webp" => Some("image/webp"),
         "pdf" => Some("application/pdf"),
         _ => None,
@@ -569,11 +570,50 @@ pub(crate) fn parse_tw_tags_field(field: &str) -> Vec<String> {
 
 // ---------- Attachments (images, PDFs) ----------
 
+/// The file name for a new attachment, in two parts: the title, without the extension if it ends
+/// in the right one, and the extension. None for a type that is not read back from its own file.
+pub(super) fn attachment_name<'a>(title: &'a str, type_: &str) -> Option<(&'a str, &'a str)> {
+    let fits = |extension: &str| is_attachment_extension(extension) == Some(type_);
+    match title.rsplit_once('.') {
+        Some((name, extension)) if !name.is_empty() && fits(extension) => Some((name, extension)),
+        _ => ["png", "jpg", "gif", "svg", "webp", "pdf"]
+            .into_iter()
+            .find(|extension| fits(extension))
+            .map(|extension| (title, extension)),
+    }
+}
+
+/// Whether the app gave `path` its name for `title`. A file renamed outside the app takes its
+/// new name instead.
+fn is_attachment_of(path: &Path, title: &str) -> bool {
+    path.extension()
+        .and_then(|extension| is_attachment_extension(extension.to_str()?))
+        .and_then(|type_| attachment_name(title, type_))
+        .is_some_and(|(name, _)| is_file_name_of(path, name))
+}
+
+/// The title that `.meta` states for an attachment, unless another tiddler has it.
+pub(super) fn stated_title(
+    fields: &TwFields,
+    path: &Path,
+    taken: &HashSet<String>,
+) -> Option<String> {
+    let title = fields.get("title")?;
+    let usable = !taken.contains(title) && !is_state_title(title) && is_attachment_of(path, title);
+    usable.then(|| title.clone())
+}
+
 pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwFields> {
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
     let mut fields = TwFields::new();
     fields.insert("type".to_string(), mime.to_string());
-    fields.insert("text".to_string(), STANDARD.encode(bytes));
+    // TiddlyWiki keeps SVG as text.
+    let text = match String::from_utf8(bytes) {
+        Ok(svg) if mime == SVG => svg,
+        Ok(text) => STANDARD.encode(text),
+        Err(error) => STANDARD.encode(error.into_bytes()),
+    };
+    fields.insert("text".to_string(), text);
 
     let metadata = fs::metadata(path).ok();
     if let Some(created) = created(path) {
@@ -585,7 +625,7 @@ pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwField
     fields.extend(
         read_meta(path)?
             .into_iter()
-            .filter(|(name, _)| is_own(name)),
+            .filter(|(name, _)| is_own(name) || name == "title"),
     );
     Ok(fields)
 }
@@ -613,7 +653,13 @@ fn read_meta(path: &Path) -> AppResult<TwFields> {
 fn write_meta(path: &Path, fields: &TwFields) -> AppResult<()> {
     let old = read_meta(path)?;
     let mut new = old.clone();
-    new.retain(|name, _| !is_own(name));
+    new.retain(|name, value| !is_own(name) && !(name == "title" && is_attachment_of(path, value)));
+    if let Some(title) = fields.get("title") {
+        let is_file_stem = path.file_stem().is_some_and(|stem| stem == title.as_str());
+        if !is_file_stem && is_attachment_of(path, title) {
+            new.insert("title".to_string(), title.clone());
+        }
+    }
     let own = fields
         .iter()
         .filter(|(name, value)| is_own(name) && !value.is_empty());
@@ -637,9 +683,11 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let encoded = fields.get("text").cloned().unwrap_or_default();
-    let bytes = STANDARD
-        .decode(encoded.as_bytes())
-        .map_err(|error| error.to_string())?;
+    let bytes = match STANDARD.decode(encoded.as_bytes()) {
+        Ok(bytes) => bytes,
+        Err(_) if fields.get("type").is_some_and(|type_| type_ == SVG) => encoded.into_bytes(),
+        Err(error) => return Err(error.to_string()),
+    };
     write_meta(path, fields)?;
     write_atomic(path, &bytes).map_err(|error| error.to_string())
 }

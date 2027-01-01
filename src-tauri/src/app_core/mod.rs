@@ -1395,7 +1395,8 @@ impl WikiStore {
                 let Ok(mut fields) = self.listed(&path, read) else {
                     continue;
                 };
-                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
+                let title = obsidian::stated_title(&fields, &path, &titles)
+                    .unwrap_or_else(|| obsidian::title_from_path(&self.root_dir, &path, &titles));
                 fields.insert("title".to_string(), title.clone());
                 titles.insert(title.clone());
                 loaded.insert(title, StoredTiddler { fields, path });
@@ -1516,7 +1517,8 @@ impl WikiStore {
             let Ok(mut fields) = self.listed(&path, read) else {
                 continue;
             };
-            let title = logseq::title_from_asset_path(&assets_dir, &path, &titles);
+            let title = obsidian::stated_title(&fields, &path, &titles)
+                .unwrap_or_else(|| logseq::title_from_asset_path(&assets_dir, &path, &titles));
             fields.insert("title".to_string(), title.clone());
             titles.insert(title.clone());
             loaded.insert(title, StoredTiddler { fields, path });
@@ -2083,9 +2085,9 @@ impl WikiStore {
 
     /// Resolves the on-disk path for a brand-new tiddler (title not already
     /// in `self.tiddlers`), per format: `$:/`-prefixed state always goes to
-    /// the `.tid` state dir; vault-mode notes/attachments get a fresh `.md`
-    /// path at the vault root; graph-mode pages/attachments get a fresh
-    /// `.md` path under `pages/`.
+    /// the `.tid` state dir; vault-mode notes get a fresh `.md` path at the
+    /// vault root, graph-mode pages one under `pages/`. See also
+    /// `allocate_attachment_path`.
     fn allocate_path_for_new_tiddler(&self, title: &str, fields: &TwFields) -> PathBuf {
         // Drawings are `.excalidraw` files in every format, next to the wiki's notes.
         if excalidraw::is_excalidraw_type(fields) && !title.starts_with("$:/") {
@@ -2095,6 +2097,9 @@ impl WikiStore {
                 WikiFormat::LogseqGraph => self.root_dir.join(logseq::PAGES_DIR),
             };
             return self.allocate_path_in(&dir, title, excalidraw::EXTENSION);
+        }
+        if let Some(path) = self.allocate_attachment_path(title, fields) {
+            return path;
         }
         match self.format {
             WikiFormat::Native if is_pdf_fields(fields) => self.allocate_pdf_path(title),
@@ -2124,6 +2129,25 @@ impl WikiStore {
         }
     }
 
+    /// Where a vault or graph keeps a new image or PDF: its own file, at the vault root or in
+    /// `assets/`. One that has no such file, as a web image or a `.bmp`, goes to the `.tid` state
+    /// dir, because a `.md` file cannot hold it.
+    fn allocate_attachment_path(&self, title: &str, fields: &TwFields) -> Option<PathBuf> {
+        let type_ = fields.get("type").filter(|type_| is_binary_type(type_))?;
+        let dir = match self.format {
+            WikiFormat::Native => return None,
+            _ if title.starts_with("$:/") => return None,
+            WikiFormat::ObsidianVault => self.root_dir.clone(),
+            WikiFormat::LogseqGraph => self.root_dir.join(logseq::ASSETS_DIR),
+        };
+        let has_bytes = fields.get("text").is_some_and(|text| !text.is_empty());
+        let name = obsidian::attachment_name(title, type_).filter(|_| has_bytes);
+        Some(match name {
+            Some((name, extension)) => self.allocate_path_in(&dir, name, extension),
+            None => self.allocate_tid_path(title),
+        })
+    }
+
     /// Serializes `fields` to `path`, per format: `.tid` for Native and for
     /// `$:/`-prefixed vault/graph-mode state, `.md` frontmatter/properties
     /// for vault notes and graph pages, base64 for vault/graph image/PDF
@@ -2141,7 +2165,7 @@ impl WikiStore {
             }
             WikiFormat::Native => write_tid_file(self.fs.as_ref(), path, fields),
             WikiFormat::ObsidianVault => {
-                if obsidian::is_state_title(title) {
+                if is_tid_path(path) {
                     write_tid_file(self.fs.as_ref(), path, fields)
                 } else if fields
                     .get("type")
@@ -2154,7 +2178,7 @@ impl WikiStore {
                 }
             }
             WikiFormat::LogseqGraph => {
-                if logseq::is_state_title(title) {
+                if is_tid_path(path) {
                     write_tid_file(self.fs.as_ref(), path, fields)
                 } else if fields
                     .get("type")
@@ -2467,6 +2491,10 @@ fn is_pdf_fields(fields: &TwFields) -> bool {
     fields
         .get("type")
         .is_some_and(|type_| type_.trim().eq_ignore_ascii_case("application/pdf"))
+}
+
+fn is_tid_path(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "tid")
 }
 
 fn is_pdf_path(path: &Path) -> bool {
