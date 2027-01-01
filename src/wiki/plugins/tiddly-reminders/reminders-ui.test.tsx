@@ -133,3 +133,40 @@ it("a form left open drops a preset whose label stopped being true", async () =>
 
   expect(screen.queryByRole("button", { name: "This evening" })).toBeNull();
 });
+
+it("draws no row again while a reminder is typed", async () => {
+  const draws = vi.fn(() => true);
+  Object.assign((globalThis as unknown as { $tw: { wiki: object } }).$tw.wiki, { tiddlerExists: draws });
+  const items = ["a", "b", "c"].map((id) => [
+    id,
+    {
+      id,
+      text: id,
+      linkedTiddler: "Note",
+      schedule: { type: "once", at: new Date().toISOString() },
+      createdAt: new Date().toISOString(),
+      done: false,
+    },
+  ]);
+  text = serializeStore({ version: 1, items: Object.fromEntries(items) });
+  const user = userEvent.setup();
+  render(<RemindersPage navigate={() => {}} />);
+  draws.mockClear();
+
+  const field = screen.getByPlaceholderText<HTMLTextAreaElement>("Remind me to…");
+  await user.type(field, "Water plants");
+  expect(draws).toHaveBeenCalledTimes(0);
+
+  await user.type(field, "{Enter}");
+  expect(field.value).toBe("");
+  expect(screen.getByText("Water plants")).toBeTruthy();
+
+  await user.type(field, "Call home");
+  await user.click(screen.getByRole("button", { name: "More options…" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(field.value).toBe("");
+
+  await user.type(field, "Tea{Shift>}{Enter}{/Shift}Milk{Enter}");
+  await user.click(screen.getByRole("button", { name: "Create 2 reminders" }));
+  expect(field.value).toBe("");
+});
