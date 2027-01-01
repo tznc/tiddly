@@ -36,7 +36,7 @@ Finding ids are area plus position in `results.json`.
 | has-css | found while hunting | src/build/flatten-group-has.ts, input-group.tsx, tiddly-browser, tiddly-inbox styles | #1451 |
 | lost-words | found while hunting | tree cards, board column description | #1462 (tree cards); Board columns in review |
 | dialog-open | found while hunting | overlay-styles.tid, dropdown-menu.tsx, Toolbar.tsx, tiddly-trash | #1461; best with #1451 |
-| graph-hover | hunt7 | tiddly-graph/graph-chart.tsx | in review |
-| drawing-idle | hunt8 | src/build/vite-plugin-tiddlywiki.ts | next |
+| graph-hover | hunt7 | tiddly-graph/graph-chart.tsx | #1464 |
+| drawing-idle | hunt8 | src/build/vite-plugin-tiddlywiki.ts | in progress |
 | search-cache | hunt9 | src-tauri/src/rag.rs | after drawing-idle |
 | drawing-saves | hunt10 | src-tauri/src/history.rs | low, last |

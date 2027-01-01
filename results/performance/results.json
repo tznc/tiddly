@@ -888,6 +888,43 @@
         "Board column name, Add card field, outline bullet and note title still lose words on a reload"
       ],
       "state": "draft"
+    },
+    "graph-hover": {
+      "findings": [
+        "hunt7"
+      ],
+      "confirmed": true,
+      "pullRequest": 1464,
+      "review": "pass in round 1",
+      "numbers": [
+        {
+          "what": "Longest freeze on hover, 5,000 notes",
+          "before": "490 ms",
+          "after": "106 ms"
+        },
+        {
+          "what": "Longest freeze on zoom, 5,000 notes",
+          "before": "473 ms",
+          "after": "109 ms"
+        },
+        {
+          "what": "Longest freeze on pan, 5,000 notes",
+          "before": "470 ms",
+          "after": "100 ms"
+        },
+        {
+          "what": "Reopen, 5,000 notes",
+          "before": "4.1 s",
+          "after": "2.0 s"
+        }
+      ],
+      "left": [
+        "A click on a node still builds the whole graph again",
+        "Each repaint at 5,000 notes takes about 100 ms",
+        "The fix uses ECharts internals; the tests run the real library",
+        "Not checked in WebKit"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
