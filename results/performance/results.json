@@ -267,7 +267,7 @@
         "A row kept past the limit goes after 99 newer notes, with its focus",
         "Find in page sees only the drawn rows"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "shell-scans": {
       "findings": [
@@ -301,7 +301,7 @@
         "TiddlyWiki's own tag index rebuild (hunt3)",
         "The review count reads every note after a text edit when Flashcards is on"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "inbox": {
       "findings": [
@@ -335,7 +335,7 @@
         "A snooze time without milliseconds, written by hand, shows only at the next change",
         "The Inbox tile on Home rebuilds on each change"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "bulk-save": {
       "findings": [
@@ -598,7 +598,7 @@
         }
       ],
       "left": [],
-      "state": "draft"
+      "state": "merged"
     },
     "citations": {
       "findings": [
@@ -624,7 +624,7 @@
         "Conflicts with the open #1183 stack in citation-picker.ts",
         "Not checked in the macOS webview: that coming back to the window reads the library again"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "file-notices": {
       "findings": [],
@@ -658,7 +658,7 @@
       "left": [
         "After Delete forever in the dialog the focus goes to the page, as before"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "outline": {
       "findings": [
@@ -688,7 +688,7 @@
         "About 100 ms of each insert is style recalculation from :has() rules (hunt6)",
         "#1173 must pass view-only state to the row as a prop"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "outline-focus": {
       "findings": [],
@@ -697,7 +697,7 @@
       "review": "pass",
       "numbers": [],
       "left": [],
-      "state": "draft"
+      "state": "merged"
     },
     "calendar": {
       "findings": [
@@ -728,7 +728,7 @@
         "Opening waits for #903",
         "An event with unreadable text as its start blanks the page, on main too"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "save-notice": {
       "findings": [],
@@ -742,7 +742,7 @@
         "A delete that a read-only folder refuses is treated as done, on main too",
         "A new note deleted while the disk is full can come back, on main too"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "shared-react": {
       "findings": [
@@ -772,7 +772,7 @@
         "On main too: words typed in a tree card are lost by an immediate reload",
         "On main too: a reload while a board column description is edited leaves the words in a $:/temp note"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "has-css": {
       "findings": [],
@@ -801,7 +801,7 @@
         "Typing and ticking a task take as long as before",
         "Not measured in WebKit"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "quit-limit": {
       "findings": [
@@ -893,7 +893,7 @@
       "left": [
         "Board column name, Add card field, outline bullet and note title still lose words on a reload"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "graph-hover": {
       "findings": [
@@ -930,7 +930,7 @@
         "The fix uses ECharts internals; the tests run the real library",
         "Not checked in WebKit"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "drawing-idle": {
       "findings": [
@@ -954,7 +954,7 @@
       "left": [
         "Not checked in WebKit"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "lost-words-board": {
       "findings": [],
@@ -1004,7 +1004,7 @@
         "The first save after switching back takes 25-34 ms instead of 4-13 ms",
         "The real app and macOS were not measured"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "import-paths": {
       "findings": [
@@ -1047,7 +1047,7 @@
         "On main too: text typed and not saved is lost when you leave the page",
         "Not checked in WebKit"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "open-notes": {
       "findings": [
@@ -1090,6 +1090,16 @@
         "Every day shown keeps its editor, so memory still grows with the days shown"
       ],
       "state": "declined"
+    },
+    "save-notice-bar": {
+      "confirmed": true,
+      "review": "in review (#1491): the unsaved notice of #1449 as one line in the standard bar",
+      "state": "draft"
+    },
+    "steady-tests": {
+      "confirmed": true,
+      "review": "#1496: two tests that failed at random on main; the app does not change",
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",

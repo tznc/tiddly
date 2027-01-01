@@ -43,3 +43,5 @@ Finding ids are area plus position in `results.json`.
 | reminders | views16 | tiddly-reminders/reminders-ui.tsx | #1476 |
 | journal | views17 | tiddly-journal | done by #1451 |
 | open-notes | refresh8 type10 | toolbar and view templates | not built |
+| save-notice-bar | owner asked | components/notice.tsx, tauri-syncadaptor.ts, bridge.ts | #1491 |
+| steady-tests | CI on main | two test files | #1496 |
