@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { inlineExcalidrawFonts, isStubbedExcalidrawImport, STUBS } from "./excalidraw-bundle";
+import { inlineExcalidrawFonts, isStubbedExcalidrawImport, STUBS, stopIdleLaserLoop } from "./excalidraw-bundle";
 
 const read = (rel: string) => Buffer.from(`font:${rel}`);
 const b64 = (rel: string) => Buffer.from(`font:${rel}`).toString("base64");
@@ -51,6 +51,21 @@ describe("font-subset stub", () => {
     expect(await stub.subsetToBase64(font, [65])).toBe(
       `data:font/woff2;base64,${Buffer.from([1, 2, 3]).toString("base64")}`,
     );
+  });
+});
+
+describe("stopIdleLaserLoop", () => {
+  it("ends the frame loop for the laser pointers of other people, which the app never shows", () => {
+    const entry = path.join(createRequire(import.meta.url).resolve("@excalidraw/excalidraw"), "../../prod/index.js");
+    const method = /onFrame\(\)\{[^}]*this\.updateCollabTrails\(\)[^}]*\}/.exec(
+      stopIdleLaserLoop(readFileSync(entry, "utf8")),
+    )?.[0];
+    const trails = new Function(`return { updateCollabTrails() {}, ${method} }`)() as { onFrame: () => unknown };
+    expect(trails.onFrame()).toBe(true);
+  });
+
+  it("stops the build when an Excalidraw upgrade renames the loop", () => {
+    expect(() => stopIdleLaserLoop("onFrame(){this.other()}")).toThrow("laser");
   });
 });
 

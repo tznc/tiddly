@@ -10,7 +10,10 @@ import { savedReferences } from "../tiddly-cite/references";
 import { safeCiteHtml } from "../tiddly-cite/safe-html";
 import type { DocWiki } from "./assemble";
 
-export type CiteWiki = Pick<DocWiki, "getTiddler"> & Partial<Pick<DocWiki, "filterTiddlers">>;
+export type CiteWiki = Pick<DocWiki, "getTiddler"> & { filterTiddlers?(filter: string, widget?: unknown): string[] };
+
+/** Filters read `currentTiddler` from a widget. */
+type Root = { rootWidget?: { makeFakeWidgetWithVariables(variables: Record<string, string>): unknown } };
 
 export type CiteBridge = {
   cite_render?: (groups: CiteItem[][], style?: string, saved?: CslItem[]) => Promise<CiteRendered>;
@@ -29,9 +32,12 @@ const MARKDOWN_PARTS = new RegExp(
   [
     // A filtered or plain reference list on its own line.
     /^[ \t]*(?:<<bibliography(?<macro>[^\n]*?)>>|<\$tiddly-bibliography(?<widget>[^\n]*?)\/>)[ \t]*$/.source,
-    /^[ \t]*(?<fence>`{3,}|~{3,})[\s\S]*?(?:^[ \t]*\k<fence>[`~]*[ \t]*$|(?![\s\S]))/.source,
+    // A fence, also in a list item or a quote. A line with a later backtick is inline code.
+    /^(?:[ \t]*(?:>|(?:[-*+]|\d+[.)])[ \t]))*[ \t]*(?<fence>`{3,}(?![^\n]*`)|~{3,})[\s\S]*?(?:^[ \t>]*\k<fence>[`~]*[ \t]*$|(?![\s\S]))/
+      .source,
     // Indented code, but not the continuation of a list item or a footnote.
-    /(?<=(?:^|\n)(?![ \t]|[-*+] |\d+[.)] |\[\^)[^\n]*\n(?:[ \t]*\n)+)(?: {4}|\t).*(?:\n(?: {4}|\t).*)*/.source,
+    /(?<=(?:^|\n)(?![ \t]|[-*+] |\d+[.)] |\[\^)[^\n]*\n(?:[ \t]*\n)+)(?: {4}|\t).*(?:\n(?:[ \t]*\n)*(?: {4}|\t).*)*/
+      .source,
     /(?<ticks>`+)(?:(?!\n[ \t]*\n)[\s\S])*?\k<ticks>/.source,
     /\$\$[\s\S]*?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$(?!\d)/.source,
     // A link definition is skipped; a footnote definition ("[^1]: …") is text.
@@ -44,13 +50,17 @@ const MARKDOWN_PARTS = new RegExp(
   "gm",
 );
 
-const filteredList = (wiki: CiteWiki, args: string): List => {
+const filteredList = (wiki: CiteWiki, args: string, owner = ""): List => {
+  const entry = /^\s*entry\s*=\s*(?:"""|"|'|\[\[)@?([^"'\]]+)/.exec(args);
+  if (entry) return { groups: [[{ key: entry[1] }]] };
   const filter = args
     .trim()
     .replace(/^filter\s*[=:]\s*/, "")
     .replace(/^("""|"|'|\[\[(?=\[))([\s\S]*?)(\1|\]\])$/, "$2");
   if (!filter) return {};
-  const titles = wiki.filterTiddlers?.(filter) ?? [];
+  const root = (globalThis as { $tw?: Root }).$tw?.rootWidget;
+  const widget = root?.makeFakeWidgetWithVariables({ currentTiddler: owner });
+  const titles = wiki.filterTiddlers?.(filter, widget) ?? [];
   return {
     groups: bibliographyGroups(titles.map((title) => String(wiki.getTiddler(title)?.fields.text ?? ""))),
   };
@@ -63,7 +73,7 @@ const parseMarkdown = (wiki: CiteWiki, section: DocSection): Parsed => {
   for (const match of section.source.matchAll(MARKDOWN_PARTS)) {
     const { macro, widget, cite, noteKey } = match.groups!;
     let part: Part;
-    if (macro !== undefined || widget !== undefined) part = filteredList(wiki, macro ?? widget);
+    if (macro !== undefined || widget !== undefined) part = filteredList(wiki, macro ?? widget, section.owner);
     else if (cite !== undefined && findCitations(cite).length) part = findCitations(cite)[0];
     else if (noteKey !== undefined) part = { source: match[0], items: [{ key: noteKey, authorInText: true }] };
     else continue;
@@ -79,20 +89,39 @@ const parseMarkdown = (wiki: CiteWiki, section: DocSection): Parsed => {
   return { parts, write };
 };
 
+/** The JSON of an attribute, or null: someone can write these elements by hand. */
+const read = (json: string): unknown => {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+};
+
+const isItems = (value: unknown): value is CiteItem[] =>
+  Array.isArray(value) && value.length > 0 && value.every((item: CiteItem) => typeof item?.key === "string");
+
+const readable = (element: Element): boolean => {
+  if (element.matches("span")) return isItems(read(element.getAttribute("data-items")!));
+  const groups = read(element.getAttribute("data-groups") ?? "[]");
+  return Array.isArray(groups) && groups.every(isItems);
+};
+
 /** Wikitext already rendered by TiddlyWiki: the citation widgets left their items on the elements. */
 const parseHtml = (section: DocSection): Parsed => {
   const holder = document.createElement("template");
   holder.innerHTML = section.source;
-  const elements = [...holder.content.querySelectorAll("span.tiddly-cite[data-items], div.tiddly-bibliography")];
+  const found = [...holder.content.querySelectorAll("span.tiddly-cite[data-items], div.tiddly-bibliography")];
+  const elements = found.filter(readable);
   const parts = elements.map((element): Part => {
     const items = element.getAttribute("data-items");
     if (items)
       return {
         source: element.getAttribute("data-source") ?? element.textContent ?? "",
-        items: JSON.parse(items) as CiteItem[],
+        items: read(items) as CiteItem[],
       };
     const groups = element.getAttribute("data-groups");
-    return groups ? { groups: JSON.parse(groups) as CiteItem[][] } : {};
+    return groups ? { groups: read(groups) as CiteItem[][] } : {};
   });
   const write = (texts: string[]) => {
     elements.forEach((element, index) => {
@@ -103,6 +132,31 @@ const parseHtml = (section: DocSection): Parsed => {
     return { ...section, source: holder.innerHTML };
   };
   return { parts, write };
+};
+
+const citing = (wiki: CiteWiki): boolean => !!wiki.getTiddler("$:/plugins/tiddly-cite/cite-rule.js");
+
+/** A table that TiddlyWiki drew from Markdown has its citations as text: this marks them as the widget would. */
+export const markCitations = (wiki: CiteWiki, html: string): string => {
+  if (!citing(wiki)) return html;
+  const holder = document.createElement("template");
+  holder.innerHTML = html;
+  const walker = document.createTreeWalker(holder.content, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  for (const text of texts) {
+    if (text.parentElement?.closest("code, pre, a, .tiddly-cite")) continue;
+    // From the last one, so that the earlier positions still hold.
+    for (const { start, end, source, items } of findCitations(text.data).reverse()) {
+      const span = document.createElement("span");
+      span.className = "tiddly-cite";
+      span.setAttribute("data-items", JSON.stringify(items));
+      span.textContent = source;
+      text.splitText(end);
+      text.splitText(start).replaceWith(span);
+    }
+  }
+  return holder.innerHTML;
 };
 
 /** Weavon's citation HTML as Pandoc Markdown, so a Markdown section keeps italics, links and so on. */
@@ -173,13 +227,13 @@ const keepKeys = async (bridge: CiteBridge, section: DocSection, { parts, write 
   return { ...section, format: "markdown", source };
 };
 
-export const withCitations = async (
+const formatCitations = async (
   wiki: CiteWiki,
   bridge: CiteBridge,
   request: DocRequest,
   target: string,
 ): Promise<DocRequest> => {
-  if (!wiki.getTiddler("$:/plugins/tiddly-cite/cite-rule.js") || !bridge.cite_render) return request;
+  if (!citing(wiki) || !bridge.cite_render) return request;
   const parsed = request.sections.map((section) => {
     if (section.format === "markdown") return parseMarkdown(wiki, section);
     return section.format === "html" ? parseHtml(section) : { parts: [], write: () => section };
@@ -242,3 +296,10 @@ export const withCitations = async (
   }
   return { ...request, sections };
 };
+
+/** A formatter that fails must not stop the export: the citations then stay as written. */
+export const withCitations = (...args: Parameters<typeof formatCitations>): Promise<DocRequest> =>
+  formatCitations(...args).catch((error: unknown) => {
+    console.warn("[tiddly-docs] citations left as written:", error);
+    return args[2];
+  });

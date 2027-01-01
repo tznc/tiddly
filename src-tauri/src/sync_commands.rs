@@ -572,7 +572,7 @@ fn round_with_cached_key(
     let (remote, crypto) = {
         let mut session = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?;
         (
-            session.remote()?,
+            session.round_remote(wiki_id)?,
             session.wiki_crypto(&state.secrets, wiki_id)?,
         )
     };

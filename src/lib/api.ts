@@ -521,6 +521,8 @@ export type DocSection = {
   source: string;
   /** For `org`: a data URI for each link target that names an image tiddler. */
   images?: Record<string, string>;
+  /** The note of a Markdown section with a reference list: its filter's `currentTiddler`. */
+  owner?: string;
 };
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
@@ -696,6 +698,8 @@ export interface SyncReport {
   rejected: number;
   /** The member is a viewer: nothing was pushed. */
   viewOnly?: boolean;
+  /** The free plan's window closed first: changes may be left to pull. */
+  windowClosed?: boolean;
 }
 
 export type SyncErrorCode =
