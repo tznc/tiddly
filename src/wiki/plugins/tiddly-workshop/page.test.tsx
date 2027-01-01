@@ -572,6 +572,15 @@ describe("WorkshopPage with work from elsewhere", () => {
     await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByText("<$user-reading/>")).toBeTruthy();
   });
+
+  it("says why a name kept for the built-in plugins cannot be used", async () => {
+    const { user, store } = await open();
+    const before = store.drafts().length;
+    await user.type(screen.getByLabelText("New plugin"), "Tiddly App Notes");
+    await user.click(screen.getByRole("button", { name: "Create plugin" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/reserved/);
+    expect(store.drafts()).toHaveLength(before);
+  });
 });
 
 describe("a large installed plugin with hidden code", () => {

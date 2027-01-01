@@ -29,6 +29,10 @@ describe("buildPack", () => {
     });
   });
 
+  it("refuses a name kept for the built-in plugins", () => {
+    expect(() => buildPack(undefined, { slug: "tiddly-app-habits" })).toThrow(/reserved/);
+  });
+
   it("patches an existing pack, removes tiddlers and bumps the version", () => {
     const first = buildPack(undefined, { slug: "habits", tiddlers: { page: { text: "a" }, styles: { text: "b" } } });
     const second = buildPack(first, { slug: "habits", tiddlers: { page: { text: "c" } }, remove: ["styles"] });

@@ -15,8 +15,14 @@ export interface WriteArgs {
   replace?: boolean | null;
 }
 
+/** Names that start with this are for the built-in plugins. Rust refuses to save them too (`refuse_reserved`). */
+export const RESERVED_SLUG = "tiddly-app-";
+export const RESERVED_MESSAGE = `Names that start with "${RESERVED_SLUG}" are reserved for Tiddly's built-in plugins.`;
+export const isReservedSlug = (slug: string) => slug.startsWith(RESERVED_SLUG);
+
 export const packTitle = (slug: string) => {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(slug)) throw new Error("slug must be lower-case letters, digits and dashes");
+  if (isReservedSlug(slug)) throw new Error(RESERVED_MESSAGE);
   return `$:/plugins/user/${slug}`;
 };
 

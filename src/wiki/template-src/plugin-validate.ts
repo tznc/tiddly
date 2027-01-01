@@ -3,6 +3,8 @@
  * runs the pack's code: JavaScript is only compiled.
  */
 
+import { isReservedSlug, RESERVED_SLUG, RESERVED_MESSAGE } from "./plugin-write";
+
 type Fields = Record<string, string>;
 
 export interface Finding {
@@ -24,6 +26,7 @@ export const PROTECTED_PREFIXES = [
   "$:/boot/",
   "$:/core/modules/",
   "$:/plugins/tauri-shim/",
+  `$:/plugins/${RESERVED_SLUG}`,
   "$:/config/Plugins/Disabled/",
   "$:/config/Tiddly/PluginApprovals/",
   "$:/plugins/tiddlywiki/tiddlyweb",
@@ -87,6 +90,7 @@ export const validatePack = (fields: Fields, coreWidgets: string[]): Validation 
   if (!/^\$:\/plugins\/user\/[a-z0-9][a-z0-9-]*$/.test(title)) {
     errors.push({ tiddler: title, message: "Agent-written plugins must be titled $:/plugins/user/<slug>." });
   }
+  if (isReservedSlug(title.slice(USER_NAMESPACE.length))) errors.push({ tiddler: title, message: RESERVED_MESSAGE });
   let tiddlers: Record<string, Fields>;
   try {
     tiddlers = (JSON.parse(fields.text ?? "") as { tiddlers: Record<string, Fields> }).tiddlers;

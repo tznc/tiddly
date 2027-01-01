@@ -798,7 +798,13 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
   const create = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return;
-    setOpen(store.create(name, needsTag ? tag : ""));
+    try {
+      setOpen(store.create(name, needsTag ? tag : ""));
+      setFailure(null);
+    } catch (error) {
+      setFailure((error as Error).message);
+      return;
+    }
     setName("");
     setTag("");
   };

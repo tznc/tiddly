@@ -28,6 +28,8 @@ example a built-in plugin's template or stylesheet). `plugin-priority: 100` make
 win over the built-in pack. Prefer anchors and CSS hooks (topic `anchors`) over replacing whole
 templates: a replaced template stops getting fixes from app upgrades.
 
+A slug cannot start with `tiddly-app-`: those names are reserved for the built-in plugins.
+
 You cannot override `$:/core/modules/*`, `$:/boot/*`, `$:/plugins/tauri-shim/*`, approval
 or plugin-disable config, or another user plugin's tiddlers.
 

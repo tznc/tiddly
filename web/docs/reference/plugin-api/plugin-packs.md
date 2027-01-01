@@ -4,7 +4,7 @@ description: "Package shadow tiddlers as a TiddlyWiki JSON plugin and understand
 
 # Plugin pack format
 
-A plugin pack is one tiddler. Use a unique title under `$:/plugins/user/`. In a `.tid` file, separate headers from the JSON body with a blank line.
+A plugin pack is one tiddler. Use a unique title under `$:/plugins/user/`. Names that start with `tiddly-app-` are reserved for the built-in plugins, and Tiddly refuses to import or save a plugin that uses one. In a `.tid` file, separate headers from the JSON body with a blank line.
 
 ```text
 title: $:/plugins/user/reading

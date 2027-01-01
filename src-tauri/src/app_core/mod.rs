@@ -1596,8 +1596,10 @@ impl WikiStore {
 
     pub(crate) fn get_skinny_tiddlers(&self) -> Vec<TwFields> {
         self.tiddlers
-            .values()
-            .map(|stored| {
+            .iter()
+            // In the window it would replace the built-in plugin of that title.
+            .filter(|(title, stored)| !plugins::has_reserved_title(title, &stored.fields))
+            .map(|(_, stored)| {
                 let mut fields: TwFields = stored
                     .fields
                     .iter()
@@ -1636,6 +1638,7 @@ impl WikiStore {
         mut incoming_fields: TwFields,
     ) -> AppResult<TwPutTiddlerResult> {
         self.check_folder()?;
+        plugins::refuse_reserved(title, &incoming_fields)?;
         let now = tw_timestamp_now();
         let existing = self.tiddlers.get(title).cloned();
         let next_revision = existing
@@ -1836,6 +1839,11 @@ impl WikiStore {
             }
         };
 
+        // Before the first save, so that a refused file leaves nothing behind.
+        for fields in &tiddlers {
+            let title = fields.get("title").unwrap_or(&fallback_title);
+            plugins::refuse_reserved(title, fields)?;
+        }
         let mut titles = Vec::with_capacity(tiddlers.len());
         for (index, mut fields) in tiddlers.into_iter().enumerate() {
             // An imported file must not move a note's file.

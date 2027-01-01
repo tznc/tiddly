@@ -1,4 +1,5 @@
 /** Workshop drafts: one tiddler each, so work in progress is saved with the wiki and is never run. */
+import { packTitle } from "../../template-src/plugin-write";
 import { readWorkshopPack, slugify, type WorkshopDraft } from "./pack";
 
 type Fields = Record<string, string>;
@@ -172,6 +173,7 @@ export const listDrafts = (wiki: DraftWiki): Draft[] => {
 /** A new plugin with a slug no plugin in the wiki uses, first-party or not. `tag` names it in the slug's place. */
 export const newDraft = (wiki: DraftWiki, name: string, tag = ""): Draft => {
   const base = slugify(tag || name);
+  packTitle(base); // throws for a reserved name
   const taken = (slug: string) => wiki.getTiddler(DRAFT_PREFIX + slug) || wiki.getTiddler(packTitleOf(slug));
   let slug = base;
   for (let n = 2; taken(slug); n++) slug = `${base}-${n}`;

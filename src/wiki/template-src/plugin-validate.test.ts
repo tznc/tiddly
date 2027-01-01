@@ -83,4 +83,13 @@ describe("validatePack", () => {
       { tiddler: TITLE, message: "The plugin body is not JSON with a tiddlers object." },
     ]);
   });
+
+  it("refuses a name or an inner tiddler in the namespace of the built-in plugins", () => {
+    const named = validatePack({ ...pack({}), title: "$:/plugins/user/tiddly-app-habits" }, CORE_WIDGETS);
+    expect(named.errors[0].message).toMatch(/reserved/);
+    const inner = validatePack(pack({ "$:/plugins/tiddly-app-graph/graph.js": widget("") }), CORE_WIDGETS);
+    expect(inner.errors).toEqual([
+      { tiddler: "$:/plugins/tiddly-app-graph/graph.js", message: "Overrides a protected tiddler." },
+    ]);
+  });
 });
