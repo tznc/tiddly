@@ -46,13 +46,13 @@ const labels = (): string[] => {
   return [...chart().getDom().querySelectorAll("text")].map((text) => text.textContent ?? "").sort();
 };
 
-const open = async () => {
+const open = async (shown = model, places = positions) => {
   const handle = createRef<GraphChartHandle>();
-  const view = (selected: string) => (
+  const view = (selected: string, now = shown) => (
     <GraphChart
       ref={handle}
-      model={model}
-      positions={positions}
+      model={now}
+      positions={places}
       selected={selected}
       label="Graph"
       onSelect={vi.fn()}
@@ -61,8 +61,9 @@ const open = async () => {
   );
   const page = render(view(""));
   await later();
+  const built = made.items;
   made.items = 0;
-  return { handle, page, select: (id: string) => page.rerender(view(id)) };
+  return { built, handle, page, select: (id: string, now = shown) => page.rerender(view(id, now)) };
 };
 
 const zoom = async (factor: number) => {
@@ -78,13 +79,22 @@ const hover = async (id: string) => {
   await later();
 };
 
+let report = (): void => undefined;
+
 describe("GraphChart", () => {
   beforeEach(() => {
+    made.items = 0;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        observe() {}
+        constructor(private changed: () => void) {}
+        observe() {
+          report = this.changed;
+          setTimeout(report, 0);
+        }
         disconnect() {}
       },
     );
@@ -100,6 +110,16 @@ describe("GraphChart", () => {
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("builds the notes and links once as it opens, and again only for a new size", async () => {
+    const { built } = await open();
+    expect(built).toBe(model.nodes.length + model.edges.length);
+    act(() => report());
+    expect(made.items).toBe(0);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(500);
+    act(() => report());
+    expect(made.items).toBe(built);
   });
 
   it("hands no notes or links back to the chart on hover, zoom and pan, and still picks the labels again", async () => {
@@ -152,5 +172,68 @@ describe("GraphChart", () => {
     await later();
     expect(made.items).toBeGreaterThan(0);
     expect(labels()).toContain(ids[3]);
+  });
+
+  describe("with thousands of links", () => {
+    const names = ids.concat(ids.map((id) => `${id} b`));
+    const big = buildGraphModel(
+      {
+        nodes: names.map((id) => ({ id, title: id, degree: 0, nodeType: "note" })),
+        edges: names.flatMap((source, i) =>
+          Array.from({ length: 25 }, (_, k) => ({
+            source,
+            target: names[(i + k + 1) % names.length],
+            relation: "wikilink" as const,
+          })),
+        ),
+        stats: { nodeCount: names.length, edgeCount: names.length * 25 },
+      },
+      { links: true, tags: true },
+    );
+    const places = layoutGraph(big, 1.5);
+
+    const links = () => {
+      chart().getZr().flush();
+      const count: Record<string, number> = {};
+      for (const path of chart().getDom().querySelectorAll("path")) {
+        if (!/^M[^A-Z]*L[^A-Z]*$/.test(path.getAttribute("d") ?? "")) continue;
+        const strength = path.getAttribute("stroke-opacity") ?? path.getAttribute("opacity") ?? "1";
+        count[strength] = (count[strength] ?? 0) + 1;
+      }
+      return count;
+    };
+    const point = (id: string, type: "highlight" | "downplay") =>
+      act(
+        () =>
+          void chart().dispatchAction({
+            type,
+            seriesId: "graph",
+            dataIndex: big.nodes.findIndex((node) => node.id === id),
+          }),
+      );
+
+    it("draws every link, and hands only the notes to the chart", async () => {
+      const { built } = await open(big, places);
+      expect(big.edges.length).toBeGreaterThan(2000);
+      expect(built).toBe(big.nodes.length);
+      expect(links()).toEqual({ "0.5": big.edges.length });
+    });
+
+    it("keeps the links around a hovered note and dims the rest", async () => {
+      await open(big, places);
+      point(ids[3], "highlight");
+      await hover(ids[3]);
+      expect(links()).toEqual({ "0.5": 50, "0.12": big.edges.length - 50 });
+      point(ids[3], "downplay");
+      await hover("");
+      expect(links()).toEqual({ "0.5": big.edges.length });
+    });
+
+    it("leaves the links to the chart again when few are left", async () => {
+      const { select } = await open(big, places);
+      select("", { ...big, edges: big.edges.slice(0, 100) });
+      await later();
+      expect(links()).toEqual({ "0.5": 100 });
+    });
   });
 });

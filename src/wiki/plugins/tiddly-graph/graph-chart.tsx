@@ -12,6 +12,7 @@ import {
   type LabelSpot,
   type Point,
 } from "./graph-layout";
+import { createLinks, TOO_MANY_LINKS } from "./graph-links";
 import { useGraphTheme, type GraphTheme } from "./graph-theme";
 
 echarts.use([GraphSeries, CanvasRenderer]);
@@ -55,14 +56,28 @@ const measureLabels = (ids: string[], font: string): Map<string, number> => {
   return new Map(ids.map((id) => [id, Math.min(LABEL_MAX_WIDTH, context.measureText(id).width)]));
 };
 
+/** For each node, its own index and those of the nodes it links with. */
+const neighbourIndexes = ({ nodes, edges }: GraphModel): number[][] => {
+  const indexes = new Map(nodes.map(({ id }, index) => [id, index]));
+  const around = nodes.map((_, index) => [index]);
+  for (const { source, target } of edges) {
+    const [from, to] = [indexes.get(source), indexes.get(target)];
+    if (from === undefined || to === undefined) continue;
+    around[from].push(to);
+    around[to].push(from);
+  }
+  return around;
+};
+
 const seriesData = (
   model: GraphModel,
   positions: Map<string, Point>,
   theme: GraphTheme,
   selected: string,
   labels: Set<string>,
+  around: number[][] | null,
 ) => ({
-  data: model.nodes.map(({ id, kind, degree }) => ({
+  data: model.nodes.map(({ id, kind, degree }, index) => ({
     id,
     name: id,
     ...positions.get(id),
@@ -75,9 +90,10 @@ const seriesData = (
     },
     label: { show: labels.has(id), fontWeight: id === selected ? 600 : 500 },
     // ECharts copies a node's own label.show into its emphasis, so the series setting alone is not enough.
-    emphasis: { label: { show: true } },
+    // Without its own links, the chart has to be told which nodes stay clear around this one.
+    emphasis: { label: { show: true }, ...(around && { focus: around[index] as unknown as "self" }) },
   })),
-  links: model.edges.map(({ source, target, relation }) => {
+  links: (around ? [] : model.edges).map(({ source, target, relation }) => {
     const active = source === selected || target === selected;
     return {
       source,
@@ -138,6 +154,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
 ): ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const linksRef = useRef<ReturnType<typeof createLinks> | null>(null);
   const hovered = useRef("");
   /** What the chart was last given. While it stays, only labels can differ. */
   const drawn = useRef<unknown[]>([]);
@@ -150,6 +167,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
       ),
     [model, theme.font],
   );
+  const around = useMemo(() => (model.edges.length > TOO_MANY_LINKS ? neighbourIndexes(model) : null), [model]);
 
   const place = (): void => {
     const chart = chartRef.current;
@@ -175,10 +193,11 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
           zoom,
           scaleLimit: { min: zoom * 0.6, max: 5 },
           // Pixels map onto the drawn nodes, so the new nodes have to be in place before draw() picks labels.
-          ...seriesData(model, positions, theme, selected, new Set()),
+          ...seriesData(model, positions, theme, selected, new Set(), around),
         },
       ],
     });
+    linksRef.current?.draw(model, positions, selected, theme);
   };
 
   const draw = (): void => {
@@ -204,7 +223,8 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     const given = [model, positions, selected, theme];
     if (given.every((value, index) => value === drawn.current[index])) return relabel(chart, labels);
     drawn.current = given;
-    chart.setOption({ series: [{ id: SERIES_ID, ...seriesData(model, positions, theme, selected, labels) }] });
+    chart.setOption({ series: [{ id: SERIES_ID, ...seriesData(model, positions, theme, selected, labels, around) }] });
+    linksRef.current?.draw(model, positions, selected, theme);
   };
 
   // The chart lives as long as the page, so its listeners read the newest props from here.
@@ -216,6 +236,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     if (!container) return;
     const chart = echarts.init(container);
     chartRef.current = chart;
+    linksRef.current = createLinks(chart);
     chart.on("click", ({ dataType, name }) => latest.current.onSelect(dataType === "node" ? name : ""));
     chart.on("dblclick", ({ dataType, name }) => dataType === "node" && latest.current.onOpen(name));
     chart.getZr().on("click", (event) => !event.target && latest.current.onSelect(""));
@@ -229,11 +250,14 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     const hover = (id: string): void => {
       if (hovered.current === id) return;
       hovered.current = id;
+      linksRef.current?.light(id);
       relabelSoon();
     };
     chart.on("mouseover", ({ dataType, name }) => hover(dataType === "node" ? name : ""));
     chart.on("mouseout", () => hover(""));
     const resize = new ResizeObserver(() => {
+      // The first report is the size the chart was made with. Placing the graph again would build it twice.
+      if (container.clientWidth === chart.getWidth() && container.clientHeight === chart.getHeight()) return;
       chart.resize();
       latest.current.place();
       latest.current.draw();
@@ -278,13 +302,15 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
         },
       ],
     });
-    // A theme switch keeps the reader's place, so it redraws without a new fit.
-    latest.current.draw();
+    // A theme switch keeps the reader's place, so it redraws without a new fit. A new chart is placed below.
+    if (drawn.current.length) latest.current.draw();
   }, [theme]);
 
   // A tap leaves its node highlighted, as there is no pointer to move away.
   useEffect(() => {
-    if (!selected) chartRef.current?.dispatchAction({ type: "downplay", seriesId: SERIES_ID });
+    if (selected) return;
+    chartRef.current?.dispatchAction({ type: "downplay", seriesId: SERIES_ID });
+    linksRef.current?.light("");
   }, [selected]);
   useEffect(() => latest.current.place(), [positions]);
   useEffect(() => latest.current.draw(), [model, positions, selected, widths]);
