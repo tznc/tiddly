@@ -228,9 +228,16 @@ export function formToDraft(form: EventFormState, previous?: CalendarEvent | nul
   };
 }
 
+/** The spelling already in use, so "work" does not start a second "Work" calendar. */
+function existingSpelling(name: string, names: string[]): string {
+  if (names.includes(name)) return name;
+  return names.find((other) => other.toLowerCase() === name.toLowerCase()) ?? name;
+}
+
 interface EventDialogProps {
   open: boolean;
   form: EventFormState;
+  sources: string[];
   isEditing: boolean;
   error: string | null;
   onChange: (form: EventFormState) => void;
@@ -242,6 +249,7 @@ interface EventDialogProps {
 function EventDialog({
   open,
   form,
+  sources,
   isEditing,
   error,
   onChange,
@@ -360,10 +368,16 @@ function EventDialog({
               </label>
               <Input
                 id="cal-source"
+                list="cal-sources"
                 value={form.source}
                 onChange={(e) => onChange({ ...form, source: e.currentTarget.value })}
                 placeholder="e.g. Work, Personal"
               />
+              <datalist id="cal-sources">
+                {sources.map((source) => (
+                  <option key={source} value={source} />
+                ))}
+              </datalist>
             </div>
 
             {error ? (
@@ -680,7 +694,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const openCreateDialog = () => {
     setEditingTitle(null);
-    setForm(blankForm());
+    setForm({ ...blankForm(), source: activeSource === "all" ? "" : activeSource });
     setSaveError(null);
     setDialogOpen(true);
   };
@@ -702,6 +716,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
   const createEvent = () => {
     const draft = formToDraft(form);
+    draft.source = existingSpelling(
+      form.source.trim(),
+      events.map((e) => e.source),
+    );
     const title = uniqueEventTitle(draft.title, new Set(wiki.listTitles()));
     wiki.saveTiddler(title, toTiddlerFields({ ...draft, title }));
   };
@@ -712,6 +730,13 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     if (!event) return false;
     const current = formFromEvent(event);
     const draft = formToDraft(applyEdits(openedForm, form, current), event);
+    // An untouched calendar stays, and a change of this event's own capitals is deliberate.
+    if (draft.source?.toLowerCase() !== event.source.toLowerCase()) {
+      draft.source = existingSpelling(
+        draft.source ?? "",
+        events.map((e) => e.source),
+      );
+    }
     const title =
       form.title === openedForm.title ? from : uniqueEventTitle(draft.title, new Set(wiki.listTitles()), from);
     const fields = changedFields(
@@ -908,6 +933,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
       <EventDialog
         open={dialogOpen}
         form={form}
+        sources={sources}
         isEditing={editingTitle !== null}
         error={saveError}
         onChange={setForm}
