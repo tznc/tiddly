@@ -22,9 +22,10 @@ import { isFeatureEnabled, previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import { NoteLinksHost } from "./NoteLinks";
 import { NotesLoading } from "./NotesLoading";
+import { chooseThemeMode } from "./choose-theme-mode";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
-import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
+import { STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
@@ -36,7 +37,7 @@ import { openedWiki } from "./web/open-wiki";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
-import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
+import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 import { workshopAt } from "./workshop-at";
 import { installLinkClicks } from "./wiki/plugins/lib/link-clicks";
@@ -54,8 +55,6 @@ const openWebLink = (url: string) => {
   if (import.meta.env.MODE === "web") window.open(url, "_blank", "noopener,noreferrer");
   else void openUrl(url);
 };
-
-type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => string | undefined } } };
 
 interface WikiProps {
   wikiId: string;
@@ -135,8 +134,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
   const pendingPlugins = useRef<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState("plugins");
-  const openSettings = (tab = "plugins") => {
+  const [settingsTab, setSettingsTab] = useState<string>();
+  const openSettings = (tab?: string) => {
     setSettingsTab(tab);
     setSettingsOpen(true);
   };
@@ -265,16 +264,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     const unlisten = listen<boolean>("toggle-theme", (event) => {
-      // A theme with a single color scheme has no light/dark toggle.
-      const tw = (iframeRef.current?.contentWindow as IframeTw | null | undefined)?.$tw;
-      const scheme = tw?.wiki?.getTiddlerText(COLOR_SCHEME_TITLE);
-      if (scheme && scheme !== "both") return;
-      const isDark = !event.payload;
-      localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
-      applyThemeModeClass(isDark);
-      if (iframeRef.current?.contentDocument) {
-        applyThemeModeClass(isDark, iframeRef.current.contentDocument);
-      }
+      chooseThemeMode(event.payload ? "light" : "dark");
     });
     return () => {
       unlisten.then((fn) => fn());
@@ -293,17 +283,29 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     // Files that share a title can arrive at any time, from a cloud folder for example.
-    const shown = new Set<string>();
+    // Each notice has an id of its own: while one is going away, a new one with its id would go with it.
+    const shown = new Map<string, string | number>();
+    let left = false;
     const check = async () => {
-      for (const warning of await wikiFileWarnings()) {
+      const warnings = new Set(await wikiFileWarnings());
+      if (left) return;
+      for (const [warning, id] of shown) {
+        if (warnings.has(warning)) continue;
+        toast.dismiss(id);
+        shown.delete(warning);
+      }
+      for (const warning of warnings) {
         if (shown.has(warning)) continue;
-        shown.add(warning);
-        toast.warning(warning, { id: warning, duration: Number.POSITIVE_INFINITY, closeButton: true });
+        shown.set(warning, toast.warning(warning, { duration: Number.POSITIVE_INFINITY, closeButton: true }));
       }
     };
     void check().catch(console.warn);
     const timer = window.setInterval(() => void check().catch(console.warn), 15_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      left = true;
+      window.clearInterval(timer);
+      for (const id of shown.values()) toast.dismiss(id);
+    };
   }, [wikiId]);
 
   useEffect(() => {
@@ -370,7 +372,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
                 ? "Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off."
                 : `${turnedOff.join(", ")} stopped the wiki from starting, so ${turnedOff.length > 1 ? "they are" : "it is"} off.`}
             </span>
-            <Button size="sm" onClick={() => openSettings()}>
+            <Button size="sm" onClick={() => openSettings("plugins")}>
               Open plugin settings
             </Button>
             <Button
@@ -416,7 +418,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         </div>
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
-          onReviewPlugins={() => openSettings()}
+          onReviewPlugins={() => openSettings("plugins")}
           onReviewCards={
             disabledPlugins?.includes("$:/plugins/tiddly-srs")
               ? undefined

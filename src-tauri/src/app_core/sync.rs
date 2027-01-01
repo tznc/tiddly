@@ -15,7 +15,7 @@ use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiC
 #[cfg(test)]
 use crate::sync::engine::{run_round, Remote, SyncReport};
 use crate::sync::local::{self, Merge};
-use crate::sync::store;
+use crate::sync::{store, trash};
 use crate::{graph, history, rag, TwFields};
 use uuid::Uuid;
 
@@ -24,9 +24,14 @@ pub(crate) const SYNC_BATCH_SIZE: usize = 200;
 
 pub(crate) type Snapshot = std::collections::BTreeMap<String, TwFields>;
 
+#[cfg(test)]
+thread_local!(static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 /// A `.tid` file always reads back with a `text` field, so compare as if
 /// every tiddler had one.
 fn normalized(fields: &TwFields) -> TwFields {
+    #[cfg(test)]
+    COPIES.set(COPIES.get() + 1);
     let mut fields = fields.clone();
     fields.entry("text".into()).or_default();
     fields
@@ -50,6 +55,19 @@ fn is_edit(old: &Option<TwFields>, new: &Option<TwFields>) -> bool {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DERIVED_FIELDS: [&str; 5] = ["bag", "created", "modified", "revision", "type"];
 
+/// The fields that come from the note's file.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn in_file(format: WikiFormat, fields: &Option<TwFields>) -> Option<TwFields> {
+    fields.clone().map(|mut fields| {
+        if format != WikiFormat::Native {
+            fields.retain(|name, value| {
+                !value.is_empty() && !DERIVED_FIELDS.contains(&name.as_str())
+            });
+        }
+        fields
+    })
+}
+
 /// A tiddler changed outside the app: its fields before and after, `None`
 /// where it did not exist.
 pub(crate) type ExternalEdit = (String, Option<TwFields>, Option<TwFields>);
@@ -71,13 +89,27 @@ impl AppCore {
         &mut self,
         wiki_id: &str,
     ) -> AppResult<usize> {
+        self.reload_wiki_visiting(wiki_id, |_, _| {})
+    }
+
+    /// `visit` gets the fields before and after of each tiddler that was read again,
+    /// removed or moved to the Trash.
+    fn reload_wiki_visiting(
+        &mut self,
+        wiki_id: &str,
+        mut visit: impl FnMut(&Option<TwFields>, &Option<TwFields>),
+    ) -> AppResult<usize> {
         let store = self.wiki_store_by_id_mut(wiki_id)?;
-        let mut edits = store.reload_with_external_edits()?;
+        let mut edits = store.reload_visiting(&mut visit)?;
         let wiki_root = store.wiki_root().display().to_string();
         // A held delete needs a rescan with no edits too.
         if !edits.is_empty() || !store.held.is_empty() {
             let conn = self.connection()?;
+            let read = edits.len();
             outside_copies::keep(&conn, self.wiki_store_by_id_mut(wiki_id)?, &mut edits);
+            for (_, old, new) in &edits[read..] {
+                visit(old, new);
+            }
         }
         self.record_edits(&wiki_root, edits)
     }
@@ -191,23 +223,20 @@ impl AppCore {
         let Some(window) = windows.first() else {
             return Ok(windows);
         };
-        let before = self.wiki_store_for_invocation(window)?.snapshot();
-        self.reload_and_record_external_edits(window)?;
-        let store = self.wiki_store_for_invocation(window)?;
-        let in_file = |fields: Option<TwFields>| {
-            fields.map(|mut fields| {
-                if store.format != WikiFormat::Native {
-                    fields.retain(|name, value| {
-                        !value.is_empty() && !DERIVED_FIELDS.contains(&name.as_str())
-                    });
-                }
-                fields
-            })
-        };
-        let changed = store
-            .edits_since(before)
-            .into_iter()
-            .any(|(_, old, new)| in_file(old) != in_file(new));
+        let wiki_id = self.wiki_id_for_invocation(window)?;
+        let store = self.wiki_store_by_id_mut(&wiki_id)?;
+        let format = store.format;
+        let titles: Vec<String> = store.tiddlers.keys().cloned().collect();
+        let mut changed = false;
+        self.reload_wiki_visiting(&wiki_id, |old, new| {
+            changed |= in_file(format, old) != in_file(format, new);
+        })?;
+        // A vault or graph attachment can get another title without being read again.
+        changed |= !self
+            .wiki_store_by_id_mut(&wiki_id)?
+            .tiddlers
+            .keys()
+            .eq(&titles);
         Ok(if changed { windows } else { Vec::new() })
     }
 
@@ -459,10 +488,16 @@ impl WikiStore {
     /// notes are re-derived on load, so their fields can differ from the
     /// saved ones without any edit.
     pub(crate) fn reload_with_external_edits(&mut self) -> AppResult<Vec<ExternalEdit>> {
-        if self.format != WikiFormat::Native {
-            self.reload_from_disk()?;
-            return Ok(Vec::new());
-        }
+        self.reload_visiting(|_, _| {})
+    }
+
+    /// [`Self::reload_with_external_edits`], which also shows `visit` every tiddler
+    /// read again or removed, whether or not it is an edit.
+    fn reload_visiting(
+        &mut self,
+        mut visit: impl FnMut(&Option<TwFields>, &Option<TwFields>),
+    ) -> AppResult<Vec<ExternalEdit>> {
+        let native = self.format == WikiFormat::Native;
         let known = self.unreadable.clone();
         let reloaded = self.reload()?;
         let edits = reloaded
@@ -477,12 +512,13 @@ impl WikiStore {
                     .tiddlers
                     .get(&title)
                     .map(|stored| normalized(&stored.fields));
+                visit(&old, &new);
                 // A missing title may be in an unreadable file. A first read is no edit.
                 let unsure = match self.tiddlers.get(&title) {
                     None => !self.unreadable.is_empty(),
                     Some(stored) => old.is_none() && known.contains_key(&stored.path),
                 };
-                (!unsure && is_edit(&old, &new)).then_some((title, old, new))
+                (native && !unsure && is_edit(&old, &new)).then_some((title, old, new))
             })
             .collect();
         Ok(edits)
@@ -524,6 +560,9 @@ impl WikiStore {
         conn: &Connection,
         change: &Change,
     ) -> AppResult<Merge> {
+        if change.title == trash::TITLE {
+            self.remember_trash();
+        }
         // Before the merge, which records the change as applied.
         self.check_folder()?;
         let wiki_root = self.wiki_root().display().to_string();
@@ -615,6 +654,7 @@ mod tests {
             text: None,
             asset: None,
             text_asset: None,
+            entries: Default::default(),
         }
     }
 
@@ -784,6 +824,7 @@ mod tests {
 #[cfg(test)]
 mod round_tests {
     use super::*;
+    use crate::sync::change::Op;
     use crate::sync::crypto::WikiKey;
     use crate::sync::engine::memory::MemoryRemote;
     use crate::sync::engine::{sync_wiki, WikiCrypto};
@@ -875,6 +916,229 @@ mod round_tests {
                 .windows_with_outside_edits(&elsewhere)
                 .unwrap()
                 .is_empty());
+        }
+    }
+
+    #[test]
+    fn the_watcher_does_not_copy_unchanged_notes() {
+        for marker in ["tiddlers", ".obsidian", "logseq"] {
+            let temp = tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap().join("wiki");
+            std::fs::create_dir_all(root.join(marker)).unwrap();
+            let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+            core.open_desktop_path(root.clone()).unwrap();
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            for index in 0..20 {
+                let fields = crate::app_core::btree_map([("text", "unchanged")]);
+                store
+                    .save_tiddler(&format!("Note {index}"), fields)
+                    .unwrap();
+            }
+            core.windows_with_outside_edits(&root).unwrap();
+
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let typed = crate::app_core::btree_map([("text", "typed")]);
+            store.save_tiddler("Typed", typed).unwrap();
+            let before = COPIES.get();
+            assert!(core.windows_with_outside_edits(&root).unwrap().is_empty());
+            // The saved note, before and after.
+            assert_eq!(COPIES.get() - before, 2, "in a {marker} wiki");
+        }
+    }
+
+    #[test]
+    fn a_changed_date_format_that_swaps_two_days_tells_the_window() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap().join("wiki");
+        for folder in ["logseq", "journals"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(root.join("journals/2024_01_02.md"), "- January").unwrap();
+        std::fs::write(root.join("journals/2024_02_01.md"), "- February").unwrap();
+        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(root.clone()).unwrap();
+        assert!(core.windows_with_outside_edits(&root).unwrap().is_empty());
+
+        let config = "{:journal/file-name-format \"yyyy_dd_MM\"}";
+        std::fs::write(root.join("logseq/config.edn"), config).unwrap();
+        assert_eq!(core.windows_with_outside_edits(&root).unwrap(), [LABEL]);
+    }
+
+    /// What the watcher did before it looked only at the files read again: it compared
+    /// every tiddler. The two must tell windows and record edits alike.
+    fn compare_everything(core: &mut AppCore) -> AppResult<bool> {
+        let store = core.wiki_store_for_invocation(LABEL)?;
+        let (before, format) = (store.snapshot(), store.format);
+        core.reload_and_record_external_edits(LABEL)?;
+        let edits = core.wiki_store_for_invocation(LABEL)?.edits_since(before);
+        Ok(edits
+            .iter()
+            .any(|(_, old, new)| in_file(format, old) != in_file(format, new)))
+    }
+
+    struct Twin {
+        _temp: tempfile::TempDir,
+        core: AppCore,
+        root: std::path::PathBuf,
+    }
+
+    /// Whether the windows were told, and everything that was recorded or kept.
+    type Seen = (Result<bool, ()>, Vec<String>, Vec<String>, Option<usize>);
+
+    impl Twin {
+        fn new(marker: &str, files: &[(String, String)]) -> Self {
+            let temp = tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap().join("wiki");
+            std::fs::create_dir_all(root.join(marker)).unwrap();
+            for (name, text) in files {
+                let path = root.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+            core.open_desktop_path(root.clone()).unwrap();
+            core.link_wiki_for_window(LABEL, Uuid::from_u128(5))
+                .unwrap();
+            Self {
+                _temp: temp,
+                core,
+                root,
+            }
+        }
+
+        fn seen(&mut self, told: AppResult<bool>) -> Seen {
+            let conn = self.core.connection().unwrap();
+            let root = self.root.display().to_string();
+            let queued = crate::sync::store::outbox(&conn, &root, 1000)
+                .unwrap()
+                .into_iter()
+                .map(|(_, change)| match change.op {
+                    Op::Delete => format!("delete {}", change.title),
+                    Op::Put { fields, .. } => {
+                        let names: Vec<_> = fields.keys().collect();
+                        format!("put {} {names:?}", change.title)
+                    }
+                })
+                .collect();
+            let store = self.core.wiki_store_for_invocation(LABEL).unwrap();
+            let titles = store.tiddlers.keys().cloned().collect();
+            let trash = store.get_tiddler(trash::TITLE).ok();
+            let trash = trash.map(|fields| fields["text"].matches("trashedAt").count());
+            (told.map_err(drop), queued, titles, trash)
+        }
+    }
+
+    #[test]
+    fn the_watcher_matches_a_compare_of_every_tiddler() {
+        type Step = (&'static str, Box<dyn Fn(&mut Twin)>);
+        for (marker, dir, extension, assets) in [
+            ("tiddlers", "tiddlers/", "tid", "tiddlers/"),
+            (".obsidian", "", "md", ""),
+            ("logseq", "pages/", "md", "assets/"),
+        ] {
+            let native = marker == "tiddlers";
+            let name = move |title: &str| format!("{dir}{title}.{extension}");
+            let text = move |title: &str, body: &str| {
+                if native {
+                    format!("title: {title}\n\n{body}")
+                } else {
+                    body.to_string()
+                }
+            };
+            let mut files: Vec<(String, String)> = ["A", "B", "C"]
+                .map(|title| (name(title), text(title, title)))
+                .into();
+            if !native {
+                files.push((format!("{assets}a/pic.png"), "same".into()));
+                files.push((format!("{assets}b/pic.png"), "same".into()));
+            }
+            let put = move |file: String, bytes: Vec<u8>| -> Box<dyn Fn(&mut Twin)> {
+                Box::new(move |wiki| std::fs::write(wiki.root.join(&file), &bytes).unwrap())
+            };
+            let rename = |from: String, to: String| -> Box<dyn Fn(&mut Twin)> {
+                Box::new(move |wiki| {
+                    std::fs::rename(wiki.root.join(&from), wiki.root.join(&to)).unwrap()
+                })
+            };
+            let remove = |file: String| -> Box<dyn Fn(&mut Twin)> {
+                Box::new(move |wiki| std::fs::remove_file(wiki.root.join(&file)).unwrap())
+            };
+            let save = |title: &'static str, body: &'static str| -> Box<dyn Fn(&mut Twin)> {
+                Box::new(move |wiki| {
+                    let store = wiki.core.wiki_store_for_invocation_mut(LABEL).unwrap();
+                    let fields = crate::app_core::btree_map([("text", body), ("tags", "t")]);
+                    store.save_tiddler(title, fields).unwrap();
+                })
+            };
+            let due = || -> Box<dyn Fn(&mut Twin)> {
+                Box::new(|wiki| {
+                    let store = wiki.core.wiki_store_for_invocation_mut(LABEL).unwrap();
+                    for (_, from) in store.held.values_mut() {
+                        *from = std::time::Instant::now();
+                    }
+                })
+            };
+            let mut steps: Vec<Step> = vec![
+                ("nothing", Box::new(|_| {})),
+                ("own new note", save("Mine", "mine")),
+                ("own save", save("A", "typed")),
+                ("own state", save("$:/StoryList", "")),
+                (
+                    "own delete",
+                    Box::new(|wiki| {
+                        let store = wiki.core.wiki_store_for_invocation_mut(LABEL).unwrap();
+                        store.delete_tiddler("Mine").unwrap();
+                    }),
+                ),
+                ("new file", put(name("D"), text("D", "d").into())),
+                ("same bytes", put(name("B"), text("B", "B").into())),
+                ("edit", put(name("B"), text("B", "theirs").into())),
+                ("rename", rename(name("B"), name("E"))),
+                ("unreadable", put(name("C"), vec![0xff, 0xfe])),
+                ("still unreadable", Box::new(|_| {})),
+                ("readable, unchanged", put(name("C"), text("C", "C").into())),
+                ("unreadable again", put(name("C"), vec![0xff])),
+                ("readable, changed", put(name("C"), text("C", "new").into())),
+                ("renamed, unreadable", rename(name("C"), name("F"))),
+                ("and broken", put(name("F"), vec![0xff])),
+                ("first read", put(name("F"), text("C", "back").into())),
+                ("removed", remove(name("D"))),
+                ("trash is due", due()),
+                ("removed again", remove(name("E"))),
+                ("trash grows", due()),
+            ];
+            if !native {
+                steps.push(("retitled", remove(format!("{assets}a/pic.png"))));
+            }
+            steps.push((
+                "folder gone",
+                Box::new(|wiki| {
+                    std::fs::rename(&wiki.root, wiki.root.with_extension("gone")).unwrap()
+                }),
+            ));
+            steps.push((
+                "folder back",
+                Box::new(|wiki| {
+                    std::fs::rename(wiki.root.with_extension("gone"), &wiki.root).unwrap()
+                }),
+            ));
+
+            let mut new = Twin::new(marker, &files);
+            let mut old = Twin::new(marker, &files);
+            let mut told = 0;
+            for (step, change) in &steps {
+                change(&mut new);
+                change(&mut old);
+                let windows = new.core.windows_with_outside_edits(&new.root);
+                let windows = windows.map(|windows| !windows.is_empty());
+                let before = compare_everything(&mut old.core);
+                let (new, old) = (new.seen(windows), old.seen(before));
+                told += usize::from(new.0 == Ok(true));
+                assert_eq!(new, old, "{step} in a {marker} wiki");
+            }
+            assert!(told > 5, "{told} in a {marker} wiki");
+            let trash = new.seen(Ok(false)).3;
+            assert_eq!(trash, native.then_some(2), "in a {marker} wiki");
         }
     }
 

@@ -51,31 +51,54 @@
   font: 500 16px / 1 var(--font-text);
 }
 
+.platformsLabel {
+  margin: 24px 0 0;
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+
 .platforms {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  margin: 18px 0 0;
+  gap: 8px;
+  margin: 10px 0 0;
   padding: 0;
-  color: var(--color-muted);
-  font-size: var(--t-small);
   list-style: none;
 }
 
-.platforms li + li::before {
-  content: "·";
-  margin: 0 10px;
+.platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  font: 500 var(--t-small) / 1 var(--font-text);
 }
 
-/* On a phone the list wraps, so gaps replace the dots. */
-@media (max-width: 599px) {
-  .platforms {
-    gap: 6px 16px;
-  }
+/* Dashed and muted, like a store button on the download page. Only the icon fades, so the text stays legible. */
+.unavailable,
+.unavailable:hover {
+  border: 1px dashed var(--color-line);
+  background: none;
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
 
-  .platforms li + li::before {
-    content: none;
-  }
+.unavailable svg {
+  opacity: 0.5;
+}
+
+.community {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  font: 500 16px / 1 var(--font-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .preview {
@@ -169,6 +192,12 @@
 .hero > :nth-child(6) {
   animation-delay: 300ms;
 }
+.hero > :nth-child(7) {
+  animation-delay: 340ms;
+}
+.hero > :nth-child(8) {
+  animation-delay: 380ms;
+}
 .phone {
   animation: enter var(--dur-enter) var(--ease-out) 420ms both;
 }
@@ -217,7 +246,7 @@
   .frame {
     inset: 0 auto auto 0;
     width: 700px;
-    height: 460px;
+    height: 417px;
     padding: 20px;
   }
   .phone {

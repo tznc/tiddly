@@ -53,12 +53,19 @@ async function importAll(dropped: Dropped[]) {
   const tiddlerPaths = paths.filter((path) => !isCanvasPath(path));
   const result =
     tiddlerPaths.length > 0 ? await importTiddlerFiles(tiddlerPaths) : { imported: [] as string[], errors: [] };
+  let skipped = 0;
   for (const path of paths.filter(isCanvasPath)) {
     try {
-      result.imported.push(...(await importCanvasFile(path)));
+      const canvas = await importCanvasFile(path);
+      result.imported.push(...canvas.titles);
+      skipped += canvas.skipped;
     } catch (error) {
       result.errors.push({ path, message: String(error) });
     }
+  }
+  if (skipped > 0) {
+    const notice = `Skipped ${skipped} card${skipped === 1 ? "" : "s"} with a title that starts with $:/.`;
+    return { ...result, notices: [...(result.notices ?? []), notice] };
   }
   return result;
 }

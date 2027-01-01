@@ -15,22 +15,30 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::sync::trash;
 use crate::TwFields;
 use crate::{graph, history, ics, rag, workflows};
 
 mod anki_html;
 mod apkg;
+#[cfg(test)]
+mod attachment_tests;
 mod duplicates;
 mod excalidraw;
 mod exports;
 #[cfg(test)]
 mod file_name_tests;
+mod late_trash;
+#[cfg(test)]
+mod late_trash_tests;
 #[cfg(test)]
 mod line_break_tests;
 mod line_breaks;
 mod logseq;
 mod markdown;
 mod obsidian;
+#[cfg(test)]
+mod open_search_tests;
 mod org;
 mod outside_copies;
 mod plugin_approvals;
@@ -56,9 +64,11 @@ pub(crate) use excalidraw::indexable_text;
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
+pub(crate) use logseq::is_binary_type;
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use obsidian::parse_tw_tags_field;
 pub(crate) use org::link_aliases as org_link_aliases;
+pub(crate) use org::{org_words, ORG_TYPE};
 pub(crate) use org::{OrgItem, OrgItemUpdate};
 pub(crate) use plugin_approvals::{
     approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginReview,
@@ -206,6 +216,7 @@ pub(crate) struct WikiStore {
     moved_files: Vec<String>,
     hidden_files: Vec<String>,
     held: outside_copies::Held,
+    trash_versions: late_trash::Versions,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -303,6 +314,10 @@ pub struct AppCore {
     window_active_subwiki: BTreeMap<String, String>,
     /// Why the app started at onboarding, until a wiki opens.
     startup_error: Option<String>,
+    /// Opened wikis whose search index and graph are not built yet.
+    unindexed: BTreeSet<String>,
+    /// Folders a window had open, last time the windows changed.
+    open_roots: BTreeSet<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -334,6 +349,8 @@ impl AppCore {
             window_main_root: BTreeMap::new(),
             window_active_subwiki: BTreeMap::new(),
             startup_error: None,
+            unindexed: BTreeSet::new(),
+            open_roots: BTreeSet::new(),
         };
         if let Err(error) = core.initialize() {
             // Mobile has no onboarding to say what happened.
@@ -503,6 +520,26 @@ impl AppCore {
         self.window_wiki.remove(key);
         self.window_main_root.remove(key);
         self.window_active_subwiki.remove(key);
+        self.track_open_wikis();
+    }
+
+    /// Call after each change of what a window shows, so that only the open wikis
+    /// keep their search data in memory. A main wiki is open while a window shows
+    /// one of its subwikis.
+    pub(in crate::app_core) fn track_open_wikis(&mut self) {
+        let open: BTreeSet<PathBuf> = self
+            .window_wiki
+            .values()
+            .filter_map(|id| Some(self.wiki_stores.get(id)?.wiki_root().to_path_buf()))
+            .chain(self.window_main_root.values().cloned())
+            .collect();
+        for root in self.open_roots.difference(&open) {
+            rag::set_open(root, false);
+        }
+        for root in &open {
+            rag::set_open(root, true);
+        }
+        self.open_roots = open;
     }
 
     pub fn get_tiddler(&self, title: &str) -> AppResult<TwFields> {
@@ -600,7 +637,11 @@ impl AppCore {
     }
 
     fn init_schema(&self) -> AppResult<()> {
-        let connection = self.connection()?;
+        let database = self.connection()?;
+        // One transaction: each one waits for the disk, which is slow on a phone.
+        let connection = database
+            .unchecked_transaction()
+            .map_err(|error| error.to_string())?;
         connection
             .execute_batch(
                 "
@@ -625,7 +666,32 @@ impl AppCore {
         crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
         crate::babel_trust::init_schema(&connection)?;
-        Ok(())
+        connection.commit().map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn has_unindexed_wikis(&self) -> bool {
+        !self.unindexed.is_empty()
+    }
+
+    /// The database, once the search index and graph of each opened wiki are in place.
+    /// Every command that reads the graph takes its connection from here.
+    pub fn indexed_connection(&mut self) -> AppResult<Connection> {
+        let connection = self.connection()?;
+        for wiki_id in std::mem::take(&mut self.unindexed) {
+            let Ok(store) = self.wiki_store_by_id(&wiki_id) else {
+                continue;
+            };
+            let now = tw_timestamp_now();
+            let _ = rag::ensure_index(store.wiki_root(), &store.search_snapshot(), &now);
+            let _ = graph::full_reindex(
+                &connection,
+                &store.wiki_root().display().to_string(),
+                &store.note_snapshot(),
+                &now,
+                "startup",
+            );
+        }
+        Ok(connection)
     }
 
     pub(crate) fn connection(&self) -> AppResult<Connection> {
@@ -649,23 +715,7 @@ impl AppCore {
             let store = WikiStore::new(record.root_path.clone())?;
             self.wiki_stores.insert(record.id.clone(), store);
         }
-        let store = self.wiki_store_by_id(&record.id)?;
-        let notes_for_graph = store.note_snapshot();
-        let _ = rag::ensure_index(
-            store.wiki_root(),
-            &store.search_snapshot(),
-            &tw_timestamp_now(),
-        );
-        let wiki_root_for_graph = store.wiki_root().display().to_string();
-        if let Ok(connection) = self.connection() {
-            let _ = graph::full_reindex(
-                &connection,
-                &wiki_root_for_graph,
-                &notes_for_graph,
-                &tw_timestamp_now(),
-                "startup",
-            );
-        }
+        self.unindexed.insert(record.id.clone());
         self.window_wiki.insert(window, record.id);
         self.startup_error = None;
         self.window_main_root.insert(
@@ -674,6 +724,7 @@ impl AppCore {
         );
         self.window_active_subwiki
             .remove(self.wiki_window_key(webview_label));
+        self.track_open_wikis();
         Ok(())
     }
 
@@ -1058,6 +1109,7 @@ impl WikiStore {
             moved_files: Vec::new(),
             hidden_files: Vec::new(),
             held: Default::default(),
+            trash_versions: Default::default(),
         };
         store.reload()?;
         // A file that cannot be read may hold one of the defaults.
@@ -1076,6 +1128,7 @@ impl WikiStore {
     /// so the next reload reads every file and reports what changed.
     fn reload(&mut self) -> AppResult<Reloaded> {
         self.check_folder()?;
+        self.remember_trash();
         let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
         self.unreadable.clear();
@@ -1128,9 +1181,13 @@ impl WikiStore {
             }
         }
         let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
+        // A file that was not read again can still get another title, from its folder or config.
+        let is_retitled = |title: &String, stored: &StoredTiddler| {
+            title_by_path.get(stored.path.as_os_str()) != Some(title)
+        };
         let reread = loaded
             .iter()
-            .filter(|(_, stored)| is_fresh(stored))
+            .filter(|(title, stored)| is_fresh(stored) || is_retitled(title, stored))
             .map(|(title, _)| title)
             .chain(previous.keys())
             .cloned()
@@ -1591,6 +1648,16 @@ impl WikiStore {
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
         let window_revision = incoming_fields.get("revision").cloned();
+        // The Trash as the window sent it, when it lacks changes that the store has.
+        let mut sent_trash = None;
+        if title == trash::TITLE {
+            self.remember_trash();
+            let sent = incoming_fields.get("text").cloned().unwrap_or_default();
+            if let Some(merged) = self.late_trash(window_revision.as_deref(), &sent) {
+                incoming_fields.insert("text".to_string(), merged);
+                sent_trash = Some(sent);
+            }
+        }
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
         let default_type = match self.format {
             WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
@@ -1679,9 +1746,10 @@ impl WikiStore {
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
             // The `.md` notes of a vault or graph read back as Markdown, whatever type was sent.
-            kept_as_sent = self.format == WikiFormat::Native
-                || !markdown::is_markdown_path(&path)
-                || sent_type.as_deref() == Some(default_type);
+            kept_as_sent = sent_trash.is_none()
+                && (self.format == WikiFormat::Native
+                    || !markdown::is_markdown_path(&path)
+                    || sent_type.as_deref() == Some(default_type));
         }
         if let Some(old) = replaced_path {
             remove_note_files(self.fs.as_ref(), &old)?;
@@ -1709,6 +1777,9 @@ impl WikiStore {
             next_revision.to_string()
         };
         self.tiddlers.insert(title.to_string(), stored);
+        if let Some(sent) = sent_trash {
+            self.remember_sent_trash(&revision, &sent);
+        }
 
         Ok(TwPutTiddlerResult {
             bag: DEFAULT_BAG.to_string(),
@@ -2113,7 +2184,10 @@ impl WikiStore {
                 .map_err(|error| error.to_string())?;
         }
         let meta = meta_path(&stored.path);
-        let has_sidecar = is_pdf_path(&stored.path)
+        let extension = stored.path.extension().and_then(|ext| ext.to_str());
+        let is_attachment = extension.and_then(obsidian::is_attachment_extension);
+        let has_sidecar = (self.format != WikiFormat::Native && is_attachment.is_some())
+            || is_pdf_path(&stored.path)
             || excalidraw::is_excalidraw_path(&stored.path)
             || (self.format == WikiFormat::Native && markdown::is_markdown_path(&stored.path));
         if has_sidecar && self.fs.exists(&meta) {

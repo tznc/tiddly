@@ -2,8 +2,15 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { webDeleteWiki } = vi.hoisted(() => ({ webDeleteWiki: vi.fn(async () => {}) }));
+const { webDeleteWiki, account } = vi.hoisted(() => ({
+  webDeleteWiki: vi.fn(async () => {}),
+  account: { signedIn: false, rpc: vi.fn() },
+}));
 vi.mock("../src/lib/api", () => ({ webDeleteWiki }));
+vi.mock("../src/sync/auth", () => ({ supabase: { rpc: account.rpc } }));
+vi.mock("../src/sync/SyncProvider", () => ({
+  useSync: () => ({ state: { status: { signedIn: account.signedIn } } }),
+}));
 vi.mock("../src/web/wiki-storage", () => ({ idbStorage: { get: async () => undefined } }));
 
 import { BrowserWikisHost } from "../src/web/BrowserWikisHost";
@@ -24,6 +31,11 @@ const fromShell = (data: unknown) =>
 beforeEach(() => {
   localStorage.clear();
   webDeleteWiki.mockClear();
+  account.signedIn = false;
+  account.rpc.mockReset().mockResolvedValue({
+    data: [{ wiki_id: ID, slug: "garden", name: "Garden", owner_username: "ada" }],
+    error: null,
+  });
 });
 afterEach(cleanup);
 
@@ -111,6 +123,41 @@ describe("BrowserWikisHost", () => {
     await fromShell({ type: "tiddly:open-wiki", id: "https://evil.example" });
     await fromShell({ type: "tiddly:open-wiki", id: "local-not-on-the-list" });
     expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the account's wikis", () => {
+    const unsaved = { id: "unsaved", name: "Unsaved wiki" };
+    const list = (...wikis: object[]) => [{ type: "tiddly:wiki-list", activeId: "unsaved", wikis }, "*"];
+
+    it("lists them after this browser's while signed in, and opens one", async () => {
+      const go = vi.fn();
+      const frame = fakeFrame();
+      const view = render(<BrowserWikisHost frame={frame.ref} activeId="unsaved" go={go} />);
+      await fromShell({ type: "tiddly:open-wiki", id: ID });
+      expect(account.rpc).not.toHaveBeenCalled();
+      expect(go).not.toHaveBeenCalled();
+
+      account.signedIn = true;
+      view.rerender(<BrowserWikisHost frame={frame.ref} activeId="unsaved" go={go} />);
+      const garden = { id: ID, name: "Garden", account: true };
+      await waitFor(() => expect(frame.postMessage).toHaveBeenLastCalledWith(...list(unsaved, garden)));
+      await fromShell({ type: "tiddly:open-wiki", id: ID });
+      expect(go).toHaveBeenCalledWith("/?wiki=ada/garden");
+
+      account.signedIn = false;
+      view.rerender(<BrowserWikisHost frame={frame.ref} activeId="unsaved" go={go} />);
+      await waitFor(() => expect(frame.postMessage).toHaveBeenLastCalledWith(...list(unsaved)));
+    });
+
+    it("still lists this browser's wikis when the account cannot be reached", async () => {
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      account.signedIn = true;
+      account.rpc.mockResolvedValue({ data: null, error: new Error("offline") });
+      const frame = fakeFrame();
+      render(<BrowserWikisHost frame={frame.ref} activeId="unsaved" go={vi.fn()} />);
+      await fromShell({ type: "tiddly:request-wikis" });
+      await waitFor(() => expect(frame.postMessage).toHaveBeenLastCalledWith(...list(unsaved)));
+    });
   });
 
   describe("Delete wiki…", () => {

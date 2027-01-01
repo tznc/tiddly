@@ -1,5 +1,6 @@
-import { parseTwList, stringifyTwList } from "../shared-tags";
+import { bracketProblem, parseTwList, stringifyTwList } from "../shared-tags";
 import { ARCHIVE_LABEL, INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
+import { treeOf } from "../lib/tree-family";
 import { isProtectedTitle } from "../shared-utils";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
 import { BOARD_TAG } from "../tiddly-board/board-core";
@@ -38,6 +39,12 @@ export function stringifyTags(tags: string[]): string {
 }
 
 const isUserTag = (tag: string): boolean => !tag.startsWith("$:/") && tag !== INBOX_LABEL;
+
+/** Why the tag picker cannot create `name`. */
+export function tagProblem(name: string): string | undefined {
+  if (name.startsWith("$:/")) return "Names that start with “$:/” belong to the app.";
+  return bracketProblem(name);
+}
 
 /** Tags that an older "Save tags" wrote to `tag`, which holds the Inbox state. */
 function strayTags(fields: Record<string, unknown>): string[] {
@@ -88,7 +95,8 @@ export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string)
   if ([AGENT_TASK_TAG, BOARD_TAG, CANVAS_TAG, DASHBOARD_TAG, REFERENCE_TAG].some((tag) => systemTags.includes(tag)))
     return false;
   if (isSnoozedUntilFuture(fields[SNOOZE_UNTIL_FIELD], nowIso)) return false;
-  if (isAppNote(title, fields)) return tagsFromFields(fields).includes(INBOX_LABEL);
+  // A tree card is sorted in its tree.
+  if (isAppNote(title, fields) || treeOf(wiki, title)) return tagsFromFields(fields).includes(INBOX_LABEL);
   return effectiveInboxTags(fields).includes(INBOX_LABEL);
 }
 
@@ -107,6 +115,21 @@ export function listInboxTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
   const titles = wiki.filterTiddlers(NOTES).filter((title) => isInboxCandidate(wiki, title, nowIso));
   return newestFirst(wiki, titles);
+}
+
+/**
+ * `listInboxTitles(wiki).length` for the given notes, without the sort. `wakesAt` is when the first
+ * snoozed note is due back, which changes the count with no change to a note.
+ */
+export function countInbox(wiki: InboxWiki, titles: string[], nowIso: string): { count: number; wakesAt?: string } {
+  let count = 0;
+  let wakesAt: string | undefined;
+  for (const title of titles) {
+    if (isInboxCandidate(wiki, title, nowIso)) count += 1;
+    const until = String(wiki.getTiddler(title)?.fields?.[SNOOZE_UNTIL_FIELD] ?? "").trim();
+    if (isSnoozedUntilFuture(until, nowIso) && (!wakesAt || until < wakesAt)) wakesAt = until;
+  }
+  return { count, wakesAt };
 }
 
 export function listSnoozedTitles(wiki: InboxWiki): string[] {

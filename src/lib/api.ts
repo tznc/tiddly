@@ -200,6 +200,10 @@ export type BabelRunRequest = {
   code: string;
   dir?: string;
   timeoutMs?: number;
+  /** Also give the value of the last expression, or of a top-level `return`. */
+  value?: boolean;
+  /** Name of the session to run in: one process per wiki, language and name, which stays open. */
+  session?: string;
   /** Names this run for `babelStop`. */
   runId?: string;
 };
@@ -208,8 +212,12 @@ export type BabelRunResponse = {
   stdout: string;
   stderr: string;
   exitCode: number | null;
+  /** Set when the request asked for it and the code ran to its end. For a shell, the exit status. */
+  value: string | null;
   timedOut: boolean;
   stopped: boolean;
+  /** The run ended the session it was in. */
+  sessionEnded: boolean;
   truncated: boolean;
   durationMs: number;
 };
@@ -513,6 +521,8 @@ export type DocSection = {
   source: string;
   /** For `org`: a data URI for each link target that names an image tiddler. */
   images?: Record<string, string>;
+  /** The note of a Markdown section with a reference list: its filter's `currentTiddler`. */
+  owner?: string;
 };
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
@@ -688,6 +698,8 @@ export interface SyncReport {
   rejected: number;
   /** The member is a viewer: nothing was pushed. */
   viewOnly?: boolean;
+  /** The free plan's window closed first: changes may be left to pull. */
+  windowClosed?: boolean;
 }
 
 export type SyncErrorCode =

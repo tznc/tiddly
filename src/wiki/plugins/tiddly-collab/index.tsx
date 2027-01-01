@@ -8,7 +8,10 @@ import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
   browser: boolean;
-  wiki: { getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined };
+  wiki: {
+    addToHistory: (title: string) => void;
+    getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined;
+  };
   Story: new () => { navigateTiddler: (title: string) => void };
 };
 
@@ -63,9 +66,11 @@ if (disabled) {
 
   // Header anchors render outside the navigator, so `tm-navigate` would not
   // reach the story; drive the story list directly.
-  exports["tiddly-collab-share"] = reactWidget(() => (
-    <ShareButton onOpen={(title) => new $tw.Story().navigateTiddler(title)} />
-  ));
+  const open = (title: string) => {
+    new $tw.Story().navigateTiddler(title);
+    $tw.wiki.addToHistory(title);
+  };
+  exports["tiddly-collab-share"] = reactWidget(() => <ShareButton onOpen={open} />);
   exports["tiddly-collab-presence"] = reactWidget(() => <PeerAvatars />);
   exports["tiddly-collab-editing"] = reactWidget((widget) => {
     const title = widget.getAttribute("tiddler");

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import Code from "@tiptap/extension-code";
@@ -10,7 +10,7 @@ import TaskItem from "@tiptap/extension-task-item";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
-import { NodeSelection, Plugin, Selection } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, Plugin, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { Markdown } from "tiptap-markdown";
 import {
@@ -42,9 +42,9 @@ import {
   TextQuote,
 } from "lucide";
 
-import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
+import { createTypedLinks } from "./typed-links";
 import { openInsertedBlock } from "./wikitext/useBlockFocus";
 import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
@@ -53,7 +53,7 @@ import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
-import { TEXT_STYLES } from "../lib/text-styles";
+import { NOTE_STYLES } from "../lib/text-styles";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
@@ -67,13 +67,16 @@ import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog, LinkKey } from "./insert-dialog";
 import { NoteImage } from "./note-image";
-import { ListNesting } from "./list-nesting";
+import { ListNesting, TextOrder } from "./list-nesting";
+import { mergeOutside, ownText } from "./merge-outside";
 import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
 import { PluginWidget } from "./markdown-widget";
 import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
 import { LosslessMarkdown, setSource } from "./markdown-serialize";
 import { MarkdownSoftBreak } from "./soft-break-markdown";
+import { CellLines, cellSlashItems, MarkdownHardBreak, MarkdownTable } from "./table-cells";
+import { holdText } from "./held-text";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -362,39 +365,12 @@ export function serializeEditorContent(editor: TiptapEditor): string {
 const isMarkdownTiddler = isMarkdownTiddlerType;
 
 /** `opened` holds the fields of a note that did not exist when the editor opened. */
-function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
+export function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
   const existing = $tw.wiki.getTiddler(title);
   if (!existing) return writeUnwrittenNote($tw, title, text);
   if (opened && eraseUnwrittenNote($tw, opened, text)) return;
   const fields = markdown ? { text, type: "text/x-markdown" } : { text };
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
-}
-
-function createDebouncedSaver(
-  save: (text: string) => void,
-  delayMs: number,
-): { schedule: (text: string) => void; flush: () => void; clear: () => void } {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let pendingText = "";
-  const flush = () => {
-    if (!timer) return;
-    clearTimeout(timer);
-    timer = null;
-    save(pendingText);
-  };
-  return {
-    flush,
-    schedule(text: string) {
-      pendingText = text;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(flush, delayMs);
-    },
-    clear() {
-      if (!timer) return;
-      clearTimeout(timer);
-      timer = null;
-    },
-  };
 }
 
 /**
@@ -410,7 +386,8 @@ const TitleKey = Extension.create({
         const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
         const items = parents.filter((name) => name === "listItem" || name === "taskItem");
         // A selection that goes on into an indented block outdents that block first.
-        return items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
+        const cell = this.editor.isActive("table");
+        return !cell && items.length === 1 && (shiftIndent(this.editor, -1) || selectTitle(this.editor.view.dom));
       },
     };
   },
@@ -466,7 +443,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
             const isName = !/\s/.test(query) || (!/^\s/.test(query) && matches(query).length > 0);
             return canOpenSlashCommand(state, range) && isName;
           },
-          items: ({ query }) => matches(query),
+          items: ({ editor, query }) => cellSlashItems(editor, matches(query)),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -589,14 +566,16 @@ const SelectedDividers = Extension.create({
 /** What a Markdown note is made of. */
 const markdownContent = (codeBlock: Extensions[number]): Extensions => [
   // Markdown has no underline: the note would lose it on save.
-  StarterKit.configure({ codeBlock: false, underline: false, link: false }),
+  StarterKit.configure({ codeBlock: false, underline: false, link: false, hardBreak: false }),
+  MarkdownHardBreak,
   NoteLink.configure({ openOnClick: false, autolink: true }),
   codeBlock,
   TaskList,
   TaskItem.configure({ nested: true }),
   // As a block of its own, an image is saved on the same line as the block after it.
   MarkdownImage.configure({ inline: true }),
-  TableKit.configure({ table: { resizable: false, renderWrapper: true } }),
+  TableKit.configure({ table: false }),
+  MarkdownTable.configure({ resizable: false, renderWrapper: true }),
   Placeholder.configure({ placeholder: "Type '/' for commands" }),
   Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
   MarkdownSoftBreak,
@@ -622,7 +601,9 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         PluginWidget,
         SelectedDividers,
         createMissingLinks(true),
+        createTypedLinks(true),
         ListNesting,
+        CellLines,
         TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...org.slashItems]),
         ...org.shortcuts,
@@ -647,7 +628,10 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         PasteMarkdown.configure({ toHtml: markdownToHtml(tiddlerTitle), keep: WIKITEXT_MARKS }),
         SelectedDividers,
         createMissingLinks(false),
+        createTypedLinks(false),
         ListNesting,
+        TextOrder,
+        CellLines,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
         ...org.shortcuts,
@@ -715,83 +699,60 @@ declare module "@tiptap/core" {
   }
 }
 
-/** The range of `from` that `to` replaces, and where it ends in `to`. */
-function changedRange(from: ProseMirrorNode, to: ProseMirrorNode) {
-  const start = from.content.findDiffStart(to.content);
-  if (start === null) return undefined;
-  const { a, b } = from.content.findDiffEnd(to.content)!;
-  const overlap = Math.max(0, start - Math.min(a, b));
-  return { start, a: a + overlap, b: b + overlap };
-}
-
-/** The outside change as whole blocks, and how far they moved in the live `doc`, if nothing was typed
- * in them. The one range of typing spans them when there is typing both above and below. */
-function changedBlocks(base: ProseMirrorNode, doc: ProseMirrorNode, next: ProseMirrorNode) {
-  const [from, live, to] = [base, doc, next].map((node) => node.content.content);
-  const size = (blocks: readonly ProseMirrorNode[]) => blocks.reduce((sum, block) => sum + block.nodeSize, 0);
-  let first = 0;
-  while (first < from.length && first < to.length && from[first].eq(to[first])) first++;
-  let tail = 0;
-  while (tail < Math.min(from.length, to.length) - first && from.at(-1 - tail)!.eq(to.at(-1 - tail)!)) tail++;
-  // The same blocks in the live document, found by the block above them and which copy of it that is.
+/** For a merge that failed: the outside note, and each block that only the editor holds, after the one it followed. */
+function keepBoth(mine: ProseMirrorNode, saved: ProseMirrorNode, theirs: ProseMirrorNode): ProseMirrorNode[] {
+  const blocks = [...theirs.children];
+  const held = [...saved.children];
   let at = 0;
-  const above = from[first - 1];
-  // The text does not hold an empty line at the end of code.
-  const isAbove = (block: ProseMirrorNode) =>
-    block.eq(above) ||
-    (above.type.spec.code && block.sameMarkup(above) && block.textContent.trimEnd() === above.textContent.trimEnd());
-  let copies = from.slice(0, first).filter(isAbove).length;
-  while (copies && at < live.length) if (isAbove(live[at++])) copies--;
-  const old = from.slice(first, from.length - tail);
-  // Nor an empty paragraph.
-  const isEmpty = (block?: ProseMirrorNode) => block?.type.name === "paragraph" && !block.content.size;
-  while (old.length && isEmpty(live[at]) && !live[at].eq(old[0])) at++;
-  if (copies || !old.every((block, i) => live[at + i]?.eq(block))) return undefined;
-  const start = size(from.slice(0, first));
-  const b = size(to.slice(0, to.length - tail));
-  return { start, a: start + size(old), b, shift: size(live.slice(0, at)) - start };
+  for (const block of mine.children) {
+    const was = held.findIndex((other) => other.eq(block));
+    if (was >= 0) held.splice(was, 1);
+    const found = blocks.findIndex((other, i) => i >= at && other.eq(block));
+    if (found >= 0) at = found + 1;
+    else if (was < 0 && block.content.size) blocks.splice(at++, 0, block);
+  }
+  return blocks;
 }
 
-/** Puts a note that changed outside into the live editor. Only the changed part is replaced, so the
- * cursor and the blocks around it stay, and Undo steps over it. `before` is the note as its text read
- * until now. What the live document has on top of that is typing that the text does not hold yet, or
- * cannot hold, such as a space at the end of a line. It stays where the change does not overlap it,
- * and then the result is true. */
-function applyOutside(editor: TiptapEditor, content: JSONContent, before: JSONContent): boolean {
-  const { doc, tr } = editor.state;
-  const last = doc.lastChild!;
-  // The live editor ends a list or a table with an empty line that a freshly read note lacks.
-  const read = (json: JSONContent) => {
-    const node = editor.schema.nodeFromJSON(json);
-    if (last.type.name !== "paragraph" || last.content.size || node.lastChild!.type === last.type) return node;
-    return node.copy(node.content.addToEnd(last));
-  };
-  const base = read(before);
-  const next = read(content);
-  let change = changedRange(base, next);
-  const typed = changedRange(base, doc);
-  let shift = 0;
-  let keeps = false;
-  if (change && typed) {
-    if (change.a <= typed.start) keeps = true;
-    else if (change.start >= typed.a) {
-      shift = typed.b - typed.a;
-      keeps = true;
-    } else {
-      const blocks = changedBlocks(base, doc, next);
-      if (blocks) {
-        change = blocks;
-        shift = blocks.shift;
-        keeps = true;
-      } else change = changedRange(doc, next);
+const wordsOf = (doc: ProseMirrorNode) =>
+  new Set(doc.textBetween(0, doc.content.size, " ", " ").match(/[\p{L}\p{N}]+/gu));
+
+/** True when Undo, taken to its end, would remove a word that came from outside. */
+function undoRemoves(state: EditorState, saved: ProseMirrorNode, theirs: ProseMirrorNode): boolean {
+  const [had, shown] = [wordsOf(saved), wordsOf(state.doc)];
+  const added = [...wordsOf(theirs)].filter((word) => !had.has(word) && shown.has(word));
+  let undone = state;
+  while (added.length && undo(undone, (tr) => (undone = undone.apply(tr))));
+  const left = wordsOf(undone.doc);
+  return added.some((word) => !left.has(word));
+}
+
+/** Puts a note that changed outside into the live editor. Only the changed parts are replaced, so the
+ * cursor and the blocks around them stay, and Undo steps over them. `before` is the note as its text read
+ * until now. What the live document has on top of that is typing, and it stays. */
+export function applyOutside(editor: TiptapEditor, content: JSONContent, before: JSONContent): void {
+  const { doc } = editor.state;
+  const base = editor.schema.nodeFromJSON(before);
+  const next = editor.schema.nodeFromJSON(content);
+  let { tr } = editor.state;
+  try {
+    mergeOutside(tr, base, next);
+    // With no typing to keep, the editor shows the note exactly.
+    if (ownText(doc, base).eq(base) && !ownText(tr.doc, next).eq(next)) {
+      tr.replaceWith(0, tr.doc.content.size, next.content);
     }
+    tr.doc.check();
+  } catch (error) {
+    console.warn("tiddly-editor: kept both versions of a note that could not be merged", error);
+    tr = editor.state.tr.replaceWith(0, doc.content.size, keepBoth(doc, base, next));
   }
-  if (!change) return Boolean(typed);
-  tr.replace(change.start + shift, change.a + shift, next.slice(change.start, change.b));
-  // A cut through a list or a table can fit back another way.
-  if (!keeps && !tr.doc.eq(next)) tr.replaceWith(0, tr.doc.content.size, next.content);
+  if (!tr.docChanged) return;
   editor.view.dispatch(closeHistory(tr.setMeta("addToHistory", false).setMeta("preventUpdate", true)));
-  return keeps;
+  // Some typing cannot be undone without the outside text that now sits in it. Then the history goes.
+  if (undoRemoves(editor.state, base, next)) {
+    const { selection, plugins } = editor.state;
+    editor.view.updateState(EditorState.create({ doc: editor.state.doc, selection, plugins: [...plugins] }));
+  }
 }
 
 export default function Editor(props: EditorProps) {
@@ -802,16 +763,30 @@ export default function Editor(props: EditorProps) {
   // The text the note holds, and the text the editor last saved or is about to save.
   const stored = useRef(opened.text);
   const lastText = useRef(opened.text);
-  const saver = useMemo(
+  // The note's text in the wiki when the editor opened.
+  const [mountText] = useState(() => {
+    const fields = tiddler ? tiddler.fields : unwritten;
+    return fields && String(fields.text ?? "");
+  });
+  const held = useMemo(
     () =>
-      createDebouncedSaver((text) => {
-        stored.current = text;
-        onSave?.(text);
-        saveText(tiddlerTitle, text, markdown, unwritten);
-      }, 180),
-    [tiddlerTitle, markdown, onSave, unwritten],
+      holdText({
+        title: tiddlerTitle,
+        type: markdown ? "text/x-markdown" : "text/vnd.tiddlywiki",
+        unwritten,
+        initial: mountText,
+        write(text) {
+          stored.current = text;
+          onSave?.(text);
+          saveText(tiddlerTitle, text, markdown, unwritten);
+        },
+      }),
+    [tiddlerTitle, markdown, onSave, unwritten, mountText],
   );
+  const { saver } = held;
   const [, forceToolbarUpdate] = useState(0);
+  // Saves of a merge since the last typing.
+  const echoes = useRef(0);
 
   const editor = useEditor({
     editorProps: {
@@ -832,6 +807,7 @@ export default function Editor(props: EditorProps) {
       // A click can change the document (a last empty line) without changing the text.
       if (text === lastText.current) return;
       lastText.current = text;
+      echoes.current = 0;
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
@@ -846,42 +822,62 @@ export default function Editor(props: EditorProps) {
         },
       });
     },
-    // Whatever takes the focus, such as New note, must find the text saved.
-    onBlur: () => saver.flush(),
   });
 
-  useEffect(() => {
-    window.addEventListener(SAVE_NOW_EVENT, saver.flush);
-    return () => {
-      window.removeEventListener(SAVE_NOW_EVENT, saver.flush);
-      saver.clear();
-    };
-  }, [saver]);
+  useEffect(
+    () =>
+      held.listen(
+        (element) => Boolean(editor?.view.dom.contains(element)) && !element.closest("button, input[type=checkbox]"),
+      ),
+    [held, editor],
+  );
+
+  // A closed note, or one that needs a new editor.
+  useEffect(() => () => held.close(), [held]);
 
   useEffect(() => {
     const show = (changed: RichNote | undefined) => {
-      saver.clear();
-      // A new editor takes over: this one must not save its old text on the way out.
+      // A new editor takes over. What is held back goes to a copy as this one closes.
       if (!changed) return;
+      const waiting = saver.take();
+      held.seen = held.wikiText();
+      // Deleted: the editor keeps the whole note, and what was typed goes to a copy.
+      if (mountText !== undefined && held.seen === undefined) {
+        if (waiting !== undefined) held.keepCopy(waiting);
+      } else merge(changed, waiting !== undefined);
+      saver.settle();
+    };
+    const merge = (changed: RichNote, waiting: boolean) => {
       const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
       const before = openNote(tiddlerTitle, { text: stored.current, type }).content;
       stored.current = lastText.current = changed.text;
       setSource(editor!, changed.text);
-      if (!applyOutside(editor!, changed.content, before)) return;
+      applyOutside(editor!, changed.content, before);
+      if (readonly) return;
       const text = noteText(editor!, markdown);
-      if (text === changed.text) return;
+      // Spaces and empty lines that the note cannot hold are no reason to write: two windows would never stop.
+      const words = (source: string) => source.replace(/\s+/g, " ").trim();
+      if (text === changed.text || (!waiting && words(text) === words(changed.text))) return;
+      // Two windows that cannot agree, as with text that the format cannot hold, would save for ever. After a
+      // few rounds with no typing, a window stops when the note already holds all its words.
+      const known = new Set(changed.text.match(/[\p{L}\p{N}]+/gu));
+      if (++echoes.current > 4 && text.match(/[\p{L}\p{N}]+/gu)?.every((word) => known.has(word))) return;
       // Saved again, so that the note holds both.
       lastText.current = text;
       saver.schedule(text);
     };
     editor?.on("outsideChange", show);
     return () => void editor?.off("outsideChange", show);
-  }, [editor, saver, markdown, tiddlerTitle]);
+  }, [editor, saver, markdown, tiddlerTitle, readonly]);
 
   if (!editor) return null;
 
   return (
-    <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
+    <div
+      className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}
+      // The focus left the text, or a field of a block in it.
+      onBlur={() => saver.flush()}
+    >
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
       {!readonly ? <LinkPopover editor={editor} markdown={markdown} onOpenNote={onOpenNote} /> : null}
@@ -889,7 +885,7 @@ export default function Editor(props: EditorProps) {
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] [&_.tableWrapper]:my-2 [&_.tableWrapper_table]:my-0 [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:overscroll-x-contain [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-ring [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-offset-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:rounded-[8px] [&_.ProseMirror-selectednode:has(>.ring-3)]:outline-0! [&_.selectedCell]:bg-accent [&_.ProseMirror-gapcursor]:after:border-foreground! ${TEXT_STYLES}`}
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_a:has(.tiddly-missing-link)]:italic [&_a:has(.tiddly-missing-link)]:decoration-dashed [&_.ProseMirror-focused_hr.tiddly-selected]:border-primary [&_.ProseMirror-focused_hr.tiddly-selected]:outline-2 [&_.ProseMirror-focused_hr.tiddly-selected]:outline-primary [&_.ProseMirror-focused_hr.tiddly-selected]:rounded-full [&_.ProseMirror-focused_hr.tiddly-selected]:outline-offset-[-0.5px] [&_.tableWrapper]:my-2 [&_.tableWrapper_table]:my-0 [&_.tableWrapper]:overflow-x-auto [&_.tableWrapper]:overscroll-x-contain [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-ring [&_.ProseMirror-focused_.ProseMirror-selectednode]:outline-offset-2 [&_.ProseMirror-focused_.ProseMirror-selectednode]:rounded-[8px] [&_.ProseMirror-selectednode:has(>.ring-3)]:outline-0! [&_.selectedCell]:bg-accent [&_.ProseMirror-gapcursor]:after:border-foreground! ${NOTE_STYLES}`}
         />
       </div>
     </div>

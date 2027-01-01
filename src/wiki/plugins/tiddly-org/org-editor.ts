@@ -25,14 +25,26 @@ import { lineSeparatorOf, sourceExtensions } from "./source-safety";
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-declare const $tw: { browser: boolean };
+declare const $tw: {
+  browser: boolean;
+  platform: { isMac?: boolean };
+  hooks: { addHook(name: string, hook: (event: { param?: string; tiddlerTitle?: string }) => unknown): void };
+};
 
 type Wiki = {
+  getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string): string | undefined;
   setText(title: string, field: string, index: undefined, value: string): void;
 };
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
+
+// The note that the user last asked to edit. A redraw or a restored draft must not take the focus.
+let asked: string | undefined;
+$tw.hooks.addHook("th-editing-tiddler", (event) => {
+  if (event) asked = event.param || event.tiddlerTitle;
+  return event;
+});
 
 /** TAB on a heading line: unfold it if folded, else fold its subtree. */
 const cycleFold = (view: EditorView): boolean => {
@@ -124,6 +136,21 @@ class OrgSourceEditorWidget extends BaseWidget {
       parent: host,
       state: this.createState(this.wiki.getTiddlerText(this.title) ?? ""),
     });
+    const alt = $tw.platform.isMac ? "⌥" : "Alt+";
+    const hint = this.document.createElement("p");
+    hint.className = "tiddly-org-keys";
+    hint.textContent = `Tab folds a heading · ${alt}↑↓ moves it · ${alt}←→ changes its level`;
+    host.append(hint);
+    if (asked !== undefined && this.wiki.getTiddler(this.title)?.fields["draft.of"] === asked) {
+      asked = undefined;
+      // The note is not in the page until TiddlyWiki has drawn all of it.
+      queueMicrotask(() => {
+        if (!this.view || this.document.activeElement?.matches("input, textarea, [contenteditable]")) return;
+        // At the end, as in the Markdown editor: text typed at the start would break a #+TITLE line.
+        this.view.dispatch({ selection: { anchor: this.view.state.doc.length } });
+        this.view.focus();
+      });
+    }
   }
 
   private createState(doc: string): EditorState {
@@ -137,6 +164,7 @@ class OrgSourceEditorWidget extends BaseWidget {
         codeFolding(),
         syntaxHighlighting(orgHighlight),
         EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ "aria-label": "Org source" }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) this.wiki.setText(this.title, "text", undefined, update.state.sliceDoc());
         }),

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { installConfirmDialog } from "../components/confirm-dialog";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
+import { cardsOf, type TreeWiki } from "../lib/tree-family";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TitleEditor } from "../tiddly-editor/title-editor";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
@@ -35,6 +36,8 @@ function installFakeWiki() {
     hooks: { invokeHook: (_: string, value: unknown) => value },
     Wiki: { parsers: { "text/x-markdown": { prototype: { md: new MarkdownIt({ html: true }) } } } },
     wiki: {
+      getCreationFields: () => ({ created: "now" }),
+      getModificationFields: () => ({ modified: "now" }),
       filterTiddlers: () => [...store.keys()],
       getTiddler: (title: string) => store.get(title),
       getTiddlerText: (title: string, defaultText = "") => String(store.get(title)?.fields.text ?? defaultText),
@@ -166,6 +169,22 @@ describe("Board: every column shows every card", () => {
     expect(dimmed).toEqual(["Root/Card 2", "Root/Card 3", "Root/Card 3a"]);
   });
 
+  it("dates a new card, and a card whose text or place changes, but not the cards around it", async () => {
+    stubLayout();
+    const { store, user } = setup();
+    const dates = (title: string) => [store.get(title)?.fields.created, store.get(title)?.fields.modified];
+    await user.click(screen.getAllByRole("button", { name: "+ Add card" })[0]);
+    expect(dates("Root/Card 4")).toEqual(["now", "now"]);
+    await user.keyboard("{Escape}");
+    await user.dblClick(screen.getByText("Beta"));
+    await user.keyboard(" more{Escape}");
+    expect(dates("Root/Card 2")).toEqual([undefined, "now"]);
+    await user.click(screen.getByText("Gamma"));
+    await user.click(action("Move up"));
+    expect(dates("Root/Card 3")).toEqual([undefined, "now"]);
+    expect(dates("Root/Card 1")).toEqual([undefined, undefined]);
+  });
+
   it("adds a card at the end of its own group", async () => {
     const { store, user } = setup();
     const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
@@ -194,36 +213,59 @@ describe("Board: every column shows every card", () => {
     expect(screen.getByRole("textbox", { name: "Card text" })).toBeTruthy();
   });
 
-  it("names the board and announces the selected card to a screen reader", async () => {
+  const focused = () => (document.activeElement as HTMLElement).dataset.card;
+  const label = () => document.querySelector('[data-card][aria-current="true"]')?.getAttribute("aria-label");
+
+  it("puts the focus on the cards, never on the board, and describes the focused card", async () => {
     const { user } = setup();
     const board = screen.getByRole("group", { name: "Cards of Root" });
-    const live = document.querySelector('[aria-live="polite"]');
-    expect(live?.textContent).toBe("");
-    board.focus();
-    await user.keyboard("{ArrowDown}");
-    expect(live?.textContent).toBe("Alpha, card 1 of 3, 2 child cards");
+    expect(board.hasAttribute("tabindex")).toBe(false);
+    await user.tab();
+    expect([focused(), selected()]).toEqual(["Root/Card 1", "Root/Card 1"]);
+    expect(label()).toBe("Alpha, card 1 of 3, 2 child cards");
     await user.keyboard("{ArrowRight}{ArrowDown}");
-    expect(live?.textContent).toBe("Alpha two, card 2 of 3, 0 child cards");
-    await user.keyboard("{Escape}");
-    expect(live?.textContent).toBe("");
+    expect([focused(), selected()]).toEqual(["Root/Card 1b", "Root/Card 1b"]);
+    expect(label()).toBe("Alpha two, card 2 of 3, 0 child cards");
+    expect(document.querySelectorAll('[data-card][tabindex="0"]')).toHaveLength(1);
+    await user.click(board);
+    expect(document.activeElement).toBe(document.body);
   });
 
-  it("leaves the live region alone while a card is typed in and saved", async () => {
+  it("lets Escape, then Tab or Shift+Tab, leave the cards without selecting another one", async () => {
+    const { user } = setup();
+    await user.click(screen.getByText("Gamma"));
+    await user.keyboard("{Escape}{Shift>}{Tab}{/Shift}");
+    expect([document.activeElement, selected()]).toEqual([document.body, undefined]);
+    await user.click(screen.getByText("Gamma"));
+    await user.keyboard("{Escape}{Tab}");
+    expect([(document.activeElement as HTMLElement).tagName, selected()]).toEqual(["BUTTON", undefined]);
+  });
+
+  it("keeps the focus on a card that moves to another column, and when the focused card goes away", async () => {
     const { store, user, rerender } = setup();
-    const live = document.querySelector('[aria-live="polite"]');
-    screen.getByRole("group", { name: "Cards of Root" }).focus();
-    await user.keyboard("{ArrowDown}{Enter}");
-    const before = live?.textContent;
-    await user.keyboard(" more");
+    await user.click(screen.getByText("Beta"));
+    await user.tab();
+    expect(store.get("Root/Card 2")?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+    expect(focused()).toBe("Root/Card 2");
+    store.delete("Root/Card 2");
+    rerender(<Board rootTitle="Root" />);
+    expect(focused()).toBe("Root/Card 1");
+  });
+
+  it("does not describe the card again while it is typed in and saved", async () => {
+    const { store, user, rerender } = setup();
+    await user.tab();
+    await user.keyboard("{Enter} more");
     act(() => void window.dispatchEvent(new Event(SAVE_NOW_EVENT)));
     expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha more");
     rerender(<Board rootTitle="Root" />);
-    expect(live?.textContent).toBe(before);
+    expect(label()).toBeNull();
     await user.keyboard("{Escape}");
-    expect(live?.textContent).toBe("Alpha more, card 1 of 3, 2 child cards");
+    expect(focused()).toBe("Root/Card 1");
+    expect(label()).toBe("Alpha more, card 1 of 3, 2 child cards");
   });
 
-  it("keeps the board, and announces nothing, when a change from outside puts the selected card in a cycle", async () => {
+  it("keeps the board and the selected card when a change from outside puts it in a cycle", async () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
@@ -232,7 +274,23 @@ describe("Board: every column shows every card", () => {
     seedCard(store, "Root/Card 1", "Alpha", "Root/Card 1a", 1000);
     view.rerender(<Board rootTitle="Root" />);
     expect(screen.getByRole("group", { name: "Cards of Root" })).toBeTruthy();
-    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe("");
+    expect(selected()).toBe("Root/Card 1a");
+    expect(label()).toContain("Alpha one, card 1 of 1");
+  });
+
+  it("lets go of the selected card on a click on the empty board, not on a control or another card", async () => {
+    stubLayout();
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    await user.click(screen.getByText("Gamma one"));
+    expect(selected()).toBe("Root/Card 3a");
+    await user.click(screen.getByRole("group", { name: "Cards of Root" }));
+    expect(selected()).toBeUndefined();
+    await user.click(screen.getByText("Beta"));
+    await user.click(action("Move up"));
+    expect(selected()).toBe("Root/Card 2");
+    await user.click(document.querySelector("[data-column]") as Element);
+    expect(selected()).toBeUndefined();
   });
 
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
@@ -878,7 +936,7 @@ describe("Board: leaving a card and the board", () => {
     outside.remove();
   });
 
-  it("returns the focus to the board when a key ends the edit", async () => {
+  it("returns the focus to the card when a key ends the edit", async () => {
     const { user, board, texts } = await setup(true);
     await user.keyboard("!{Escape}");
     expect(document.activeElement).toBe(board);
@@ -903,6 +961,27 @@ describe("Board: leaving a card and the board", () => {
   });
 });
 
+describe("Board: damaged trees", () => {
+  beforeEach(() => stubLayout());
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("shows cards that are each other's parent, and a tree that is its own parent only once", () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root", "the tree itself", "Root", 1);
+    seedCard(store, "Root/Card 1", "Alpha", "Root/Card 2", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root/Card 1", 1000);
+    render(<Board rootTitle="Root" />);
+    const columns = [...document.querySelectorAll("[data-column]")].map((column) =>
+      [...column.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.dataset.card),
+    );
+    expect(columns).toEqual([["Root/Card 1"], ["Root/Card 2"]]);
+  });
+});
+
 describe("Board: deleting cards", () => {
   beforeEach(() => stubLayout());
 
@@ -924,7 +1003,7 @@ describe("Board: deleting cards", () => {
       invokeActionString: (_actions: string, _widget: unknown, _event: unknown, { card }: { card: string }) => {
         trashed.push(card);
         trashedText.push(store.get(card)?.fields.text);
-        store.delete(card);
+        for (const title of [card, ...cardsOf($tw.wiki as TreeWiki, card)]) store.delete(title);
         const items = Object.fromEntries(trashed.map((title) => [title, { fields: { title }, trashedAt: "" }]));
         store.set(
           TRASH_STORE_TITLE,
@@ -940,12 +1019,13 @@ describe("Board: deleting cards", () => {
     await user.click(screen.getByRole("button", { name: "Delete card" }));
   };
 
-  it("moves a card and its nested cards to Trash", async () => {
+  it("moves a card and its nested cards to Trash in one action", async () => {
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
     expect(trashed).toEqual([]);
     await user.click(await screen.findByRole("button", { name: "Move to Trash" }));
-    await waitFor(() => expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]));
+    await waitFor(() => expect(trashed).toEqual(["Root/Card 1"]));
+    expect(store.has("Root/Card 1a")).toBe(false);
     expect(store.has("Root/Card 2")).toBe(true);
   });
 
@@ -993,7 +1073,7 @@ describe("Board: deleting cards", () => {
     await waitFor(() => expect(document.activeElement).toBe(board));
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(document.activeElement).toBe(board);
-    expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]);
+    expect(trashed).toEqual(["Root/Card 1"]);
   });
 
   it("uses the cards as they are after the answer, not as they were before the question", async () => {
@@ -1063,19 +1143,17 @@ describe("Board: deleting cards", () => {
   it("asks before it deletes a card without nested cards when the Trash plugin is off", async () => {
     const { store, user } = setup(false);
     await user.click(screen.getByText("Beta"));
-    const board = screen.getByText("Beta").closest<HTMLElement>("[tabindex]") as HTMLElement;
-    board.focus();
     await user.keyboard("{Backspace}");
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("Delete this card?");
     expect(dialog.textContent).toContain("cannot be undone");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(store.has("Root/Card 2")).toBe(true);
-    board.focus();
+    screen.getByText("Beta").closest<HTMLElement>("[data-card]")?.focus();
     await user.keyboard("{Backspace}");
     await user.click(await screen.findByRole("button", { name: "Delete card" }));
     await waitFor(() => expect(store.has("Root/Card 2")).toBe(false));
-    await waitFor(() => expect(document.activeElement).toBe(board));
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.card).toBe("Root/Card 1"));
   });
 
   it("deletes for good, and says so, when the Trash plugin is off", async () => {
@@ -1571,7 +1649,7 @@ describe("Board: which cards belong to which", () => {
     expect(lines.map((line) => line.textContent)).toEqual(["‹ Sunday"]);
     await user.click(lines[0]);
     expect(selected()).toBe("Root/Card 2");
-    expect(document.activeElement).toBe(document.querySelector("[data-column]")?.parentElement);
+    expect((document.activeElement as HTMLElement).dataset.card).toBe("Root/Card 2");
   });
 
   it("selects the parent from the keyboard, not the card clicked last", async () => {

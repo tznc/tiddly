@@ -12,8 +12,11 @@ import {
   SCHEDULED_FIELD,
   shiftDate,
   TODO_FIELD,
+  type Timestamp,
   type TodoSequence,
 } from "./org-core";
+import { readDates } from "./natural-date";
+import { countWords, repeatWords } from "./repeat-words";
 
 type Option = { label: string; value: string };
 
@@ -47,13 +50,33 @@ const moveTo = (value: string, current: string): string => {
   return ts && /^\d{4}-\d{2}-\d{2}$/.test(value) ? formatTimestamp({ ...ts, date: value }) : value;
 };
 
+/** Shown for text the date commands cannot read. */
+export const DATE_HINT = "That is not a day yet. Try “next Friday”, “in two weeks” or “every Monday at 9”.";
+
+const DAY_FIRST =
+  new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric" }).formatToParts()[0].type === "day";
+
+const inWords = (value: string): string => {
+  const { date, time, warning } = parseTimestamp(value) as Timestamp;
+  const day = new Date(`${date}T00:00`).toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const early = warning ? ` · ${countWords(warning)} early` : "";
+  return `${day}${time ? ` ${time}` : ""}${repeatWords(value)}${early}`;
+};
+
 /** Choices for "Schedule…" / "Set deadline…"; value "" removes the field. */
-export const dateOptions = (query: string, today: string, current: string): Option[] => {
+export const dateOptions = (query: string, now: string, current: string): Option[] => {
+  const today = now.slice(0, 10);
   if (query.trim()) {
     const typed = resolveDateInput(query, today);
-    if (!typed) return [];
-    const value = moveTo(typed, current);
-    return [{ label: `Set to ${value}`, value }];
+    return (typed ? [typed] : readDates(query, now, DAY_FIRST)).map((date) => {
+      const value = moveTo(date, current);
+      return { label: `Set to ${inWords(value)}`, value };
+    });
   }
   const quick: Option[] = [
     ["Today", 0],
@@ -63,7 +86,7 @@ export const dateOptions = (query: string, today: string, current: string): Opti
     const date = shiftDate(today, days as number, "d");
     return { label: `${label} (${date})`, value: moveTo(date, current) };
   });
-  return current ? [...quick, { label: "Remove", value: "" }] : quick;
+  return current ? [...quick, { label: "Clear", value: "" }] : quick;
 };
 
 /** Keywords for "Set task state…", plus "None" to drop the keyword. */

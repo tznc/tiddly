@@ -6,12 +6,15 @@
 //! - [`merge_remote`] decides the fields to write to disk for a change pulled
 //!   from the server; the caller writes them.
 
+use std::collections::BTreeMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::change::{diff_fields, has_whole_value_text, is_synced, Change, Hlc, HlcClock, Op};
 use super::store::{self, Applied, StoreResult};
 use super::text;
+use super::trash::{self, Entries};
 use crate::TwFields;
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
@@ -112,6 +115,14 @@ fn record_save_in(
         return Ok(false);
     }
     let mut fields = diff_fields(old, new);
+    let mut entries = Entries::new();
+    if title == trash::TITLE && fields.contains_key("text") {
+        match trash::diff(text_of(old), text_of(Some(new))) {
+            trash::Diff::WholeText => {}
+            trash::Diff::Entries(changed) => entries = changed,
+            trash::Diff::Nothing => drop(fields.remove("text")),
+        }
+    }
     let new_text = if has_whole_value_text(new) {
         None
     } else {
@@ -123,7 +134,17 @@ fn record_save_in(
     let hlc = next_hlc(conn, wall_ms)?;
     let text = match new_text {
         Some(value) => {
-            text::local_edit(conn, wiki_root, title, value.as_deref().unwrap_or(""), hlc)?
+            let floor = store::text_floor(conn, wiki_root, title)?;
+            let new_text = value.as_deref().unwrap_or("");
+            let update = text::local_edit(conn, wiki_root, title, new_text, hlc, floor)?;
+            // An empty text cannot start a history, so it replaces a whole value as one.
+            if update.is_none()
+                && floor.is_some()
+                && text::text(conn, wiki_root, title, floor)?.is_none()
+            {
+                fields.insert("text".into(), value);
+            }
+            update
         }
         None => None,
     };
@@ -138,10 +159,17 @@ fn record_save_in(
             text,
             asset: None,
             text_asset: None,
+            entries,
         },
     };
     store::record_local(conn, wiki_root, &change)?;
     Ok(true)
+}
+
+fn text_of(fields: Option<&TwFields>) -> &str {
+    fields
+        .and_then(|fields| fields.get("text"))
+        .map_or("", String::as_str)
 }
 
 /// `old` tells a draft, which never syncs, from a note.
@@ -182,7 +210,7 @@ pub fn merge_remote(
     current: Option<&TwFields>,
 ) -> StoreResult<Merge> {
     observe(conn, change.hlc)?;
-    let updates = match store::apply(conn, wiki_root, change)? {
+    let mut updates = match store::apply(conn, wiki_root, change)? {
         Applied::Nothing => return Ok(Merge::Unchanged),
         Applied::Delete => {
             return Ok(if current.is_some() {
@@ -194,6 +222,9 @@ pub fn merge_remote(
         Applied::Fields(updates) => updates,
     };
     let mut fields = current.cloned().unwrap_or_default();
+    if change.title == trash::TITLE {
+        merge_trash(conn, wiki_root, change.hlc, &mut updates, &mut fields)?;
+    }
     for (name, value) in updates {
         match value {
             Some(value) => fields.insert(name, value),
@@ -209,6 +240,35 @@ pub fn merge_remote(
         (false, true) => Merge::Delete,
         (false, false) => Merge::Unchanged,
     })
+}
+
+/// Takes the text and the entries of the Trash out of `updates` and merges them into its text.
+fn merge_trash(
+    conn: &Connection,
+    wiki_root: &str,
+    hlc: Hlc,
+    updates: &mut BTreeMap<String, Option<String>>,
+    fields: &mut TwFields,
+) -> StoreResult<()> {
+    let current = text_of(Some(fields));
+    let mut entries = match updates.remove("text") {
+        Some(whole) => {
+            let clocks = store::trash_clocks(conn, wiki_root)?;
+            trash::replace(current, whole.as_deref().unwrap_or(""), &clocks, hlc)
+        }
+        None => Entries::new(),
+    };
+    updates.retain(|name, entry| {
+        let Some(id) = name.strip_prefix(store::TRASH_ENTRY) else {
+            return true;
+        };
+        entries.insert(id.to_string(), entry.take());
+        false
+    });
+    if let Some(text) = trash::apply(current, &entries) {
+        fields.insert("text".into(), text);
+    }
+    Ok(())
 }
 
 pub fn device_id(conn: &Connection) -> StoreResult<Uuid> {

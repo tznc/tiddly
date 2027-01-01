@@ -24,7 +24,8 @@ export function parseTwList(value: unknown): string[] {
   if (typeof value !== "string") return [];
 
   const parts: string[] = [];
-  const re = /\[\[([^\]]+)\]\]|([^\s]+)/g;
+  // The same as TiddlyWiki's own parseStringArray, so a name can hold brackets.
+  const re = /(?:^|[^\S\xA0])\[\[(.*?)\]\](?=[^\S\xA0]|$)|([\S\xA0]+)/gm;
   for (const match of value.matchAll(re)) {
     const token = (match[1] ?? match[2] ?? "").trim();
     if (token) parts.push(token);
@@ -33,7 +34,13 @@ export function parseTwList(value: unknown): string[] {
 }
 
 export function stringifyTwList(items: string[]): string {
-  return items.map((item) => (item.includes(" ") ? `[[${item}]]` : item)).join(" ");
+  return items.map((item) => (/[^\S\xA0]/.test(item) ? `[[${item}]]` : item)).join(" ");
+}
+
+/** Set for a name that a list cannot hold, such as `a]] b`. */
+export function bracketProblem(name: string): string | undefined {
+  const read = parseTwList(stringifyTwList([name]));
+  return read.length === 1 && read[0] === name ? undefined : "A tag cannot hold these brackets.";
 }
 
 //@ extern

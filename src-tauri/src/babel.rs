@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::babel_driver::{Driver, SESSIONS};
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BabelRequest {
@@ -25,6 +27,11 @@ pub struct BabelRequest {
     /// Working directory relative to the wiki root.
     pub dir: Option<String>,
     pub timeout_ms: Option<u64>,
+    /// Also give the value of the last expression, or of a top-level `return`.
+    #[serde(default)]
+    pub value: bool,
+    /// Name of the session to run in. The working directory counts only when it starts.
+    pub session: Option<String>,
     /// Caller's name for this run, for `stop`.
     #[serde(default)]
     pub run_id: String,
@@ -36,6 +43,10 @@ pub struct BabelResponse {
     pub stdout: String,
     pub stderr: String,
     pub exit_code: Option<i32>,
+    /// Set when the request asked for it and the code ran to its end. For a shell, the exit status.
+    pub value: Option<String>,
+    /// The run ended the session it was in.
+    pub session_ended: bool,
     pub timed_out: bool,
     pub stopped: bool,
     pub truncated: bool,
@@ -67,7 +78,7 @@ pub fn stop(run_id: &str) {
     stops.push_front(run_id.to_string());
 }
 
-fn stop_requested(run_id: &str) -> bool {
+pub(crate) fn stop_requested(run_id: &str) -> bool {
     let stops = STOPS.lock().unwrap_or_else(|poison| poison.into_inner());
     !run_id.is_empty() && stops.iter().any(|id| id == run_id)
 }
@@ -161,19 +172,11 @@ pub(crate) fn kill_tree(child: &mut Child) {
     let _ = child.kill();
 }
 
-pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> {
-    if cfg!(mobile) {
-        return Err("code execution is not available on this device".into());
-    }
-    let (program, args) = interpreter(&request.lang)?;
-    let cwd = working_dir(root, request.dir.as_deref())?;
-    let timeout = Duration::from_millis(
-        request
-            .timeout_ms
-            .unwrap_or(DEFAULT_TIMEOUT_MS)
-            .min(MAX_TIMEOUT_MS),
-    );
-
+pub(crate) fn interpreter_command<'a>(
+    program: &str,
+    args: impl IntoIterator<Item = &'a str>,
+    cwd: &Path,
+) -> Command {
     let mut command = Command::new(program);
     command.args(args).current_dir(cwd).env_clear();
     for name in ENV_ALLOWLIST {
@@ -187,12 +190,28 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         .stderr(Stdio::piped());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
+}
+
+pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> {
+    if cfg!(mobile) {
+        return Err("code execution is not available on this device".into());
+    }
+    let cwd = working_dir(root, request.dir.as_deref())?;
+    let timeout = Duration::from_millis(
+        request
+            .timeout_ms
+            .unwrap_or(DEFAULT_TIMEOUT_MS)
+            .min(MAX_TIMEOUT_MS),
+    );
 
     if stop_requested(&request.run_id) {
         return Ok(BabelResponse {
             stdout: String::new(),
             stderr: String::new(),
             exit_code: None,
+            value: None,
+            session_ended: false,
             timed_out: false,
             stopped: true,
             truncated: false,
@@ -200,8 +219,20 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         });
     }
 
+    if let Some(name) = &request.session {
+        return SESSIONS.run(root, name, &cwd, &request, timeout);
+    }
+    if request.value {
+        let (response, driver) = Driver::start(&request.lang, &cwd)?.run(&request, timeout);
+        if let Some(driver) = driver {
+            driver.stop();
+        }
+        return Ok(response);
+    }
+
+    let (program, args) = interpreter(&request.lang)?;
     let start = Instant::now();
-    let mut child = command
+    let mut child = interpreter_command(program, args.iter().copied(), &cwd)
         .spawn()
         .map_err(|error| format!("could not start {program}: {error}"))?;
     let mut stdin = child.stdin.take().ok_or("no stdin")?;
@@ -240,6 +271,8 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         stdout,
         stderr,
         exit_code: status.and_then(|status| status.code()),
+        value: None,
+        session_ended: false,
         timed_out,
         stopped,
         truncated: out_cut || err_cut,
@@ -260,6 +293,8 @@ mod tests {
             code: code.into(),
             dir: None,
             timeout_ms: None,
+            value: false,
+            session: None,
             run_id: String::new(),
         }
     }
@@ -290,6 +325,87 @@ mod tests {
             assert_eq!(out.exit_code, Some(0), "{lang}");
             assert!(!out.timed_out && !out.truncated);
         }
+    }
+
+    fn value(lang: &str, code: &str) -> BabelResponse {
+        let value = true;
+        run_in_temp(BabelRequest {
+            value,
+            ..req(lang, code)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn gives_the_value_of_the_last_expression_or_return() {
+        for (lang, bin, code, expected) in [
+            ("python", "python3", "x = 'é'\nprint('shown')\nx * 2", "éé"),
+            ("python", "python3", "if True:\n    return [1, 2]", "[1, 2]"),
+            ("python", "python3", "def f():\n    return 1", ""),
+            (
+                "node",
+                "node",
+                "const x = 2; console.log('shown'); x + 1",
+                "3",
+            ),
+            ("node", "node", "return { a: 'b' }", "{ a: 'b' }"),
+            ("node", "node", "await Promise.resolve('text')", "text"),
+            ("node", "node", "const x = 1;", ""),
+            ("sh", "sh", "echo shown; (exit 3)", "3"),
+            ("bash", "bash", "echo \"it's\"", "0"),
+        ] {
+            if !have(bin) {
+                eprintln!("skipping {lang}: {bin} not found");
+                continue;
+            }
+            let out = value(lang, code);
+            assert_eq!(out.value.as_deref(), Some(expected), "{lang}: {code}");
+            assert_eq!(out.stdout.contains("shown"), code.contains("shown"));
+            assert_eq!(out.stderr, "", "{lang}: {code}");
+        }
+    }
+
+    #[test]
+    fn a_failing_value_run_reports_only_the_error_of_the_block() {
+        for (lang, bin, code, error) in [
+            ("python", "python3", "x = 1\n1 / 0", "ZeroDivisionError"),
+            ("python", "python3", "def f(:", "SyntaxError"),
+            ("node", "node", "throw new Error('no')", "Error: no"),
+            ("node", "node", "setTimeout(() => { throw 'late' })", "late"),
+        ] {
+            if !have(bin) {
+                eprintln!("skipping {lang}: {bin} not found");
+                continue;
+            }
+            let out = value(lang, code);
+            assert_eq!(out.exit_code, Some(1), "{lang}: {code}");
+            assert!(out.stderr.contains(error), "{}", out.stderr);
+            assert!(!out.stderr.contains("Session.post"), "{}", out.stderr);
+            assert!(!out.stderr.contains("_driver"), "{}", out.stderr);
+        }
+        let out = value("sh", "echo a; exit 4");
+        assert_eq!((out.exit_code, out.value), (Some(4), None));
+        assert_eq!(out.stdout, "a\n");
+    }
+
+    #[test]
+    fn a_value_run_has_the_limits_of_any_run() {
+        let mut request = req("sh", "echo hi; sleep 30 & sleep 30");
+        (request.value, request.timeout_ms) = (true, Some(300));
+        let start = std::time::Instant::now();
+        let out = run_in_temp(request).unwrap();
+        assert!(out.timed_out && start.elapsed().as_secs() < 5);
+        assert_eq!((out.stdout.as_str(), out.value), ("hi\n", None));
+
+        let out = value(
+            "sh",
+            "head -c 3000000 /dev/zero | tr '\\0' a; echo hi & sleep 30 &",
+        );
+        assert!(out.truncated && start.elapsed().as_secs() < 5);
+        assert_eq!(
+            (out.stdout.len(), out.value),
+            (OUTPUT_CAP, Some("0".into()))
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONFIRM_EVENT, type ConfirmEvent } from "../lib/confirm";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { type Draft, draftFields, listDrafts, newDraft, packMark } from "./drafts";
 import { buildWorkshopPack } from "./pack";
@@ -79,6 +80,48 @@ describe("WorkshopPage", () => {
   });
 });
 
+describe("a draft that cannot be read", () => {
+  afterEach(cleanup);
+  const TITLE = "$:/config/Tiddly/Workshop/diary";
+  const open = () => {
+    const copyToClipboard = vi.fn();
+    vi.stubGlobal("$tw", { utils: { sha256: sha256LikeTheWikis, copyToClipboard } });
+    const { tiddlers, wiki } = wikiOf();
+    wiki.addTiddler(buildWorkshopPack(newDraft(wiki, "Diary")));
+    wiki.addTiddler({ title: TITLE, text: '{"name":"Diary","source":"export def' });
+    const store = wikiStore(wiki, {}, () => {});
+    const paint = () => <WorkshopPage store={store} />;
+    const { rerender } = render(paint());
+    return { tiddlers, copyToClipboard, repaint: () => rerender(paint()), user: userEvent.setup() };
+  };
+
+  it("is listed, and its text can be copied", async () => {
+    const { copyToClipboard, user } = open();
+    expect(row("diary").getByText("Cannot be read")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Copy the text of diary" }));
+    expect(copyToClipboard).toHaveBeenCalledWith('{"name":"Diary","source":"export def');
+  });
+
+  it("is deleted only after a question, and leaves the installed plugin to edit", async () => {
+    const { tiddlers, repaint, user } = open();
+    const answers = [false, true];
+    const answerAsTheShellDoes = (event: Event) => {
+      event.preventDefault();
+      (event as ConfirmEvent).detail.answer(answers.shift()!);
+    };
+    window.addEventListener(CONFIRM_EVENT, answerAsTheShellDoes);
+    const remove = () => user.click(screen.getByRole("button", { name: "Delete the draft of diary" }));
+    await remove();
+    expect(tiddlers.has(TITLE)).toBe(true);
+    await remove();
+    window.removeEventListener(CONFIRM_EVENT, answerAsTheShellDoes);
+    repaint();
+    expect(tiddlers.has(TITLE)).toBe(false);
+    expect(screen.getByRole("button", { name: "Edit Diary" })).toBeTruthy();
+  });
+});
+
 describe("NotesPanel", () => {
   it("says that what the plugin saves is not listed, and that a change removes it", () => {
     render(<NotesPanel notes={[]} onChange={vi.fn()} />);
@@ -145,6 +188,35 @@ describe("saving to the app", () => {
     expect(saved.map(({ text }) => JSON.parse(text).description)).toEqual(["Mine"]);
   });
 
+  it("saves a plugin with large files less often, and at once when the app is about to leave", async () => {
+    const { store, draft } = await open();
+    const text = "x".repeat(4_000_000);
+    store.save({ ...draft, assets: [{ name: "big.txt", type: "text/plain", text }] });
+    render(<WorkshopPage store={store} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Diary" }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const type = (value: string) => fireEvent.change(screen.getByLabelText("Description"), { target: { value } });
+    const saved = () => store.drafts()[0].description;
+    vi.useFakeTimers();
+    try {
+      type("One");
+      act(() => void vi.advanceTimersByTime(SAVE_DELAY_MS));
+      expect(saved()).toBe("One");
+      type("Two");
+      act(() => void vi.advanceTimersByTime(SAVE_DELAY_MS));
+      type("Three");
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(saved()).toBe("One");
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(saved()).toBe("Three");
+      type("Four");
+      window.dispatchEvent(new Event(SAVE_NOW_EVENT));
+      expect(saved()).toBe("Four");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("saves at once when the app is about to leave, and writes nothing after that", async () => {
     const { saved, store, user } = await open();
     render(<WorkshopPage store={store} />);
@@ -185,6 +257,23 @@ describe("WorkshopPage with work from elsewhere", () => {
     return { wiki, user, draft, store, paint, saved, edit, pause, setLoading: (value: boolean) => (loading = value) };
   };
   const description = () => screen.getByLabelText<HTMLInputElement>("Description");
+
+  it("gives the preview the network only when the user allows it, and not for code from elsewhere", async () => {
+    const { wiki, user, draft, edit, paint } = await open();
+    await edit();
+    const search = () => new URL(screen.getByLabelText<HTMLIFrameElement>("Plugin preview").src).search;
+    const network = () => screen.getByRole("switch", { name: "Allow network" });
+    expect(search()).toBe("?workshop=1");
+    await user.click(network());
+    expect(search()).toBe("?workshop=1&network=1");
+    await user.click(network());
+    expect(search()).toBe("?workshop=1");
+    await user.click(network());
+    act(() => wiki.addTiddler(draftFields({ ...draft, source: "export default () => <p>Theirs</p>;" })));
+    paint();
+    await waitFor(() => expect(search()).toBe("?workshop=1"));
+    expect(network().getAttribute("aria-checked")).toBe("false");
+  });
 
   it("follows what another window saves, and does not save over it", async () => {
     const { wiki, user, draft, saved, edit, pause, paint } = await open();
@@ -390,6 +479,21 @@ describe("WorkshopPage with work from elsewhere", () => {
     await edit();
     expect(screen.getByText(/The UI kit is off/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Turn on" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("does not say that a plugin is on while the UI kit it needs is off", async () => {
+    const { wiki } = wikiOf();
+    const draft = newDraft(wiki, "Diary");
+    const pack = buildWorkshopPack(draft);
+    wiki.addTiddler(draftFields(draft));
+    wiki.addTiddler(pack);
+    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-ui", text: "yes" });
+    render(<WorkshopPage store={wikiStore(wiki, { __TIDDLY_BOOT_PLUGINS__: [pack] }, () => {})} />);
+    expect(row("Diary").getByText("Needs UI kit")).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Edit Diary" }));
+    expect(screen.getByText(/The UI kit is off/)).toBeTruthy();
+    expect(screen.queryByText("On")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Turn on|Update/ })).toBeNull();
   });
 
   it("takes what a deleted plugin added out of the wiki at once", async () => {

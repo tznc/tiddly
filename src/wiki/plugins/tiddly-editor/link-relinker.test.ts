@@ -44,6 +44,14 @@ describe("links to a renamed note", () => {
     );
   });
 
+  it("include an embed with spaces around its title, and a very long one costs little", () => {
+    expect(markdown("{{ Old }} {{Old!!caption}} {{Older}}")).toBe("{{ New }} {{New!!caption}} {{Older}}");
+    const long = `{{a${" ".repeat(100_000)}b}}`;
+    const start = performance.now();
+    expect(markdown(long)).toBe(long);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("leave code, longer titles and web links as they are", () => {
     const text = "`[[Old]]` [[Older]] [[Old|https://example.com]] Old\n\n```\n[[Old]]\n```\n";
     expect(wikitext(text)).toBe(text);
@@ -53,14 +61,127 @@ describe("links to a renamed note", () => {
 
   it("point at the new title in Markdown and keep their labels", () => {
     expect(markdown("[a](#Old) [Old](<#Old>)\n\n- [[Old]] [[c|Old]]\n", "New note")).toBe(
-      "[a](<#New note>) [New note](<#New note>)\n\n- [[New note]] [[c|New note]]\n",
+      "[a](#New%20note) [New note](<#New note>)\n\n- [[New note]] [[c|New note]]\n",
     );
   });
 
   it("find an encoded title in Markdown", () => {
     expect(relinkText(tw.wiki, { text: "[a](#Old%20plan)", type: "text/x-markdown" }, "Old plan", "New")).toBe(
-      "[a](<#New>)",
+      "[a](#New)",
     );
+  });
+
+  it("in the plain Markdown forms follow the note, which has its new title by then", () => {
+    tw.wiki.addTiddler({ title: "New note.png", text: "" });
+    expect(
+      relinkText(
+        tw.wiki,
+        {
+          text: "[a](Old%20note.png) ![b](<Old note.png>) [c](<Old note.png>) `[d](Old%20note.png)`",
+          type: "text/markdown",
+        },
+        "Old note.png",
+        "New note.png",
+      ),
+    ).toBe("[a](New%20note.png) ![b](<New note.png>) [c](<New note.png>) `[d](Old%20note.png)`");
+  });
+
+  it("change in a note that has only plain forms, which TiddlyWiki no longer reads as links", () => {
+    tw.wiki.addTiddler({ title: "Links", text: "![](Old) [a](Old)", type: "text/x-markdown" });
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    relink(tw.wiki, "Old", "New");
+    expect(tw.wiki.getTiddlerText("Links")).toBe("![](New) [a](New)");
+  });
+
+  it.each([
+    ["![p](Old%20\\(2\\).png)", "![p](New.png)"],
+    ["![m](Old%20(2).png)", "![m](New.png)"],
+    ["[![i](Old%20(2).png)](<#Old (2).png>)", "[![i](New.png)](<#New.png>)"],
+    ["[o](<#Old (2).png>) [m](Old%20(2).png)", "[o](<#New.png>) [m](New.png)"],
+  ])("follow a name with parentheses: %s", (text, expected) => {
+    tw.wiki.addTiddler({ title: "New.png", text: "" });
+    expect(relinkText(tw.wiki, { text, type: "text/x-markdown" }, "Old (2).png", "New.png")).toBe(expected);
+  });
+
+  it.each([
+    ["Plan (2).png", "![p](Plan%20\\(2\\).png)"],
+    ["2) Plan.png", "![p](2\\)%20Plan.png)"],
+    ["a)b", "![p](a\\)b)"],
+    ["a\\b.png", "![p](a%5Cb.png)"],
+  ])("write a picture that the next rename finds again: %s", (title, written) => {
+    tw.wiki.addTiddler({ title, text: "" });
+    expect(markdown("![p](Old)", title)).toBe(written);
+    tw.wiki.addTiddler({ title: "Next", text: "" });
+    expect(relinkText(tw.wiki, { text: written, type: "text/x-markdown" }, title, "Next")).toBe("![p](Next)");
+  });
+
+  it.each([
+    ["[x](Old 'tip')", "[x](New 'tip')"],
+    ["[x](Old (tip))", "[x](New (tip))"],
+    ["[see [1]](Old)", "[see [1]](New)"],
+    ["[x]( Old )", "[x](New)"],
+    ["[x][r]\n\n[r]: Old", "[x][r]\n\n[r]: New"],
+    ["[x][r]\n\n[r]: #Old 'tip'", "[x][r]\n\n[r]: #New 'tip'"],
+    ["![x][r]\n\n[r]: Old", "![x][r]\n\n[r]: New"],
+  ])("follow %s", (text, expected) => {
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    expect(markdown(text)).toBe(expected);
+  });
+
+  it.each([
+    "intro about Old[^1]\n\n[^1]: Old",
+    "    [link](Old)\n    handlers[0](Old)",
+    "    [[Old]] [a](#Old)",
+    "<pre>\n[x](Old)\n</pre>",
+    "<!-- [c](Old) -->",
+    "> ~~~\n> arr[i](Old)\n> ~~~",
+    "literal \\[a](Old) text",
+    "some prose\n[TODO]: Old\nmore",
+  ])("leave text that is not a link: %j", (text) => {
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    expect(markdown(text)).toBe(text);
+    expect(markdown(`${text}\n\n[a](Old)`)).toBe(`${text}\n\n[a](New)`);
+  });
+
+  it("follow where they can, past a plain link with a two-line title that stays", () => {
+    tw.wiki.addTiddler({ title: "New", text: "" });
+    expect(markdown('[a](Old "two\nlines") [o](<#Old>)')).toBe('[a](Old "two\nlines") [o](<#New>)');
+  });
+
+  it("keep a table cell whole when the new title has a pipe", () => {
+    tw.wiki.addTiddler({ title: "a|b", text: "" });
+    const table = (link: string) => `| k |\n| --- |\n| ${link} |`;
+    expect(markdown(table("[x](Old) [Old](<#Old>)"), "a|b")).toBe(table("[x](a%7Cb) [a\\|b](<#a%7Cb>)"));
+    expect(markdown("![p](Old)", "a|b")).toBe("![p](a%7Cb)");
+  });
+
+  const forms = (bare: string, angle: string) =>
+    `[a](${bare}) [b](<${angle}>) [c](<#${angle}>) [d](#${bare})\n\n| k |\n| --- |\n| [t](${bare}) ![u](<${angle}>) |\n\n![e](${bare}) [f][r] [g][s]\n\n[r]: ${bare}\n[s]: <${angle}>`;
+  const rename = (text: string, from: string, to: string) => {
+    tw.wiki.addTiddler({ title: to, text: "" });
+    return relinkText(tw.wiki, { text, type: "text/x-markdown" }, from, to);
+  };
+
+  it.each([
+    ["New Note", "New%20Note", "New Note"],
+    ["Café", "Café", "Café"],
+    ["a|b (1) [x]", "a%7Cb%20\\(1\\)%20[x]", "a%7Cb (1) [x]"],
+    ["100% #2", "100%25%20%232", "100%25 %232"],
+    ["`t` &amp; <u>", "%60t%60%20%26amp;%20%3Cu%3E", "%60t%60 %26amp; %3Cu%3E"],
+  ])("keep the form of each link to %s, and the next rename finds them", (title, bare, angle) => {
+    const written = rename(forms("Old%20Note", "Old Note"), "Old Note", title);
+    expect(written).toBe(forms(bare, angle));
+    expect(rename(written, title, "Old Note")).toBe(forms("Old%20Note", "Old Note"));
+  });
+
+  it.each([
+    ["Data: chart", "Data:%20chart"],
+    ["https://a.co/x", "https://a.co/x"],
+    ["$:/x", "$:/x"],
+  ])('add "#" where a plain address would not name %s', (title, bare) => {
+    const written = rename("[a](Old%20Note) ![b](<Old Note>)\n\n[x][r]\n\n[r]: Old%20Note", "Old Note", title);
+    expect(written).toBe(`[a](#${bare}) ![b](<#${title}>)\n\n[x][r]\n\n[r]: #${bare}`);
+    expect(rename(written, title, "Last")).toBe("[a](#Last) ![b](<#Last>)\n\n[x][r]\n\n[r]: #Last");
   });
 
   it("stay as they are when the link syntax cannot hold the new title", () => {

@@ -85,7 +85,7 @@ type: text/css
   }
 
   /* The notes are below the panes, so there is no width to drag. */
-  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) [aria-label="Resize notes"] {
+  .tiddly-main:has(> .tiddly-pdf-slot:not([hidden])) .tiddly-note-resize {
     display: none;
   }
 }

@@ -1,3 +1,4 @@
+import { CANVAS_TAG, renameNode, rewriteLayout } from "../tiddly-canvas/canvas-core";
 import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
 import { TREE_ROOT_FIELD } from "../tiddly-tree/tree-core";
 import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
@@ -35,8 +36,22 @@ export const moveCards = (wiki: Wiki, from: string, to: string): void => {
   if (repointed !== stored) wiki.addTiddler(new $tw.Tiddler(trash, { text: repointed }));
 };
 
+/** A canvas in Trash keeps its cards too, so that restoring it still shows the renamed note. */
+const moveTrashedCanvasCards = (from: string, to: string): void => {
+  const trash = $tw.wiki.getTiddler(TRASH_STORE_TITLE);
+  const store = parseStore(String(trash?.fields.text ?? ""));
+  const stored = serializeStore(store);
+  for (const { fields } of Object.values(store.items)) {
+    if (!fields.tags?.includes(CANVAS_TAG)) continue;
+    fields.text = rewriteLayout(fields.text ?? "", (layout) => renameNode(layout, from, to)) ?? fields.text;
+  }
+  const moved = serializeStore(store);
+  if (moved !== stored) $tw.wiki.addTiddler(new $tw.Tiddler(trash, { text: moved }));
+};
+
 /** Repoints what names a note by its title: tree cards, the Trash store and canvas links. */
 export const followRename = (from: string, to: string): void => {
   moveCards($tw.wiki, from, to);
+  moveTrashedCanvasCards(from, to);
   followCanvasRename(from, to);
 };

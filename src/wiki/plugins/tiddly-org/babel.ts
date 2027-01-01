@@ -4,7 +4,7 @@
  * plugin uses, so no core widget or template is replaced. Built to
  * `$:/plugins/tiddly-org/babel.js` (module-type: startup).
  */
-import { BABEL_LANGUAGES, findCodeBlocks } from "./babel-core";
+import { babelLanguage, findCodeBlocks } from "./babel-core";
 import { runAndReport } from "./babel-deps";
 
 type CodeBlockWidget = {
@@ -48,13 +48,12 @@ const run = async (button: HTMLButtonElement, title: string, index: number) => {
 };
 
 const addRunButton = (widget: CodeBlockWidget) => {
-  const lang = widget.language;
-  if (!(BABEL_LANGUAGES as readonly string[]).includes(lang)) return;
   const title = widget.getVariable("currentTiddler");
   const tiddler = $tw.wiki.getTiddler(title);
-  if (!tiddler || tiddler.fields["draft.of"]) return;
+  const lang = babelLanguage(widget.language, tiddler?.fields.type);
+  if (!lang || !tiddler || tiddler.fields["draft.of"]) return;
   const code = widget.getAttribute("code").replace(/\r?\n$/, "");
-  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "").filter(
+  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "", tiddler.fields.type).filter(
     (block) => block.lang === lang && block.code === code,
   );
   const pre = widget.domNodes[0];

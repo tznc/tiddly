@@ -54,7 +54,7 @@ const RunConfirm = ({ prompt, close }: { prompt: ConfirmPrompt; close: (choice: 
     "aria-describedby": seen ? undefined : statusId,
   };
   return (
-    <DialogContent className="sm:max-w-2xl">
+    <DialogContent data-babel-dialog className="sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>Run this code block?</DialogTitle>
         <DialogDescription>
@@ -71,6 +71,12 @@ const RunConfirm = ({ prompt, close }: { prompt: ConfirmPrompt; close: (choice: 
           <dd className="font-mono">{prompt.interpreter}</dd>
           <dt className="text-muted-foreground">Working folder</dt>
           <dd className="font-mono">{prompt.dir || "wiki folder"}</dd>
+          {prompt.session && (
+            <>
+              <dt className="text-muted-foreground">Session</dt>
+              <dd>{prompt.session}, which keeps what earlier blocks set</dd>
+            </>
+          )}
         </dl>
         <pre
           ref={box}
@@ -123,7 +129,7 @@ const BabelDialogs = () => {
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => !open && close("cancel")}>
       {pending?.kind === "message" && (
-        <DialogContent className="sm:max-w-md">
+        <DialogContent data-babel-dialog className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{pending.title}</DialogTitle>
             <DialogDescription className="break-words whitespace-pre-wrap">{pending.text}</DialogDescription>

@@ -5,6 +5,22 @@ name: supabase-tests
 on:
   pull_request:
     branches: [main]
+    # Keep in step with the `diff` step, which covers the merge queue.
+    paths:
+      - "src/sync/**"
+      - "src/publish/**"
+      - "src/lib/api.ts"
+      - "src-tauri/src/sync/**"
+      - "src-tauri/src/sync_commands.rs"
+      - "supabase/**"
+      - "tests/supabase/**"
+      - "vitest.supabase.config.ts"
+      - "e2e/tests/supabase/**"
+      - "e2e/supabase.ts"
+      - "e2e/playwright.supabase.config.ts"
+      - ".github/workflows/supabase-tests.yml"
+      - "scripts/ci/changed.sh"
+      - "scripts/ci/apt-install.sh"
   merge_group:
   workflow_dispatch:
 
@@ -25,8 +41,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  # A required check must report on every PR, so the suites skip at job level
-  # (a skipped job counts as passing) rather than by a workflow paths filter.
+  # The merge queue has no paths filter, so there the suites skip at job level.
   changes:
     name: supabase-tests / changes
     runs-on: ubuntu-24.04

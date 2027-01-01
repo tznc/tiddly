@@ -225,7 +225,7 @@ export class TestWiki {
     });
     const preload = `<script>${wikiIframeHeadPreload}${
       bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-    }${note ? `\nwindow.parent.__TIDDLY_NOTE__ = ${JSON.stringify(note).replace(/</g, "\\u003c")};` : ""}${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
+    }${note ? `\nwindow.parent.__TIDDLY_NOTE__ = ${JSON.stringify(note).replace(/</g, "\\u003c")};\nwindow.parent.__TIDDLY_NOTE_WINDOWS__ = true;` : ""}${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
     const wikiPage = inject("wikiPage");
     if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
     const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);

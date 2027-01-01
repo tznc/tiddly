@@ -114,6 +114,41 @@ describe("New… menu", () => {
     );
   });
 
+  it("keeps one Reminder dialog, and returns the focus to New… when it closes", async () => {
+    const { button, iframeQueries, iframeWin, user } = await openWiki();
+    const forms = () => iframeWin.document.querySelectorAll('[role="dialog"]');
+    const input = () => iframeQueries.getByPlaceholderText("Remind me to…") as HTMLInputElement;
+    const pick = async () => {
+      await user.click(button);
+      await user.click(await iframeQueries.findByRole("menuitem", { name: "Reminder" }));
+      await waitFor(() => expect(iframeWin.document.activeElement).toBe(input()));
+    };
+
+    await pick();
+    await user.keyboard("Book");
+    await user.keyboard("{Control>}k{/Control}");
+    const search = await iframeQueries.findByRole("combobox");
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(search));
+    await user.keyboard("New reminder{Enter}");
+    await waitFor(() => expect(iframeQueries.queryByRole("combobox")).toBeNull());
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(input()));
+    expect(forms()).toHaveLength(1);
+    expect(input().value).toBe("Book");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(forms()).toHaveLength(0));
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(button));
+
+    await pick();
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(button));
+
+    await pick();
+    await user.keyboard("Book dentist{Enter}");
+    await waitFor(() => expect(forms()).toHaveLength(0));
+    await waitFor(() => expect(iframeWin.document.activeElement).toBe(button));
+  });
+
   it("opens the Reminder dialog over the graph, and leaves the graph there", async () => {
     const { button, iframeQueries, iframeWin, user } = await openWiki();
     const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } };

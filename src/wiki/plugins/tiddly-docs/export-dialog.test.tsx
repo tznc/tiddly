@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NOTICE_EVENT, type Notice } from "../lib/notice";
 import { ExportButton } from "./export-dialog";
 
 type Host = typeof globalThis & {
@@ -103,6 +104,63 @@ describe("ExportButton", () => {
     await userEvent.keyboard("{Escape}");
     release();
     await waitFor(() => expect(docs_export).toHaveBeenCalledTimes(2));
+  });
+
+  const lateNotices = async (docs_export: (...args: unknown[]) => Promise<unknown>, close = true) => {
+    const texts: string[] = [];
+    const listen = (event: Event) => texts.push((event as CustomEvent<Notice>).detail.text);
+    window.addEventListener(NOTICE_EVENT, listen);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const held = vi.fn(async (...args: unknown[]) => {
+      await gate;
+      return docs_export(...args);
+    });
+    const bridge = setup({ docs_export: held });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "HTML", pressed: false }));
+    await userEvent.click(screen.getByRole("button", { name: "TID (.tid)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 3 files" }));
+    await waitFor(() => expect(held).toHaveBeenCalledTimes(1));
+    if (close) await userEvent.keyboard("{Escape}");
+    release();
+    await waitFor(() => expect(bridge.docs_save_data.mock.calls.length + held.mock.calls.length).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    window.removeEventListener(NOTICE_EVENT, listen);
+    return texts;
+  };
+  const written = async (...[, targets]: unknown[]) => [{ target: (targets as string[])[0], path: "/a", error: null }];
+  const failed = async (...[, targets]: unknown[]) => [{ target: (targets as string[])[0], path: null, error: "bad" }];
+
+  it("names the note and the failed formats when the export of a closed dialog fails", async () => {
+    expect(await lateNotices(failed)).toEqual(["Export of “Note” failed: PDF, HTML"]);
+  });
+
+  it("names every format that was not written when the export of a closed dialog throws", async () => {
+    const texts: string[] = [];
+    const listen = (event: Event) => texts.push((event as CustomEvent<Notice>).detail.text);
+    window.addEventListener(NOTICE_EVENT, listen);
+    let fail = () => {};
+    const docs_export = vi.fn(() => new Promise((_, reject) => (fail = () => reject(new Error("boom")))));
+    setup({ docs_export });
+    await openDialog();
+    await userEvent.click(await screen.findByRole("button", { name: "HTML", pressed: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
+    await waitFor(() => expect(docs_export).toHaveBeenCalledTimes(1));
+    await userEvent.keyboard("{Escape}");
+    fail();
+    await waitFor(() => expect(texts).toEqual(["Export of “Note” failed: PDF, HTML"]));
+    window.removeEventListener(NOTICE_EVENT, listen);
+  });
+
+  it("says once that the export of a closed dialog finished", async () => {
+    expect(await lateNotices(written)).toEqual(["Export of “Note” finished: 3 files saved"]);
+  });
+
+  it("gives no notice while the dialog is open, whether the export fails or not", async () => {
+    expect(await lateNotices(failed, false)).toEqual([]);
+    cleanup();
+    expect(await lateNotices(written, false)).toEqual([]);
   });
 
   it.each(["Escape", "a click outside"])("gives the focus back to the button after %s", async (way) => {

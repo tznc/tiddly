@@ -19,6 +19,7 @@ const setUp = (open: string[]) => {
       addTiddler: vi.fn((fields: { list: string[] }) => stories.push(fields.list)),
       addToHistory: vi.fn(),
       getTiddlerList: () => open,
+      getTiddlerText: (_: string, fallback = "") => fallback,
       addEventListener: (_: "change", listener: () => void) => listeners.add(listener),
       removeEventListener: (_: "change", listener: () => void) => listeners.delete(listener),
     },
@@ -46,6 +47,13 @@ describe("links to notes", () => {
     expect(tw.utils.getLocationPath()).toBe("about:srcdoc");
     address.current = "tiddly://local/desktop-1";
     expect(tw.utils.getLocationPath()).toBe("tiddly://local/desktop-1");
+  });
+
+  it("brings an open note of a link to the top", () => {
+    const { openLink, stories, tw } = setUp(["A", "B", "C"]);
+    tw.wiki.getTiddlerText = () => "top";
+    openLink("#C");
+    expect(stories).toEqual([["C", "A", "B"]]);
   });
 
   it("asks for the notes of a link only once TiddlyWiki has opened its own", () => {

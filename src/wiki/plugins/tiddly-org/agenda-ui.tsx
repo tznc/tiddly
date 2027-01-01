@@ -8,8 +8,9 @@ import { cn } from "../lib/utils";
 import { type AgendaEntry, buildAgenda, entryLabel, startOfWeek } from "./agenda-core";
 import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
 import type { OrgItem } from "../../../lib/types";
+import { ProgressPills, taskTitle, useHeadingName } from "./heading-name";
 import { headingItems, useOrgHeadings } from "./org-headings";
-import { shiftDate } from "./org-core";
+import { DEADLINE_FIELD, type Fields, SCHEDULED_FIELD, shiftDate } from "./org-core";
 import { showTaskNotice } from "./task-notice";
 import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
 
@@ -100,6 +101,20 @@ const dayHeading = (date: string, today: string): string => {
   return date === today ? `Today · ${label}` : label;
 };
 
+const rangeLabel = (from: string, to: string): string =>
+  new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).formatRange(
+    new Date(`${from}T12:00Z`),
+    new Date(`${to}T12:00Z`),
+  );
+
+export const howToAdd = (commands: string) =>
+  `To add a task, open a note and choose ${commands} in the command menu (Cmd/Ctrl+K).`;
+
+export const ADD_DATED_TASK = howToAdd("Schedule… or Set deadline…");
+
+export const hasDate = (items: { fields: Fields }[]) =>
+  items.some(({ fields }) => fields[SCHEDULED_FIELD] || fields[DEADLINE_FIELD]);
+
 const urgent = (entry: AgendaEntry) => entry.kind === "deadline-overdue" || entry.kind === "deadline";
 
 /** The row that held focus and went away, then its neighbours, nearest first. */
@@ -126,7 +141,7 @@ export const useRowFocus = (ref: RefObject<HTMLDivElement | null>): void =>
     const rows = rowsOf(root);
     const next = lost!.rows.map((id) => rows.find((r) => r.dataset.row === id)).find(Boolean);
     lost = undefined;
-    const target = next?.querySelector("button") ?? root.querySelector<HTMLElement>("[data-today]");
+    const target = next?.querySelector<HTMLElement>("[data-state]") ?? root.querySelector<HTMLElement>("[data-today]");
     target?.focus({ preventScroll: true });
   });
 
@@ -136,7 +151,7 @@ export function EntryRow({
   cycle,
   date,
   showNote = true,
-  titleClassName = "min-w-0 cursor-pointer truncate text-left hover:underline",
+  titleClassName = "min-w-0 basis-full cursor-pointer wrap-break-word text-left hover:underline pointer-coarse:min-h-[44px]",
 }: {
   entry: AgendaEntry;
   navigate: (title: string) => void;
@@ -148,6 +163,7 @@ export function EntryRow({
   titleClassName?: string;
 }): ReactElement {
   const { heading } = entry;
+  const { name = entry.title, progress } = useHeadingName(heading);
   const row = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     const li = row.current!;
@@ -157,13 +173,22 @@ export function EntryRow({
   return (
     <li
       ref={row}
-      className="flex items-center gap-3 py-1.5"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pointer-coarse:gap-y-0 pointer-coarse:py-0"
       data-agenda-entry={entry.title}
       data-row={[date, entry.kind, entry.title, heading?.path.join("/")].join("\n")}
     >
+      <button
+        type="button"
+        title={taskTitle(entry.title, heading)}
+        className={titleClassName}
+        onClick={() => navigate(entry.title)}
+      >
+        {name}
+        {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
+      </button>
       <span
         className={cn(
-          "w-28 shrink-0 text-[12px] tabular-nums text-muted-foreground",
+          "shrink-0 text-[12px] tabular-nums text-muted-foreground",
           urgent(entry) && "font-medium text-destructive",
         )}
       >
@@ -172,24 +197,19 @@ export function EntryRow({
       <button
         type="button"
         title="Cycle task state"
+        data-state={entry.todo}
         onClick={() => (heading ? cycle(heading) : cycleState(entry.title))}
-        className={cn(
-          "min-w-12 cursor-pointer rounded border border-current px-1.5 py-0.5 text-[11px] font-semibold",
-          !entry.todo && "border-dashed opacity-50",
-        )}
+        // On touch the button is a finger tall, and the chip inside keeps its size.
+        className="min-w-12 cursor-pointer rounded p-0 text-[11px] font-semibold pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
       >
-        {entry.todo || "—"}
+        <span
+          className={cn("block rounded border border-current px-1.5 py-0.5", !entry.todo && "border-dashed opacity-50")}
+        >
+          {entry.todo || "—"}
+        </span>
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
-      <button
-        type="button"
-        title={heading ? `${entry.title}: ${heading.path.join(" / ")}` : entry.title}
-        className={titleClassName}
-        onClick={() => navigate(entry.title)}
-      >
-        {heading ? heading.path[heading.path.length - 1] : entry.title}
-        {heading && showNote && <span className="ml-2 text-muted-foreground">{entry.title}</span>}
-      </button>
+      <ProgressPills progress={progress} />
     </li>
   );
 }
@@ -208,7 +228,7 @@ export function AgendaPage({
   const root = useRef<HTMLDivElement>(null);
   useRowFocus(root);
 
-  const { headings, error, cycle } = useOrgHeadings();
+  const { headings, loaded, error, cycle } = useOrgHeadings();
   const atOpen = useRef(headings);
   const settled = useRef(false);
 
@@ -231,20 +251,16 @@ export function AgendaPage({
     if (jumps) todayRef.current?.scrollIntoView({ block: "start" });
   }, [jumps]);
 
-  const days = useMemo(() => {
+  const step = span === "week" ? 7 : 1;
+  const start = span === "week" ? startOfWeek(anchor) : anchor;
+
+  const { days, dated } = useMemo(() => {
     const seq = loadTodoSequence($tw.wiki);
     const items = [...loadAgendaItems($tw.wiki), ...headingItems(headings)];
-    const start = span === "week" ? startOfWeek(anchor) : anchor;
-    return buildAgenda(items, {
-      start,
-      days: span === "week" ? 7 : 1,
-      today,
-      seq,
-    });
+    return { days: buildAgenda(items, { start, days: step, today, seq }), dated: hasDate(items) };
     // `version` re-runs the query after any wiki change.
-  }, [anchor, span, today, version, headings]);
+  }, [start, step, today, version, headings]);
 
-  const step = span === "week" ? 7 : 1;
   const empty = days.every((d) => d.entries.length === 0);
 
   return (
@@ -258,7 +274,8 @@ export function AgendaPage({
             Week
           </TabsTrigger>
         </Tabs>
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex items-center gap-1">
+          <span className="text-sm font-semibold">{rangeLabel(start, shiftDate(start, step - 1, "d"))}</span>
           <Button
             variant="ghost"
             size="icon"
@@ -287,10 +304,9 @@ export function AgendaPage({
           {error}
         </p>
       )}
-      {empty && (
+      {loaded && empty && (
         <p className="text-sm text-muted-foreground">
-          Nothing scheduled. Give a note or an <code>.org</code> heading a <code>scheduled</code> or{" "}
-          <code>deadline</code> date to see it here.
+          {dated ? `Nothing ${span === "week" ? "in this week" : "on this day"}.` : ADD_DATED_TASK}
         </p>
       )}
       {days.map((day) => (

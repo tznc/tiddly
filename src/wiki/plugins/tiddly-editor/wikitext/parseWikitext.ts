@@ -1,6 +1,7 @@
-import { isAddress, parseInline } from "./inline";
+import { cellNodes, cellTag, cellTree } from "../cell-blocks";
+import { isAddress, outsideTokens, parseInline, splitAtTokens } from "./inline";
 import { serializeDocToWikitext } from "./serializeWikitext";
-import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
+import { paragraph, textNode, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
 const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
@@ -147,6 +148,71 @@ function parseCodeBlock(lines: string[], startIdx: number): { node: WikiNodeJSON
   return { node, nextIdx: endIdx };
 }
 
+// What the save writes for a link or an image tooltip with a `|`, which `[[ ]]` and `[img[ ]]` cannot hold.
+const BARRED_RE =
+  /<a href="""([^"]*)""">([^<]*)<\/a>|<\$link to="""([^"]*)""">([^<]*)<\/\$link>|\[img tooltip="""([^"]*)""" \[([^\]]+)\]\]/g;
+
+function readBarred(node: WikiNodeJSON): WikiNodeJSON[] {
+  const text = node.text;
+  if (text === undefined || node.marks?.some((mark) => mark.type === "code")) return [node];
+  const nodes: WikiNodeJSON[] = [];
+  let last = 0;
+  const plain = (end: number) => end > last && nodes.push({ ...node, text: text.slice(last, end) });
+  for (const match of text.matchAll(BARRED_RE)) {
+    const [all, href = match[3], label = match[4], , , tooltip, src] = match;
+    if (!(tooltip ?? label).includes(tooltip ? "|" : "&#124;")) continue;
+    plain(match.index);
+    last = match.index + all.length;
+    const link = { type: "link", attrs: { href } };
+    nodes.push(
+      tooltip
+        ? { type: "image", attrs: { src, alt: tooltip }, ...(node.marks && { marks: node.marks }) }
+        : textNode(label.replaceAll("&#124;", "|"), [...(node.marks ?? []), link]),
+    );
+  }
+  if (!last) return [node];
+  plain(text.length);
+  return nodes;
+}
+
+/** The lines of text of a table cell, or of an item in it, as paragraphs: a `<br>` in no mark ends one. */
+function cellLines(text: string): WikiNodeJSON[] {
+  const lines: WikiNodeJSON[][] = [[]];
+  for (const node of parseInline(text).flatMap(readBarred)) {
+    if (node.type === "hardBreak" && !node.marks?.length) lines.push([]);
+    else if (node.text === undefined || node.marks?.some((mark) => mark.type === "code" || mark.type === "link"))
+      lines.at(-1)!.push(node);
+    else lines.at(-1)!.push({ ...node, text: outsideTokens(node.text, (part) => part.replaceAll("&#124;", "|")) });
+  }
+  return lines.map((line) => lineBlock(line) ?? paragraph(line));
+}
+
+/** A line that is only a macro call, or a transclusion with a field or template, is its block, as outside a table. */
+function lineBlock(line: WikiNodeJSON[]): WikiNodeJSON | null {
+  const [only, ...rest] = line;
+  if (rest.length || only?.marks?.length || !only?.text) return null;
+  const source = only.text.trim();
+  // A plain `{{Title}}` stays text: the cell shows it with the note's name.
+  return macroCallCandidate(source) ?? (/\|\||!!|##/.test(source) ? transcludeCandidate(source) : null);
+}
+
+/** A table cell, with the entities that the save writes for `|`, `!`, `~`, `>` and `<` read back. */
+function parseCell(source: string, isHeader: boolean, column: number): WikiNodeJSON[] {
+  // The save puts an empty comment between a web address and the entity for a `|`.
+  let text = source.replaceAll("<!---->&#124;", "&#124;");
+  if (!isHeader) {
+    text = text.replace(/^&#33;/, "!");
+    const alone = /^&#(126|62|60);$/.exec(text);
+    // A `<` in the first column merges with nothing, so it needs no entity.
+    if (alone && (column > 0 || alone[1] !== "60")) text = String.fromCharCode(Number(alone[1]));
+  }
+  const tree = cellTree(
+    splitAtTokens(text, (token) => cellTag(token) !== null),
+    cellTag,
+  );
+  return tree?.length ? cellNodes(tree, cellLines) : cellLines(text);
+}
+
 function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
   let endIdx = startIdx;
   while (endIdx + 1 < lines.length && TABLE_ROW_RE.test(lines[endIdx + 1].trim())) endIdx++;
@@ -156,12 +222,13 @@ function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; ne
     const rowMatch = trimmed.match(TABLE_ROW_RE)!;
     const rowType = rowMatch[1] || null;
     const inner = trimmed.slice(1, rowType ? -2 : -1);
-    const cells = inner.split("|").map((cell) => {
+    const bars = outsideTokens(inner, (part) => part.replaceAll("|", "\0"));
+    const cells = bars.split("\0").map((cell, column) => {
       const isHeader = cell.startsWith("!");
       const cellText = isHeader ? cell.slice(1) : cell;
       return {
         type: isHeader ? "tableHeader" : "tableCell",
-        content: [paragraph(parseInline(cellText))],
+        content: parseCell(cellText, isHeader, column),
       };
     });
     rows.push({ type: "tableRow", attrs: { rowType }, content: cells });

@@ -166,6 +166,7 @@ const stubWiki = {
   tiddlerExists: (_title: string) => false,
   getChangeCount: (_title: string) => 0,
   getTiddlerList: (_title: string): string[] => [],
+  addEventListener: () => {},
 };
 
 /* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
@@ -304,6 +305,23 @@ describe("syncadaptor saveTiddler", () => {
     expect(settle).not.toBeNull();
     expect((settle!.adaptorInfo as { bag: string }).bag).toBe("default");
     expect(settle!.revision).toBe("1");
+    vi.useRealTimers();
+  });
+
+  it("names the version of the Trash that this window last saved, not the one it loaded", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const syncer = { tiddlerInfo: { "$:/TiddlyTrash": { revision: "saved" }, Note: { revision: "saved" } } };
+    const adaptor = new (evalAdaptor(bridge, undefined, [], { syncer }))({ wiki: stubWiki }) as AdaptorInstance;
+    for (const title of ["$:/TiddlyTrash", "Note"])
+      adaptor.saveTiddler({ fields: { title, text: "{}", revision: "loaded" } }, () => {});
+    await vi.advanceTimersByTimeAsync(800);
+
+    const sent = bridge.tw_put_tiddler.mock.calls.map(([title, fields]) => [title, fields.revision]);
+    expect(sent).toEqual([
+      ["$:/TiddlyTrash", "saved"],
+      ["Note", "loaded"],
+    ]);
     vi.useRealTimers();
   });
 
@@ -607,7 +625,9 @@ describe("syncadaptor isLoading", () => {
   });
 
   it("does not wait for an app that is not there", () => {
-    const adaptor = new (evalAdaptor(makeBridge(), makeWindowStub(undefined)))({ wiki: {} });
+    const adaptor = new (evalAdaptor(makeBridge(), makeWindowStub(undefined)))({
+      wiki: { addEventListener: () => {} },
+    });
     expect(adaptor.isLoading()).toBe(false);
   });
 });
@@ -860,7 +880,7 @@ describe("tauri-syncadaptor, a note saved differently from what was sent", () =>
       },
     });
     const adaptor = new Adaptor({
-      wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler },
+      wiki: { getTiddler: () => note, getChangeCount: () => changeCount, addTiddler, addEventListener: () => {} },
     });
     if (isUnloaded) await new Promise<void>((resolve) => adaptor.getStatus(() => resolve()));
     adaptor.saveTiddler(note, () => {});

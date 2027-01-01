@@ -14,6 +14,7 @@ The desktop shell registers browser widgets in `$:/plugins/tiddly-shell/widgets`
 | `tiddly-sidebar` | View navigation | Add `sidebar-nav` or `sidebar-footer` content. |
 | `tiddly-river-header` | Controls above the story | Put a report in a regular tiddler and link to it. |
 | `tiddly-inspector` | Context panel | Build a [view template](../../advanced/templates.md) for a selected note. |
+| `tiddly-org-off-notice` | Callout above an `.org` note while Org-mode is off | None. It is internal. |
 
 The [agent board, dock and action menu](../plugins/tiddly-ai.md#shell-widgets) register in the same module. The [command palette](../plugins/tiddly-cmdk.md) has its own module. A widget’s visual placement cannot tell you which pack owns its implementation.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  accountWikis,
   accountWikiUrl,
   deleteWiki,
   isAccountWiki,
@@ -26,6 +27,19 @@ describe("wikiParam", () => {
     expect(wikiParam("?wiki=nope")).toBeNull();
     expect(wikiParam(`?wiki=local-${ID}`)).toBe(`local-${ID}`);
     expect(wikiParam("?wiki=local-nope")).toBeNull();
+  });
+});
+
+describe("accountWikis", () => {
+  it("lists the account's wikis by name, each with its address", async () => {
+    const c = client([
+      { wiki_id: ID, slug: "trips", name: null, owner_username: null },
+      { wiki_id: "2", slug: "garden", name: "Garden", owner_username: "ada" },
+    ]);
+    await expect(accountWikis(c)).resolves.toEqual([
+      { id: "2", name: "Garden", url: "/?wiki=ada/garden" },
+      { id: ID, name: "trips", url: `/?wiki=${ID}` },
+    ]);
   });
 });
 

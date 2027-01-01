@@ -79,6 +79,7 @@ export function TransclusionCard({
         </span>
         <button
           type="button"
+          data-reader=""
           className={iconButton}
           aria-label={`${expanded ? "Fold" : "Expand"} ${title}`}
           aria-expanded={expanded}
@@ -88,6 +89,7 @@ export function TransclusionCard({
         </button>
         <button
           type="button"
+          data-reader=""
           className="min-h-[44px] min-w-0 cursor-pointer rounded-sm text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-sm:flex-1 md:min-h-0"
           onClick={onOpen}
         >

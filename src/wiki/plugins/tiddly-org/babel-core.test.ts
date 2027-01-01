@@ -176,8 +176,23 @@ describe("parseHeaderArgs", () => {
     });
   });
 
-  it("rejects :results value and malformed vars", () => {
-    expect(() => parseHeaderArgs(":results value")).toThrow(/value/);
+  it("takes :results value, and the last of two modes", () => {
+    expect(parseHeaderArgs(":results value append").results).toEqual({ mode: "value", insert: "append" });
+    expect(parseHeaderArgs(":results value :results output").results.mode).toBe("output");
+  });
+
+  it("names a session, and :session none turns off one from the file", () => {
+    const session = (raw: string) => parseHeaderArgs(raw).session;
+    expect([":session", ":session a", ":session a :session none", ""].map(session)).toEqual([
+      "default",
+      "a",
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("rejects unknown :results and malformed vars", () => {
+    expect(() => parseHeaderArgs(":results table")).toThrow(/table/);
     expect(() => parseHeaderArgs(":var 1x=2")).toThrow(/var/);
     expect(() => parseHeaderArgs(":var novalue")).toThrow(/var/);
   });

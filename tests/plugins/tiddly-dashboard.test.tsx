@@ -437,6 +437,69 @@ describe("home integration", () => {
     reading().getByText("No longer a board");
   });
 
+  it("redraws only the tiles that a change alters", async () => {
+    const tiles = dashboardText(
+      '<$tile list="[tag[Book]sort[]]"/>',
+      '<$tile links="Dune [[Not yet]]"/>',
+      '<$tile show="$:/plugins/tiddly-home/widgets/notes"/>',
+    );
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: tiles },
+      Dune: { tags: "Book", text: "sand" },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const reading = () => frame(iframeDoc, "Reading");
+    const rows = () => [...reading().getAllByRole("button", { name: "Dune" })];
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const drawn = rows();
+    const kept = (count: number) =>
+      rows()
+        .slice(0, count)
+        .map((row, index) => row === drawn[index]);
+    const { wiki: tw } = (
+      iframeWin as unknown as { $tw: { wiki: { filterTiddlers: (...args: unknown[]) => unknown } } }
+    ).$tw;
+    const filterTiddlers = tw.filterTiddlers;
+    let noteScans = 0;
+    tw.filterTiddlers = (...args) => {
+      if (new Error().stack?.includes("listNoteCandidates")) noteScans++;
+      return filterTiddlers.apply(tw, args);
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+    addTiddler(iframeWin, { title: "$:/state/sidebar/anything", text: "open" });
+    await settle();
+    expect([noteScans, kept(3)]).toEqual([0, [true, true, true]]);
+
+    addTiddler(iframeWin, { title: "Dune", tags: "Book", text: "more sand" });
+    await waitFor(() => reading().getByText("more sand"));
+    expect(noteScans).toBeGreaterThan(0);
+    expect(kept(3)).toEqual([true, true, false]);
+
+    addTiddler(iframeWin, { title: "Not yet", tags: "Book" });
+    await waitFor(() => expect(reading().getAllByRole("button", { name: "Not yet" })).toHaveLength(3));
+    expect(reading().getAllByRole("button", { name: "Not yet" })[1]?.classList).not.toContain("tiddly-tile-missing");
+    tw.filterTiddlers = filterTiddlers;
+  });
+
+  it("updates the content of a note tile and keeps the other tiles", async () => {
+    const tiles = dashboardText('<$tile note="Plan"/>', '<$tile list="[tag[Book]]"/>');
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: tiles },
+      Plan: { text: "{{Source}}" },
+      Source: { text: "first words" },
+      Dune: { tags: "Book" },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const reading = () => frame(iframeDoc, "Reading");
+    await waitFor(() => reading().getByText("first words"));
+    const row = reading().getByRole("button", { name: "Dune" });
+
+    addTiddler(iframeWin, { title: "Source", text: "second words" });
+    await waitFor(() => reading().getByText("second words"));
+    expect(reading().getByRole("button", { name: "Dune" })).toBe(row);
+  });
+
   it("orders Home by its saved list and still shows a tile it does not list", async () => {
     const { iframeDoc } = await openHome({
       "$:/plugins/tiddly-home/ui/HomeView": {

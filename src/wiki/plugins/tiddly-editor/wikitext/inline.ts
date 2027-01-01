@@ -1,4 +1,12 @@
-import { srsMarkerSource, textNode, type WikiMarkJSON, type WikiNodeJSON } from "./types";
+import {
+  CODES_RE,
+  readCode,
+  srsMarkerSource,
+  textNode,
+  writeCodes,
+  type WikiMarkJSON,
+  type WikiNodeJSON,
+} from "./types";
 
 const DELIMITERS: Record<string, string> = {
   bold: "''",
@@ -27,6 +35,7 @@ const TOKEN_RE = new RegExp(
     "``(?!``)(?<wideCode>[^]+?)``",
     "`(?!`)(?<code>[^`]+)`",
     String.raw`(?<lineBreak><br\s*\/?>)`,
+    CODES_RE,
     `~?${ADDRESS}`,
     String.raw`\[ext\[[^]*?\]\]`,
     String.raw`\[img[^\[\]]*\[[^\]]+\]\]`,
@@ -41,6 +50,191 @@ const TOKEN_RE = new RegExp(
   ].join("|"),
   "g",
 );
+// Each run of the characters a web address can hold, once, with the `|` that ends it.
+const ADDRESS_RUN_RE = /([^\s<>{}[\]\x60|"\\^]+)(\|?)/g;
+const WEB_START_RE = /(?:file|https?|mailto|ftp|irc|news|data|skype):./;
+
+/** An empty comment after each web address before a `|`, so that the address does not run on into its entity. */
+export const stopAddresses = (text: string): string =>
+  text.replace(ADDRESS_RUN_RE, (all, run: string, bar: string) =>
+    bar && WEB_START_RE.test(run) ? `${run}<!---->${bar}` : all,
+  );
+
+/**
+ * Finds where what TiddlyWiki reads whole in a table cell ends, a `|` included. TOKEN_RE is looser: with it,
+ * `x<y|z>w` would be a tag that keeps the row from splitting. No step goes back to an earlier choice, and each search
+ * is remembered, so that the time grows with the length of the text and not faster.
+ */
+function cellTokens(text: string): (at: number) => number {
+  const places = new Map<string, number[]>();
+  const stops = new Map<number, number>();
+  const suffixes = new Map<number, number>();
+  /** The first `closer` at or after `from`, or -1. */
+  const find = (closer: string, from: number): number => {
+    let all = places.get(closer);
+    if (!all) {
+      places.set(closer, (all = []));
+      for (let at = text.indexOf(closer); at !== -1; at = text.indexOf(closer, at + 1)) all.push(at);
+    }
+    let low = 0;
+    let high = all.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (all[middle] < from) low = middle + 1;
+      else high = middle;
+    }
+    return all[low] ?? -1;
+  };
+  /** The end of `closer`, or 0. */
+  const end = (closer: string, from: number): number => {
+    const at = find(closer, from);
+    return at === -1 ? 0 : at + closer.length;
+  };
+  /** The end of what the sticky `re` reads at `at`, or 0. */
+  const read = (re: RegExp, at: number): number => {
+    re.lastIndex = at;
+    return re.test(text) ? re.lastIndex : 0;
+  };
+  /** The end of an attribute value, in the order TiddlyWiki tries the forms. */
+  const value = (at: number): number => {
+    const starts = (opener: string) => text.startsWith(opener, at);
+    const whole = (opener: string, closer: string, least = 0) =>
+      starts(opener) ? end(closer, at + opener.length + least) : 0;
+    const transcluded = () => {
+      const close = starts("{{") ? find("}", at + 2) : -1;
+      return close > at + 2 && text[close + 1] === "}" ? close + 2 : 0;
+    };
+    return (
+      whole('"""', '"""') ||
+      whole('"', '"') ||
+      whole("'", "'") ||
+      whole("[[", "]]") ||
+      whole("{{{", "}}}", 1) ||
+      transcluded() ||
+      whole("<<", ">>") ||
+      whole("`", "`") ||
+      read(/[^/\s<>"'\x60=]+/y, at)
+    );
+  };
+  /** Where the attributes of a tag or image stop. What an earlier one passed is not read again. */
+  const attributes = (from: number, inImage = false): number => {
+    const passed: number[] = [];
+    let at = read(/\s*/y, from);
+    const key = () => at * 2 + Number(inImage);
+    let stop = stops.get(key());
+    while (stop === undefined) {
+      passed.push(key());
+      // In an image, `[` starts the source.
+      const name = inImage && text[at] === "[" ? 0 : read(/[^/\s>"'\x60=]+/y, at);
+      const equals = name ? read(/\s*=\s*/y, name) : 0;
+      const after = equals ? value(equals) : name;
+      if (!after) stop = name || at;
+      else {
+        at = read(/\s*/y, after);
+        stop = stops.get(key());
+      }
+    }
+    for (const each of passed) stops.set(each, stop);
+    return stop;
+  };
+  const tag = (at: number): number => {
+    const named = read(/<\/?[A-Za-z0-9$.][\w$.-]*(?=[\s/>])/y, at);
+    return named ? read(/\/?>/y, attributes(named)) : 0;
+  };
+  const image = (at: number): number => {
+    const open = attributes(at + 4, true);
+    if (text[open] !== "[") return 0;
+    const close = find("]", open + 1);
+    return close > open + 1 && text[close + 1] === "]" ? close + 2 : 0;
+  };
+  /** `{{{ filter |tooltip||template}}style}` */
+  const filtered = (at: number): number => {
+    const bar = find("|", at + 3);
+    let close = find("}}", at + 4);
+    if (bar !== -1 && (close === -1 || bar < close)) {
+      let suffix = suffixes.get(bar);
+      if (suffix === undefined) suffixes.set(bar, (suffix = read(/(?:\|[^|{}]+)?(?:\|\|[^|{}]+)?\}\}/y, bar)));
+      close = bar > at + 3 && suffix ? suffix - 2 : -1;
+    }
+    return close === -1 ? 0 : end("}", close + 2);
+  };
+  /** `((filter))` or `((filter||template))` */
+  const listed = (at: number): number => {
+    const body = read(/\(\([^()|]+/y, at);
+    if (!body) return 0;
+    const close = text.startsWith("||", body) ? find(")", body + 2) : body;
+    return close !== -1 && text.startsWith("))", close) ? close + 2 : 0;
+  };
+  const code = (at: number): number => {
+    const wide = text[at + 1] === "`" && end("``", at + 2);
+    return wide || end("`", at + 1);
+  };
+  return (at) => {
+    const starts = (opener: string) => text.startsWith(opener, at);
+    switch (text[at]) {
+      case "`":
+        return code(at);
+      case "[":
+        if (starts("[[")) return end("]]", at + 2);
+        if (starts("[ext[")) return end("]]", at + 5);
+        return starts("[img") ? image(at) : 0;
+      case "<":
+        if (starts("<!--")) return end("-->", at + 4);
+        if (read(/<<[^\s>"'=:]/y, at)) return end(">>", at + 3) || tag(at);
+        if (read(/<%\s*if\s/y, at)) return end("%>", at + 4);
+        return tag(at);
+      case "{":
+        if (starts("{{{")) {
+          const whole = filtered(at);
+          if (whole) return whole;
+        }
+        return read(/\{\{[^{}|]*(?:\|\|[^|{}]+)?(?:\|[^{}]+)?\}\}/y, at);
+      case "(":
+        if (starts("(((") && find(")))", at + 4) !== -1) return end(")))", at + 4);
+        return listed(at);
+      default:
+        return 0;
+    }
+  };
+}
+
+/** `change` applied to the text between the links, code, macros and the like that TiddlyWiki reads whole in a cell. */
+export function outsideTokens(text: string, change: (part: string) => string): string {
+  const tokenEnd = cellTokens(text);
+  let result = "";
+  let last = 0;
+  for (let at = 0; at < text.length; ) {
+    const end = tokenEnd(at);
+    if (!end) {
+      at++;
+      continue;
+    }
+    result += change(text.slice(last, at)) + text.slice(at, end);
+    last = at = end;
+  }
+  return result + change(text.slice(last));
+}
+
+/** `text` in pieces: each token that `wanted` takes is a piece of its own, and no other token is looked into. */
+export function splitAtTokens(text: string, wanted: (token: string) => boolean): string[] {
+  const tokenEnd = cellTokens(text);
+  const pieces: string[] = [];
+  let last = 0;
+  for (let at = 0; at < text.length; ) {
+    const end = tokenEnd(at);
+    if (end && wanted(text.slice(at, end))) {
+      pieces.push(text.slice(last, at), text.slice(at, end));
+      last = end;
+    }
+    at = end || at + 1;
+  }
+  pieces.push(text.slice(last));
+  return pieces.filter((piece) => piece !== "");
+}
+
+/** `{{Title}}`: not a filter, a template, a field, an index or a `{{c1::cloze}}`. */
+export const EMBED_RE = /(?<!\{)\{\{(?!\{)((?:(?!!!|##|::)[^{}|])+)\}\}(?!\})/g;
+
 // `@@color:red; text@@` and `@@.class text@@`: the style is not text to look for marks in.
 const HIGHLIGHT_STYLE_RE = /(?:[^.\s:]+:[^\r\n;]+;)*(?:\.\S+\s+)?/y;
 
@@ -48,7 +242,8 @@ const withMarks = (node: WikiNodeJSON, marks: WikiMarkJSON[]): WikiNodeJSON =>
   marks.length > 0 ? { ...node, marks } : node;
 
 /** The node that a token stands for, or null when its source stays text. */
-function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJSON[]): WikiNodeJSON | null {
+function tokenNode(token: RegExpExecArray, marks: WikiMarkJSON[]): WikiNodeJSON | null {
+  const groups: Record<string, string | undefined> = token.groups!;
   const { image, label, target, code = groups.wideCode, lineBreak } = groups;
   if (groups.srs) return withMarks({ type: "srsMarker", attrs: { id: groups.srs, space: groups.srsSpace } }, marks);
   if (image !== undefined) {
@@ -58,6 +253,11 @@ function tokenNode(groups: Record<string, string | undefined>, marks: WikiMarkJS
   }
   if (label !== undefined) return textNode(label, [...marks, { type: "link", attrs: { href: target || label } }]);
   if (code !== undefined) return textNode(code, [...marks, { type: "code" }]);
+  const character = groups.entity && readCode(groups.entity);
+  if (character) {
+    const text = token[0].replaceAll(groups.entity!, character);
+    return textNode(text, [...marks, { type: "entity", attrs: { code: groups.entity } }]);
+  }
   if (lineBreak !== undefined) return withMarks({ type: "hardBreak" }, marks);
   return null;
 }
@@ -99,7 +299,7 @@ function readRun(
     }
     let found: WikiNodeJSON[] = [];
     if (delimiter === undefined) {
-      const node = tokenNode(match.groups!, marks);
+      const node = tokenNode(match, marks);
       if (node) found = [node];
     } else if (!unclosed.has(start)) {
       const type = MARK_BY_DELIMITER.get(delimiter)!;
@@ -138,7 +338,9 @@ function leafText(node: WikiNodeJSON): string {
     const href = String(link.attrs?.href ?? "");
     return href && href !== text ? `[[${text}|${href}]]` : `[[${text}]]`;
   }
-  if (!node.marks?.some((mark) => mark.type === "code")) return text;
+  const has = (type: string) => node.marks?.some((mark) => mark.type === type);
+  const entity = node.marks?.find((mark) => mark.type === "entity");
+  if (!has("code")) return entity ? writeCodes(text, entity) : text;
   return text.includes("`") ? `\`\`${text}\`\`` : `\`${text}\``;
 }
 
