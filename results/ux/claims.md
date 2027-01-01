@@ -6,6 +6,9 @@ The owner asked this session to fix the two critical sync findings with the reco
 |---|---|
 | `claude/ux-sync-signatures-server` | migration for signed member lists, key signatures and invites |
 | `claude/ux-sync-member-list` | signed-membership (critical) |
+| `claude/ux-sync-member-list-check` | signed-membership: clients refuse members the owner did not sign |
+| `claude/ux-sync-member-list-publish` | signed-membership: owners sign the list and new keys |
+| `claude/ux-sync-member-list-resign` | signed-membership: re-sign when someone leaves |
 | `claude/ux-sync-key-signature` | signed-wraps (critical), remember-seen for the key version |
 | `claude/ux-sync-ask-before-adding` | confirm-member: the server cannot make up an accepted invite |
 
