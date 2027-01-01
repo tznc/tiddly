@@ -402,6 +402,8 @@ function SafetyNumber({
               if (!number) return;
               const now = await onConfirm(number);
               if (now !== null) {
+                const [, differs] = await requireBridge().sync_safety_number(member.userId);
+                setChanged(differs);
                 setNumber(now);
                 setMoved(true);
                 return;

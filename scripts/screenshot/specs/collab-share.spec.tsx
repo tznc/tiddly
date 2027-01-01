@@ -127,7 +127,7 @@ it("captures an invite in the invitee's Sync panel", async () => {
   await captureDocument(document, {
     name: "collab-share-05-invitee-accepted",
     expectations: [
-      "The invite row now says it was accepted and the wiki appears once olive@example.com's app shares it; no Accept button.",
+      "The invite row now says it was accepted and the wiki appears once olive@example.com adds you; no Accept button.",
     ],
   });
 }, 60000);

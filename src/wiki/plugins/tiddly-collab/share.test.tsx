@@ -115,7 +115,7 @@ describe("tiddly-collab share dialog", () => {
   });
 
   it("shows the new number instead of adding with one that changed", async () => {
-    const sync_safety_number = vi.fn(async () => [number, true]);
+    const sync_safety_number = vi.fn(async () => [number, true]).mockResolvedValueOnce([number, false]);
     bridge({ collab_wiki_invites: accepted, sync_safety_number, collab_add_accepted: vi.fn(async () => "44444") });
     const user = await open();
     await user.click((await waitingInvite()).getByRole("button", { name: "Compare and add" }));

@@ -349,7 +349,7 @@ pub fn collab_my_invites(state: State<'_, AppHost>) -> CommandResult<Vec<MyInvit
         .map_err(SyncCommandError::from)?)
 }
 
-/// Accepts an invite; the owner's app then shares the wiki key.
+/// Accepts an invite; the owner then adds this account.
 #[tauri::command]
 pub fn collab_accept_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
     Ok(lock(&state.sync)?

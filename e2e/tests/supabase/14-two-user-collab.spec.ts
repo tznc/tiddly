@@ -128,11 +128,13 @@ test("the owner invites the friend by email, and the friend accepts", async () =
   await closeSyncPanel(friend);
 });
 
-test("opening the share dialog shares the key, and the friend joins", async () => {
+test("the owner adds the friend after comparing numbers, and the friend joins", async () => {
   await openShare(owner);
   const share = wiki(owner.page);
+  await share.click(button("Compare and add"));
+  await share.click(button("Numbers match, add"));
+  await expect.poll(() => share.count(button("Compare and add")), { timeout: 20_000 }).toBe(0);
   await waitFor(share, friendEmail);
-  await expect.poll(() => share.count({ text: /Waiting for them to accept/ })).toBe(0);
   await captureScreen("two-user-02-member", [
     "The owner's share dialog now lists the friend as a member with an 'Editor' badge, 'Safety number' and 'Remove'.",
     "No invites are waiting.",

@@ -232,13 +232,6 @@ struct Invited {
     added: Arc<Mutex<Vec<String>>>,
 }
 
-fn identity_reply(user: uuid::Uuid, key: &[u8; 32]) -> (String, String) {
-    (
-        format!("account_identities?select=identity_key&user_id=eq.{user}"),
-        json!([{ "identity_key": bytea(key) }]).to_string(),
-    )
-}
-
 fn invited() -> Invited {
     let dir = tempdir().unwrap();
     let secrets = FileSecretStore::new(dir.path().to_path_buf());
@@ -251,8 +244,14 @@ fn invited() -> Invited {
         &WikiKey::generate(),
     )
     .unwrap();
+    let identity = |user: uuid::Uuid, key: &[u8; 32]| {
+        (
+            format!("account_identities?select=identity_key&user_id=eq.{user}"),
+            json!([{ "identity_key": bytea(key) }]).to_string(),
+        )
+    };
     let replies = Arc::new(Mutex::new(vec![
-        identity_reply(friend, &[1; 32]),
+        identity(friend, &[1; 32]),
         (
             "wiki_invites?".into(),
             json!([{ "accepted_by": friend, "role": "editor" }]).to_string(),
@@ -311,22 +310,16 @@ fn nothing_the_owner_did_not_see_is_added() {
         t.session
             .add_accepted_member(&t.secrets, t.wiki, t.friend, role, &shown)
     };
-    t.replies.lock().unwrap()[0] = identity_reply(t.friend, &[9; 32]);
+    t.replies.lock().unwrap()[0].1 = json!([{ "identity_key": bytea(&[9; 32]) }]).to_string();
     assert!(add(&mut t, "editor")
         .unwrap()
         .is_some_and(|now| now != shown));
-    for (seen, invites) in [
-        (
-            "viewer",
-            json!([{ "accepted_by": t.friend, "role": "editor" }]),
-        ),
-        (
-            "owner",
-            json!([{ "accepted_by": t.friend, "role": "owner" }]),
-        ),
-        ("editor", json!([])),
+    for (seen, by, now) in [
+        ("viewer", t.friend, "editor"),
+        ("owner", t.friend, "owner"),
+        ("editor", t.wiki, "editor"),
     ] {
-        t.replies.lock().unwrap()[1].1 = invites.to_string();
+        t.replies.lock().unwrap()[1].1 = json!([{ "accepted_by": by, "role": now }]).to_string();
         let refused = add(&mut t, seen);
         assert!(matches!(refused, Err(SyncError::Local(_))), "{refused:?}");
     }

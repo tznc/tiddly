@@ -1072,14 +1072,11 @@ fn invite(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role
         .unwrap();
     device.session.remote().unwrap().accept_invite(id).unwrap();
     assert_eq!(device.crypto(wiki).err(), Some(SyncError::Unauthorized));
-    confirm(owner, wiki, user.id);
+    confirm(owner, wiki, user.id, role);
 }
 
 /// The owner compares the safety number and adds that one account.
-fn confirm(owner: &mut Device, wiki: Uuid, user: Uuid) {
-    let remote = owner.session.remote().unwrap();
-    let invites = remote.fetch_accepted_invites(wiki).unwrap();
-    let (_, role) = invites.iter().find(|(by, _)| *by == user).unwrap();
+fn confirm(owner: &mut Device, wiki: Uuid, user: Uuid, role: &str) {
     let shown = owner.session.safety_number(&owner.secrets, user).unwrap();
     assert_eq!(
         owner
@@ -1196,7 +1193,7 @@ fn members_see_each_other_and_invitees_see_their_invites() {
         .unwrap()
         .accept_invite(invite_id)
         .unwrap();
-    confirm(&mut laptop, wiki, friend.id);
+    confirm(&mut laptop, wiki, friend.id, "viewer");
     let members = phone
         .session
         .remote()
@@ -1239,7 +1236,7 @@ fn members_open_each_others_presence_and_a_removed_member_cannot_post() {
         .unwrap()
         .accept_invite(invite)
         .unwrap();
-    confirm(&mut laptop, wiki, friend.id);
+    confirm(&mut laptop, wiki, friend.id, "editor");
     let now = 1_800_000_000_000;
 
     let from_owner = {
