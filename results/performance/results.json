@@ -488,7 +488,7 @@
         "Safari and Firefox not tested",
         "Opening is about 14 ms slower at 5,000 notes after many different edits"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "source-editor": {
       "findings": [
@@ -810,7 +810,7 @@
       "confirmed": true,
       "pullRequest": 1452,
       "gallery": "https://claude.ai/artifact/3Yzq3cruZ5569gBQtYSWte",
-      "review": "needs changes in round 1; pass in round 2 with one gap, a notice that went when a retry hung, then fixed test-first",
+      "review": "reworked on #1491 (#1452): both messages in the standard bar; passed after two fixes",
       "numbers": [
         {
           "what": "notes lost, close with 600 unsaved, 50 ms a write",
@@ -1093,13 +1093,13 @@
     },
     "save-notice-bar": {
       "confirmed": true,
-      "review": "in review (#1491): the unsaved notice of #1449 as one line in the standard bar",
+      "review": "passed after one fix (#1491): the unsaved notice of #1449 as one line in the standard bar",
       "state": "draft"
     },
     "steady-tests": {
       "confirmed": true,
       "review": "#1496: two tests that failed at random on main; the app does not change",
-      "state": "draft"
+      "state": "merged"
     }
   },
   "measuredAt": "origin/main e8fcca0",
