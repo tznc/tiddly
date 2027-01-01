@@ -3,7 +3,7 @@
  * elements, since a page that renders itself again would lose or trip over such changes.
  */
 import { type FromPage, MAX_MESSAGE_BYTES, type PageMode, type ToPage } from "./messages";
-import { parseRef, trimHalves, withoutUser } from "./page-ref";
+import { type PageRef, parseRef, trimHalves, withoutUser } from "./page-ref";
 import { describeRange, indexPage, locate, OWN_ATTRIBUTE, type PageIndex, type Place } from "./page-text";
 
 type Sent<T> = T extends unknown ? Omit<T, "url"> : never;
@@ -121,12 +121,18 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
     else highlights.delete(name);
   };
 
+  /** The marked ranges, each with its words. Null when a quote is not on the page. */
+  let marks: [Range, string][] | null = null;
   const showMarks = () => {
     const places = refs.map(parseRef).filter((ref) => ref !== null);
-    highlight(
-      MARK,
-      places.flatMap((ref) => (ref.asset ? [] : (locate(page(), ref) ?? []))),
-    );
+    const quotes = places.filter((ref) => ref.quote && !ref.asset);
+    const ranges = quotes.flatMap((ref) => locate(page(), ref) ?? []);
+    marks = ranges.length === quotes.length ? ranges.map((range) => [range, String(range)]) : null;
+    highlight(MARK, ranges);
+    showOutlines(places);
+  };
+
+  const showOutlines = (places: PageRef[]) => {
     const outlines = places
       .flatMap(({ asset }) => (asset ? assetElements(asset) : []))
       .map(({ selector }) => `${selector}{outline:3px solid #facc15!important;outline-offset:2px}`);
@@ -320,11 +326,24 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   const begin = () => {
     styleMarks();
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-    const redraw = debounce(showMarks, WAIT_MS * 2);
+    let redrawing = 0;
+    let wait = WAIT_MS * 2;
+    const redraw = () => {
+      redrawing = 0;
+      // A range follows its text, so a change elsewhere leaves it as it is.
+      if (marks?.every(([range, words]) => String(range) === words)) {
+        showOutlines(refs.map(parseRef).filter((ref) => ref !== null));
+        return;
+      }
+      const from = performance.now();
+      showMarks();
+      // Reading a very long page takes a while, so it is done less often.
+      wait = Math.max(WAIT_MS * 2, (performance.now() - from) * 10);
+    };
     new MutationObserver((changes) => {
       if (changes.every(({ addedNodes, removedNodes }) => [...addedNodes, ...removedNodes].every(isOwn))) return;
       index = null;
-      redraw();
+      redrawing ||= window.setTimeout(redraw, wait);
     }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
     document.addEventListener(
       "selectionchange",

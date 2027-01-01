@@ -93,6 +93,41 @@ it("marks the quotes it is given, and again after the page changes, without touc
   expect(marked("tiddly-quote")).toEqual(["late"]);
 });
 
+const addParagraph = (textContent: string) => {
+  const paragraph = Object.assign(document.createElement("p"), { textContent });
+  document.body.append(paragraph);
+  return paragraph;
+};
+const tick = async (counter: Element, times: number, everyMs: number) => {
+  for (let i = 0; i < times; i++) {
+    counter.textContent = `${i}`;
+    await vi.advanceTimersByTimeAsync(everyMs);
+  }
+};
+
+it("marks late text on a page that never stops changing", async () => {
+  const counter = addParagraph("0");
+  send({ type: "marks", refs: [buildRef({ url: url(), quote: { start: "late" } })] });
+  await tick(counter, 3, 300);
+  addParagraph("late");
+  await tick(counter, 5, 300);
+  expect(marked("tiddly-quote")).toEqual(["late"]);
+});
+
+it("reads the page again for its marks only when one is missing or changed", async () => {
+  const counter = addParagraph("0");
+  const quoted = document.querySelectorAll("p")[1];
+  const styled = vi.spyOn(window, "getComputedStyle");
+  send({ type: "marks", refs: [buildRef({ url: url(), quote: { start: "two words" } })] });
+  styled.mockClear();
+  await tick(counter, 5, 600);
+  expect(styled).not.toHaveBeenCalled();
+  quoted.replaceWith(Object.assign(document.createElement("p"), { textContent: "now two words" }));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(styled).toHaveBeenCalled();
+  expect(marked("tiddly-quote")).toEqual(["two words"]);
+});
+
 it("goes to a place that shows up late, and says when it never does", async () => {
   send({ type: "goto", ref: buildRef({ url: url(), quote: { start: "late" } }) });
   document.body.append(Object.assign(document.createElement("p"), { textContent: "late" }));
