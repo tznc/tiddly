@@ -169,13 +169,44 @@ describe("citation chips of an open note", () => {
   });
 });
 
-describe("citation extensions of the note editor", () => {
-  it.each([true, false])("are left out while Citations is off (markdown: %s)", (markdown) => {
-    const names = () => noteExtensions("Note", markdown).map((extension) => extension.name);
+describe("the note editor and the Citations preview", () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  const CITE_PLUGIN = "$:/plugins/tiddly-cite/cite.js";
+  const picker = () => document.querySelector(".tiddly-citation-picker");
+
+  it.each([true, false])("adds no chip, menu, shortcut or text while it is off (markdown: %s)", async (markdown) => {
+    const bridge = { cite_render: vi.fn(render), cite_library: vi.fn(async () => []) };
+    vi.stubGlobal("__TW_TAURI_BRIDGE__", bridge);
+    const open = () => {
+      editor = new TiptapEditor({
+        element: document.body.appendChild(document.createElement("div")),
+        extensions: noteExtensions("Note", markdown),
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "See [@off]." }] }, { type: "paragraph" }],
+        },
+      });
+      editor.commands.focus("end");
+      return editor;
+    };
+
     stubWiki();
-    expect(names()).not.toContain("citationPicker");
-    expect(names()).not.toContain("citationChips");
-    stubWiki({ "$:/plugins/tiddly-cite/cite.js": "" });
-    expect(names()).toEqual(expect.arrayContaining(["citationPicker", "citationChips"]));
+    const off = open();
+    off.commands.keyboardShortcut("Mod-Shift-c");
+    expect(off.state.doc.lastChild!.textContent).toBe("");
+    off.commands.insertContent("[@");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(chips(off)).toEqual([]);
+    expect(picker()).toBeNull();
+    expect(off.state.doc.textContent).toBe("See [@off].[@");
+    expect(bridge.cite_render).not.toHaveBeenCalled();
+    off.destroy();
+
+    stubWiki({ [CITE_PLUGIN]: "" });
+    const on = open();
+    on.commands.keyboardShortcut("Mod-Shift-c");
+    expect(on.state.doc.lastChild!.textContent).toBe("[@");
+    await vi.waitFor(() => expect(picker()).not.toBeNull());
+    await vi.waitFor(() => expect(chips(on)).toEqual(["(off 2024)"]));
   });
 });

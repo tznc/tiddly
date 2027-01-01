@@ -1,7 +1,7 @@
 // The worker side of the web core: runs the wasm `WebCore` off the main thread
 // (its sync calls block on XHR) and keeps the wiki folder in IndexedDB.
 import type { WasmCore } from "./load-core";
-import type { SavedWiki } from "./wiki-storage";
+import type { Save } from "./wiki-storage";
 
 export type CoreRequest = { id: number; cmd: string; args: string };
 export type CoreResponse = {
@@ -20,15 +20,25 @@ const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 /** Commands from Settings > Plugins. An approval is only good with the key that signed it. */
 const PLUGIN_CHOICES = new Set(["approve_plugin", "set_plugin_disabled"]);
 
+type Part = "files" | "approval" | "db";
+
 /** What to keep after a successful command: writes change the folder and
  * outbox; sync commands can also pull tiddlers. */
-const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
-  if (PLUGIN_CHOICES.has(cmd)) {
-    return { files: core.exportFiles?.(), approval: core.exportApprovalKey?.(), db: core.exportDb?.() };
+const changedBy = (cmd: string): Part[] => {
+  if (PLUGIN_CHOICES.has(cmd)) return ["files", "approval", "db"];
+  return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status") ? ["files", "db"] : [];
+};
+
+/** `unsaved` holds what an earlier save could not write. */
+const read = (core: WasmCore, part: Part, unsaved: Save): Save => {
+  if (part === "files") {
+    if (!core.takeChanges) return { files: core.exportFiles?.() };
+    // The core forgets what it hands over, so the changes add up until a save lands.
+    const changes = { ...unsaved.changes, ...(JSON.parse(core.takeChanges()) as Save["changes"]) };
+    return { changes, all: () => core.exportFiles!() };
   }
-  return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
-    ? { files: core.exportFiles?.(), db: core.exportDb?.() }
-    : undefined;
+  if (part === "approval") return { approval: core.exportApprovalKey?.() };
+  return { db: core.exportDb?.() };
 };
 
 /** The device keys in `after` that differ from `before`, as JSON; a removed key is null. */
@@ -67,14 +77,16 @@ const saveError = (error: unknown) =>
 
 export const serveCore = (
   loadCore: () => Promise<WasmCore>,
-  save: (saved: SavedWiki) => Promise<void>,
+  save: (saved: Save) => Promise<void>,
   moveTo: (wikiId: string) => Promise<void> = async () => {},
   loadKeys: () => Promise<string | undefined> = async () => undefined,
   remove: () => Promise<void> = async () => {},
 ) => {
   let core: Promise<WasmCore> | undefined;
   let deleted = false;
-  let unsaved: SavedWiki = {};
+  let unsaved: Save = {};
+  /** Changed parts that are not in `unsaved` yet. */
+  const unread = new Set<Part>();
   /** The device keys as this tab last loaded or saved them. */
   let keys = "{}";
   const keysOf = (loaded: WasmCore) => loaded.exportSecrets?.() ?? "{}";
@@ -141,11 +153,14 @@ export const serveCore = (
         await saveKeys(loaded).catch((failure) => console.error("[tiddly] could not save the device keys", failure));
         throw error;
       }
-      const saved = toSave(loaded, cmd);
-      if (!saved && cmd !== SAVE_AGAIN && keysOf(loaded) === keys) return { id, result };
-      unsaved = { ...unsaved, ...saved };
+      const changed = changedBy(cmd);
+      if (!changed.length && cmd !== SAVE_AGAIN && keysOf(loaded) === keys) return { id, result };
+      for (const part of changed) unread.add(part);
       try {
         await saveKeys(loaded);
+        // Reading the wiki can fail too, so it counts as not saved.
+        for (const part of unread) unsaved = { ...unsaved, ...read(loaded, part, unsaved) };
+        unread.clear();
         await save(unsaved);
         unsaved = {};
         return { id, result, wiki: "saved" };

@@ -147,7 +147,7 @@ describe("title and body keys", () => {
     await open();
     await openNote("Plan", { type: "text/x-org", text: "* Review" }, ".tc-tiddler-body");
     await user.click(await inNote("Plan", "button[title='More actions']"));
-    await user.click(await inNote("Plan", "button[title='Edit Org source']"));
+    await user.click(await inNote("Plan", "button[title='Edit this tiddler']"));
     const draft = "Draft of 'Plan' by local";
     const source = await inNote(draft, ".cm-content");
     expect((await inNote(draft, ".tc-title")).textContent).toBe("Plan");

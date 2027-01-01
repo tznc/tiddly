@@ -4,6 +4,7 @@
  * citations. The user's own notes on a source live in its text and are never overwritten.
  */
 import type { CiteItem, CiteRendered, CslItem } from "../../bridge";
+import { parseStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 import { findCitations } from "./citations";
 
 import { REFERENCE_TAG } from "./config";
@@ -33,9 +34,15 @@ const year = (item: CslItem): string => {
 const plainText = (html: string): string =>
   new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() ?? "";
 
+/** Fields for the reader's eyes only. A reference tiddler is published with the wiki, so it never holds them. */
+const PRIVATE_FIELDS = new Set(["note", "annote", "abstract", "keyword"]);
+
+const shareable = (item: CslItem) =>
+  Object.fromEntries(Object.entries(item).filter(([key]) => !PRIVATE_FIELDS.has(key)));
+
 /**
- * The cite fields of a reference tiddler. `entry` stays HTML: it is shown through TiddlyWiki's own
- * parser (which drops unsafe elements), never assigned to innerHTML.
+ * The cite fields of a reference tiddler. `entry` stays HTML: show it only through `safeCiteHtml`,
+ * never through TiddlyWiki's parser (library text is not wikitext) or innerHTML.
  */
 export const referenceFields = (
   item: CslItem,
@@ -47,7 +54,7 @@ export const referenceFields = (
     title: referenceTitle(item.id),
     tags: REFERENCE_TAG,
     "cite-key": item.id,
-    "cite-csl": JSON.stringify(item),
+    "cite-csl": JSON.stringify(shareable(item)),
     "cite-authors": authors(item),
     "cite-year": year(item),
     "cite-title": typeof item.title === "string" ? item.title : "",
@@ -74,6 +81,33 @@ export interface SyncDeps {
   style: string;
 }
 
+/** Removes the private fields from the `cite-csl` of reference tiddlers, with or without a source. */
+export const stripPrivateFields = (titles: string[], wiki: ReferenceWiki): void => {
+  for (const title of titles) {
+    const existing = wiki.getFields(title);
+    if (!existing?.tags?.includes(REFERENCE_TAG)) continue;
+    let item: CslItem;
+    try {
+      item = JSON.parse(existing["cite-csl"] ?? "") as CslItem;
+      if (!Object.keys(item).some((key) => PRIVATE_FIELDS.has(key))) continue;
+    } catch {
+      continue;
+    }
+    wiki.putFields({
+      ...existing,
+      "cite-csl": JSON.stringify(shareable(item)),
+    });
+  }
+};
+
+/** Titles held in the trash, tree cards included. */
+const trashedTitles = (wiki: ReferenceWiki): Set<string> =>
+  new Set(
+    Object.values(parseStore(wiki.getFields(TRASH_STORE_TITLE)?.text).items).flatMap(({ fields, cards = [] }) =>
+      [fields, ...cards].map((note) => note.title ?? ""),
+    ),
+  );
+
 /** Creates or refreshes the reference tiddlers of `keys` that are in the library. */
 export const syncReferences = async (keys: string[], { wiki, library, render, style }: SyncDeps): Promise<void> => {
   if (keys.length === 0) return;
@@ -82,10 +116,16 @@ export const syncReferences = async (keys: string[], { wiki, library, render, st
   if (known.length === 0) return;
   const rendered = await render(known.map((key) => [{ key }]));
   const entries = new Map(rendered.bibliography.map((entry) => [entry.key, entry.html]));
+  const trashed = trashedTitles(wiki);
   known.forEach((key, index) => {
     const next = referenceFields(byKey.get(key)!, rendered.citations[index] ?? "", entries.get(key) ?? "", style);
     const existing = wiki.getFields(next.title);
-    const tags = existing?.tags?.includes(REFERENCE_TAG) ? existing.tags : next.tags;
+    // A new empty note would take the place of the trashed one, and of the user's text on restore.
+    if (!existing && trashed.has(next.title)) return;
+    // The note can be the user's own, so its tags stay.
+    const tags = existing?.tags?.includes(REFERENCE_TAG)
+      ? existing.tags
+      : [existing?.tags, next.tags].filter(Boolean).join(" ");
     const merged: Record<string, string> = { ...existing, ...next, tags };
     const changed = !existing || Object.keys(merged).some((field) => merged[field] !== existing[field]);
     if (changed) wiki.putFields(merged);

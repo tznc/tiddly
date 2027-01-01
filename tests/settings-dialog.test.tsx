@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { babelSettingsGet, listPlugins, pluginBootState, setPluginDisabled, twPutTiddler } from "../src/lib/api";
+import {
+  babelSettingsGet,
+  babelTrustCheck,
+  babelTrustGrant,
+  listPlugins,
+  pluginBootState,
+  setPluginDisabled,
+  twPutTiddler,
+} from "../src/lib/api";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 import { FIRST_PARTY_PLUGINS } from "../src/wiki/plugins/registry";
@@ -68,6 +76,26 @@ describe("settings dialog plugin management", () => {
 
     await waitFor(() => expect(allow.getAttribute("aria-checked")).toBe("true"));
     expect(await babelSettingsGet()).toEqual({ enabled: true });
+  }, 30000);
+
+  it("forgets the trusted code blocks, so that each asks again", async () => {
+    const user = userEvent.setup();
+    const block = { title: "Note", lang: "sh", headerArgs: "", code: "echo hi" };
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await babelTrustGrant(block);
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+    const forget = await within(dialog).findByRole("button", { name: "Forget trusted code blocks" });
+    await waitFor(() => expect(forget.hasAttribute("disabled")).toBe(false));
+
+    await user.click(forget);
+
+    await within(dialog).findByText("Forgot 1 trusted code block. It asks again before it runs.");
+    expect(forget.hasAttribute("disabled")).toBe(true);
+    expect((await babelTrustCheck(block)).trusted).toBe(false);
   }, 30000);
 
   it("opens from the wiki sidebar's Settings button", async () => {
@@ -318,6 +346,42 @@ describe("settings dialog behaviour tab", () => {
     expect(within(storage.parentElement as HTMLElement).getByText("Requires Editor plugin")).toBeTruthy();
     expect(within(code.parentElement as HTMLElement).getByText("Requires Org-mode plugin")).toBeTruthy();
   }, 30000);
+});
+
+/* Running code is part of Org-mode, so its setting goes with the plugin. */
+describe("settings dialog code blocks without Org-mode", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+    localStorage.clear();
+  });
+
+  it.each([
+    ["the plugin is off", () => setPluginDisabled("$:/plugins/tiddly-org", true)],
+    ["its preview is off", async () => localStorage.setItem("tiddly.featurePreview.org", "false")],
+  ])(
+    "hides Code blocks while %s",
+    async (_, turnOff) => {
+      const user = userEvent.setup();
+      render(<App />);
+      wiki = new TestWiki();
+      await wiki.open();
+      await turnOff();
+      await act(async () => {
+        emitEvent("open-settings", null);
+      });
+      const dialog = await screen.findByRole("dialog", { name: "Settings" });
+      await waitFor(() =>
+        expect(within(dialog).getByRole("switch", { name: "Org-mode" }).getAttribute("aria-checked")).toBe("false"),
+      );
+      await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+      await within(dialog).findByRole("switch", { name: "Store notes as Markdown" });
+      expect(within(dialog).queryByRole("switch", { name: "Allow code blocks to run on this device" })).toBeNull();
+    },
+    30000,
+  );
 });
 
 /* Each built-in plugin card links to its page in the web docs. */

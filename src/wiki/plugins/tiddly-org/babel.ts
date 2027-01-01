@@ -4,7 +4,7 @@
  * plugin uses, so no core widget or template is replaced. Built to
  * `$:/plugins/tiddly-org/babel.js` (module-type: startup).
  */
-import { BABEL_LANGUAGES, findCodeBlocks } from "./babel-core";
+import { babelLanguage, findCodeBlocks } from "./babel-core";
 import { runAndReport } from "./babel-deps";
 
 type CodeBlockWidget = {
@@ -25,22 +25,35 @@ declare const require: (path: string) => {
 };
 declare const exports: Record<string, unknown>;
 
+const stops = new WeakMap<HTMLButtonElement, () => void>();
+
+const show = (button: HTMLButtonElement, label: string) => {
+  button.textContent = label;
+  button.disabled = label === "Running…";
+};
+
 const run = async (button: HTMLButtonElement, title: string, index: number) => {
-  button.disabled = true;
-  button.textContent = "Running…";
-  await runAndReport(title, index);
-  button.disabled = false;
-  button.textContent = "Run";
+  const stop = stops.get(button);
+  show(button, "Running…");
+  if (stop) {
+    stops.delete(button);
+    return stop();
+  }
+  await runAndReport(title, index, (next) => {
+    stops.set(button, next);
+    show(button, "Stop");
+  });
+  stops.delete(button);
+  show(button, "Run");
 };
 
 const addRunButton = (widget: CodeBlockWidget) => {
-  const lang = widget.language;
-  if (!(BABEL_LANGUAGES as readonly string[]).includes(lang)) return;
   const title = widget.getVariable("currentTiddler");
   const tiddler = $tw.wiki.getTiddler(title);
-  if (!tiddler || tiddler.fields["draft.of"]) return;
+  const lang = babelLanguage(widget.language, tiddler?.fields.type);
+  if (!lang || !tiddler || tiddler.fields["draft.of"]) return;
   const code = widget.getAttribute("code").replace(/\r?\n$/, "");
-  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "").filter(
+  const matches = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "", tiddler.fields.type).filter(
     (block) => block.lang === lang && block.code === code,
   );
   const pre = widget.domNodes[0];

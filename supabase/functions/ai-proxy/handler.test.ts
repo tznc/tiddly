@@ -207,3 +207,80 @@ Deno.test("rejects malformed tool turns and tools", async () => {
   ];
   for (const body of bad) assertEquals((await handleProxy(body, "u1", deps, KEYS)).status, 400);
 });
+
+const sse = (...list: unknown[]) =>
+  new TextEncoder().encode(list.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
+const start = { type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 1 } } };
+const delta = (text: string) => ({ type: "content_block_delta", delta: { type: "text_delta", text } });
+const usage = { type: "message_delta", usage: { output_tokens: 4 } };
+
+const liveCall = async (over: Partial<ProxyDeps> = {}) => {
+  let upstream!: ReadableStreamDefaultController<Uint8Array>;
+  const state = { cancelled: false };
+  const body = new ReadableStream<Uint8Array>({
+    start: (c) => void (upstream = c),
+    cancel: () => void (state.cancelled = true),
+  });
+  const settled = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const metered: number[] = [];
+  const kept: Promise<unknown>[] = [];
+  const { deps } = fakeDeps({
+    fetch: () => Promise.resolve(new Response(body)),
+    settle: (id, input, output, cacheWrite, cacheRead) => {
+      calls.push(`settle:${id}:${input}:${output}:${cacheWrite}:${cacheRead}`);
+      settled.resolve();
+      return Promise.resolve(987);
+    },
+    meter: (id) => void metered.push(id),
+    waitUntil: (p) => void kept.push(p),
+    ...over,
+  });
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  return { res, upstream, state, calls, metered, kept, settled: settled.promise };
+};
+
+Deno.test("a client that leaves early is billed the upstream's usage, once", async () => {
+  const call = await liveCall();
+  const reader = call.res.body!.getReader();
+  call.upstream.enqueue(sse(start, delta("Hi")));
+  await reader.read();
+  await reader.cancel();
+  call.upstream.enqueue(sse(delta(" there")));
+  call.upstream.enqueue(sse(usage));
+  call.upstream.close();
+  await call.settled;
+  await Promise.all(call.kept);
+  assertEquals(call.calls, ["settle:7:9:4:0:0"]);
+  assertEquals(call.kept.length, 1);
+  assertEquals(call.metered, [7]);
+});
+
+Deno.test("a reply that breaks off without usage is billed on the text seen", async () => {
+  const call = await liveCall();
+  call.upstream.enqueue(sse(start, delta("Hello there")));
+  const reader = call.res.body!.getReader();
+  await reader.read();
+  call.upstream.error(new Error("connection reset"));
+  while (!(await reader.read()).done);
+  assertEquals(call.calls, ["settle:7:3:3:0:0"]);
+});
+
+Deno.test("the drain limit stops the upstream and bills the text seen", async () => {
+  const call = await liveCall({ drainMs: 5 });
+  const reader = call.res.body!.getReader();
+  call.upstream.enqueue(sse(start, delta("Hello there")));
+  await reader.read();
+  await reader.cancel();
+  await call.settled;
+  await Promise.all(call.kept);
+  assertEquals(call.calls, ["settle:7:3:3:0:0"]);
+  assertEquals(call.state.cancelled, true);
+});
+
+Deno.test("the drain limit with nothing seen bills the reservation's estimate", async () => {
+  const call = await liveCall({ drainMs: 5 });
+  await call.res.body!.cancel();
+  await call.settled;
+  assertEquals(call.calls, ["settle:7:3:100:0:0"]);
+});

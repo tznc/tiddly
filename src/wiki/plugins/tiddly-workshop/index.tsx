@@ -2,8 +2,8 @@
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidgetClass } from "../lib/tw-widget";
 import { DRAFT_PREFIX, packTitleOf } from "./drafts";
-import { turnedOnSlug, WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
-import { WORKSHOP_VIEW_TITLE } from "./shared";
+import { takeDeleted, turnedOnSlug, WorkshopPage, type WorkshopWiki, wikiStore } from "./page";
+import { OPEN_PLUGIN_TITLE, WORKSHOP_VIEW_TITLE } from "./shared";
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
@@ -40,7 +40,9 @@ class WorkshopWidget extends Widget {
 
   refresh(changes: Record<string, boolean>) {
     // The list follows drafts and plugins that arrive by sync or import.
-    if (Object.keys(changes).some((title) => title.startsWith(DRAFT_PREFIX) || title.startsWith(packTitleOf("")))) {
+    const matters = (title: string) =>
+      title === OPEN_PLUGIN_TITLE || title.startsWith(DRAFT_PREFIX) || title.startsWith(packTitleOf(""));
+    if (Object.keys(changes).some(matters)) {
       this.paint();
     }
     return false;
@@ -54,12 +56,10 @@ class WorkshopWidget extends Widget {
 
 if ($tw?.browser) exports["tiddly-workshop"] = WorkshopWidget;
 
-// The wiki reloads when a plugin is turned on. This comes back to it, to say that it is on.
-const turnedOn = $tw?.browser ? turnedOnSlug() : null;
-const { __TIDDLY_BOOT_PLUGINS__: running } = (turnedOn ? window.parent : {}) as {
-  __TIDDLY_BOOT_PLUGINS__?: { title?: string }[];
-};
-if (turnedOn && running?.some(({ title }) => title === packTitleOf(turnedOn))) {
+// The wiki reloads when a plugin is turned on, or a running one is deleted. This comes back to the workshop.
+const isDeleted = $tw?.browser ? takeDeleted() : false;
+const { __TIDDLY_BOOT_PLUGINS__: running } = ($tw?.browser ? window.parent : {}) as Parameters<typeof wikiStore>[1];
+if (isDeleted || turnedOnSlug(running)) {
   let isOpened = false;
   $tw.hooks?.addHook("th-page-refreshed", () => {
     if (isOpened) return;

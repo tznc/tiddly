@@ -33,8 +33,13 @@ pub(crate) trait Fs: Send + Sync {
     /// Direct children of a directory.
     fn read_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>>;
     /// Every file below `root`, recursively, skipping (and not entering) entries
-    /// for which `keep` is false. Unreadable entries and a missing `root` are skipped.
-    fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf>;
+    /// for which `keep` is false. Unreadable entries are skipped; the second value
+    /// is then an error, as it is for a missing `root`.
+    fn walk_files(
+        &self,
+        root: &Path,
+        keep: &dyn Fn(&Path) -> bool,
+    ) -> (Vec<PathBuf>, io::Result<()>);
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata>;
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn exists(&self, path: &Path) -> bool {
@@ -175,14 +180,20 @@ impl Fs for StdFs {
             .map(|entry| entry.map(|entry| entry.path()))
             .collect()
     }
-    fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
-        walkdir::WalkDir::new(root)
+    fn walk_files(
+        &self,
+        root: &Path,
+        keep: &dyn Fn(&Path) -> bool,
+    ) -> (Vec<PathBuf>, io::Result<()>) {
+        let mut walked = Ok(());
+        let files = walkdir::WalkDir::new(root)
             .into_iter()
             .filter_entry(|entry| entry.depth() == 0 || keep(entry.path()))
-            .filter_map(Result::ok)
+            .filter_map(|entry| entry.map_err(|error| walked = Err(error.into())).ok())
             .filter(|entry| entry.file_type().is_file())
             .map(walkdir::DirEntry::into_path)
-            .collect()
+            .collect();
+        (files, walked)
     }
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         let meta = std::fs::metadata(path)?;
@@ -208,8 +219,21 @@ mod mem {
     type Nodes = BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)>;
 
     /// An in-memory file system, for the web core and tests: path -> (bytes, or `None` for a dir; mtime). `/` always exists.
+    /// The second field holds the paths changed since the last `take_changed`,
+    /// repeats included: a set would slow down loading a large wiki.
     #[derive(Default)]
-    pub(crate) struct MemFs(Mutex<Nodes>);
+    pub(crate) struct MemFs(Mutex<Nodes>, Mutex<Vec<PathBuf>>);
+
+    impl MemFs {
+        /// The paths written, removed or moved since the last call.
+        pub(crate) fn take_changed(&self) -> Vec<PathBuf> {
+            std::mem::take(&mut self.1.lock().unwrap())
+        }
+
+        fn changed(&self, path: &Path) {
+            self.1.lock().unwrap().push(path.to_path_buf());
+        }
+    }
 
     /// The wall clock via chrono, which reads `Date.now()` on wasm, where
     /// `SystemTime::now` panics.
@@ -248,6 +272,7 @@ mod mem {
                 return fail(ErrorKind::NotFound, path);
             }
             nodes.insert(path.to_path_buf(), (Some(contents.to_vec()), now()));
+            self.changed(path);
             Ok(())
         }
         fn create_dir_all(&self, path: &Path) -> io::Result<()> {
@@ -265,6 +290,7 @@ mod mem {
             match nodes.get(path) {
                 Some((Some(_), _)) => {
                     nodes.remove(path);
+                    self.changed(path);
                     Ok(())
                 }
                 Some((None, _)) => fail(ErrorKind::IsADirectory, path),
@@ -289,17 +315,25 @@ mod mem {
             }
             Ok(children(&nodes, path).cloned().collect())
         }
-        fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        fn walk_files(
+            &self,
+            root: &Path,
+            keep: &dyn Fn(&Path) -> bool,
+        ) -> (Vec<PathBuf>, io::Result<()>) {
             let nodes = self.0.lock().unwrap();
+            if !is_dir(&nodes, root) {
+                return (Vec::new(), fail(ErrorKind::NotFound, root));
+            }
             let below_root =
                 |path: &Path| path.ancestors().take_while(|dir| *dir != root).all(keep);
-            nodes
+            let files = nodes
                 .iter()
                 .filter(|(path, (bytes, _))| {
                     bytes.is_some() && path.starts_with(root) && below_root(path)
                 })
                 .map(|(path, _)| path.clone())
-                .collect()
+                .collect();
+            (files, Ok(()))
         }
         fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
             let nodes = self.0.lock().unwrap();
@@ -326,7 +360,10 @@ mod mem {
                 .collect();
             for path in moved {
                 let node = nodes.remove(&path).expect("listed above");
-                nodes.insert(to.join(path.strip_prefix(from).expect("under from")), node);
+                let target = to.join(path.strip_prefix(from).expect("under from"));
+                self.changed(&path);
+                self.changed(&target);
+                nodes.insert(target, node);
             }
             Ok(())
         }
@@ -441,6 +478,7 @@ mod tests {
                     |path: PathBuf| path.strip_prefix(root).unwrap().display().to_string();
                 let mut found: Vec<String> = fs
                     .walk_files(root, keep)
+                    .0
                     .into_iter()
                     .map(relative)
                     .collect();
@@ -464,7 +502,8 @@ mod tests {
                 ["a/b/two.tid", "a/one.tid", "top.tid"],
                 "keep prunes dirs too"
             );
-            assert!(fs.walk_files(&root.join("nope"), &|_| true).is_empty());
+            let (files, walked) = fs.walk_files(&root.join("nope"), &|_| true);
+            assert!(files.is_empty() && walked.is_err(), "a missing root");
         }
 
         pub(super) fn rename_file_and_dir(fs: &dyn Fs, root: &Path) {
@@ -701,6 +740,7 @@ mod tests {
                 save("b2xk");
                 let old: Vec<_> = StdFs
                     .walk_files(&root, &|_| true)
+                    .0
                     .into_iter()
                     .enumerate()
                     .map(|(index, path)| {

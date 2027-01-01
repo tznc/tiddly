@@ -129,15 +129,15 @@ export class SyncDriver {
     try {
       const status = await this.deps.syncStatus();
       this.set({ status });
-      if (!status.signedIn || !status.keysReady || !status.linkedWikiId) return;
+      if (!status.signedIn || !status.keysReady || !status.linkedWikiId || status.unreadableFile) return;
       this.set({ syncing: true });
       const report = await this.deps.syncNow();
       this.set({
         // Re-read: the round changed the pending count.
         status: await this.deps.syncStatus(),
         lastReport: report,
-        lastError: null,
-        lastSyncedAt: Date.now(),
+        lastError: report.windowClosed ? "rate_limited" : null,
+        lastSyncedAt: report.windowClosed ? this.state.lastSyncedAt : Date.now(),
       });
       if (report.pulled > 0) this.deps.onPulled();
     } catch (error) {

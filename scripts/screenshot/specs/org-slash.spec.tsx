@@ -48,36 +48,32 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
   await user.keyboard("/dead");
   const menu = await waitFor(() => {
     const items = Array.from(iframeDoc.querySelectorAll("body > div.fixed button")).map((b) => b.textContent);
-    expect(items).toContain("Deadline");
+    expect(items).toContain("Set deadline…");
     return items;
   });
-  expect(menu).toEqual(["Deadline"]);
+  expect(menu).toEqual(["Set deadline…"]);
 
   await captureDocument(iframeDoc, {
     name: "org-slash-01-menu",
     expectations: [
       "The toolbar of 'Renew passport' shows a 'TODO' chip and a '#A' priority chip.",
-      "A slash menu lists only 'Deadline' for the typed '/dead' (jsdom has no layout, so the menu sits at the top-left corner).",
+      "A slash menu lists only 'Set deadline…' for the typed '/dead' (jsdom has no layout, so the menu sits at the top-left corner).",
     ],
   });
 
   await user.keyboard("{Enter}");
-  const dateInput = await waitFor(() => {
-    const el = iframeDoc.querySelector<HTMLInputElement>('input[aria-label="Deadline date"]');
+  const picker = await waitFor(() => {
+    const el = iframeDoc.querySelector<HTMLElement>(".tiddly-org-date-picker");
     expect(el).toBeTruthy();
-    return el as HTMLInputElement;
+    return el as HTMLElement;
   });
-  await user.clear(dateInput);
-  await user.type(dateInput, "2026-12-20");
   await captureDocument(iframeDoc, {
     name: "org-slash-02-date-picker",
-    expectations: [
-      "A small popover holds a date field with 'Set' and 'Clear' buttons (top-left in jsdom; the typed value is a DOM property, so the capture shows the empty mm/dd/yyyy mask).",
-    ],
+    expectations: ["A popover headed 'Deadline' holds a calendar of the current month and a 'Clear' button."],
   });
 
-  await user.click(within(iframeDoc.querySelector(".tiddly-org-date-picker") as HTMLElement).getByText("Set"));
-  await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
+  await user.click(within(picker).getAllByRole("gridcell")[14].firstElementChild as HTMLElement);
+  await waitFor(() => expect(fields().deadline).toMatch(/^\d{4}-\d{2}-\d{2}$/));
   await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
   await waitFor(() => expect(fields().todo).toBe("NEXT"));
   expect(String(fields().text ?? "").trim()).toBe("");

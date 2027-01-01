@@ -14,7 +14,7 @@ export default defineConfig({
     {
       name: "phone",
       // The wiki has no phone layout yet.
-      testIgnore: [/try-storage\.spec\.ts/, /save-to-account\.spec\.ts/],
+      testIgnore: [/docs-srs-pictures\.spec\.ts/, /try-storage\.spec\.ts/, /save-to-account\.spec\.ts/],
       use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
   ],

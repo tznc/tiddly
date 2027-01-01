@@ -2,23 +2,77 @@
 //! everything in it; a different one left by a format switch moves to `<wiki>/conflicts`.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     path::{Path, PathBuf},
 };
 
 use super::{
-    is_note_file, markdown, meta_path, remove_note_files, AppResult, StoredTiddler, WikiStore,
+    is_note_file, markdown, meta_path, org, remove_note_files, AppResult, StoredTiddler, WikiStore,
 };
 
 impl WikiStore {
-    /// What the last loads did about files that share a title, to show the user.
+    /// What the last loads left out, and did about files that share a title, to show the user.
     pub(crate) fn file_warnings(&self) -> Vec<String> {
-        self.moved_files
-            .iter()
-            .chain(&self.hidden_files)
-            .cloned()
+        let unreadable = self.unreadable.iter().map(|(path, error)| {
+            let path = path.display();
+            format!("Cannot read {path}: {error}. The file is left as it is.")
+        });
+        unreadable
+            .chain(self.moved_files.iter().chain(&self.hidden_files).cloned())
             .collect()
+    }
+
+    /// Call before `path` is overwritten or removed: when it or its `.meta` cannot be read,
+    /// copies the bytes to `<wiki>/conflicts` first. On an error, change nothing.
+    pub(super) fn keep_unreadable(&mut self, path: &Path) -> AppResult<()> {
+        let mut files = vec![path.to_path_buf(), meta_path(path)];
+        files.retain(|file| self.fs.exists(file));
+        if !self.unreadable.contains_key(path) && files.iter().all(|file| self.reads(file)) {
+            return Ok(());
+        }
+        for file in files {
+            let copy = self.copy_to_conflicts(&file).map_err(|error| {
+                let file = file.display();
+                format!("Cannot change {file}: it cannot be read or copied ({error}).")
+            })?;
+            let (file, copy) = (file.display(), copy.display());
+            self.moved_files.push(format!(
+                "{file} could not be read. Before changing it, Tiddly copied it to {copy}."
+            ));
+        }
+        self.unreadable.remove(path); // about to be replaced
+        Ok(())
+    }
+
+    /// Whether the app can read `path` now. Text files must also be UTF-8.
+    pub(super) fn reads(&self, path: &Path) -> bool {
+        let extension = path.extension().and_then(OsStr::to_str);
+        let is_text = matches!(
+            extension,
+            Some("tid" | "md" | "org" | "excalidraw" | "meta")
+        );
+        self.fs
+            .read(path)
+            .is_ok_and(|bytes| !is_text || std::str::from_utf8(&bytes).is_ok())
+    }
+
+    fn copy_to_conflicts(&self, path: &Path) -> std::io::Result<PathBuf> {
+        let bytes = self.fs.read(path)?;
+        let dir = self.root_dir.join("conflicts");
+        self.fs.create_dir_all(&dir)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        for number in 1.. {
+            let target = dir.join(format!("{name}.{number}.unreadable"));
+            if !self.fs.exists(&target) {
+                self.fs.write(&target, &bytes)?;
+            }
+            // An equal copy from an earlier try serves, and this checks a new one.
+            if self.fs.read(&target)? == bytes {
+                return Ok(target);
+            }
+        }
+        unreachable!("an unused name")
     }
 
     /// Keeps one file per title in `loaded` and deals with the `others`.
@@ -45,7 +99,8 @@ impl WikiStore {
     }
 
     /// The newest file decides the format. Among files of that format the shortest name wins
-    /// (`Note.tid`, not `Note (conflicted copy).tid`), whatever their dates or order on disk.
+    /// (`Note.tid`, not `Note (conflicted copy).tid`), then the one in the fewest folders,
+    /// whatever their dates or order on disk.
     fn shown_index(&self, files: &[StoredTiddler]) -> usize {
         let modified = |path: &Path| self.fs.metadata(path).ok().map(|meta| meta.modified);
         let format = files
@@ -55,7 +110,10 @@ impl WikiStore {
         let name_len = |path: &Path| path.file_name().map(OsStr::len);
         (0..files.len())
             .filter(|&index| files[index].path.extension() == format)
-            .min_by_key(|&index| (name_len(&files[index].path), &files[index].path))
+            .min_by_key(|&index| {
+                let path = &files[index].path;
+                (name_len(path), path.components().count(), path)
+            })
             .unwrap_or(0)
     }
 
@@ -75,7 +133,7 @@ impl WikiStore {
             let holds_all = other.fields.iter().all(|(name, value)| {
                 name == "revision" || name == "modified" || shown.fields.get(name) == Some(value)
             });
-            if holds_all {
+            if holds_all && self.header_is_whole(&other.path) {
                 if remove_note_files(self.fs.as_ref(), &other.path).is_ok() {
                     eprintln!("[tiddly] removed {path}, a copy of {kept}");
                     return;
@@ -91,6 +149,30 @@ impl WikiStore {
         self.hidden_files.push(format!(
             "Two files are titled \"{title}\". Tiddly shows {kept}. It does not show {path}."
         ));
+    }
+
+    /// Whether every header line of a note file was read as a field. A line without a colon and
+    /// all but the last of a repeated name are not, so they are only in the file.
+    fn header_is_whole(&self, path: &Path) -> bool {
+        let header = if markdown::is_markdown_path(path) {
+            meta_path(path)
+        } else {
+            path.to_path_buf()
+        };
+        if org::is_org_path(path) || !self.fs.exists(&header) {
+            return true;
+        }
+        let Ok(contents) = self.fs.read_to_string(&header) else {
+            return false;
+        };
+        let mut names = BTreeSet::from(["text"]); // the body replaces a `text` line
+        contents
+            .lines()
+            .take_while(|line| !line.is_empty())
+            .all(|line| {
+                line.split_once(':')
+                    .is_some_and(|(name, _)| names.insert(name))
+            })
     }
 
     /// Moves a note file, and its `.meta`, to a free name in the conflicts folder.
@@ -208,16 +290,50 @@ mod tests {
     }
 
     #[test]
-    fn a_reload_that_fails_moves_nothing_and_keeps_the_note() {
+    fn a_header_line_that_the_app_cannot_keep_saves_the_leftover() {
+        for header in [
+            "title: Note\na line typed by hand",
+            "title: Note\ntags: b\ntags: a",
+            "title: Note\ntext: typed",
+        ] {
+            let temp = tempdir().unwrap();
+            let leftover = format!("{header}\n\nbody");
+            put(&temp, "Note.tid", &leftover, 600);
+            put(&temp, "Note.md", "body", 60);
+            put(&temp, "Note.md.meta", META, 60);
+            open(&temp);
+            assert_eq!(read(&temp, "conflicts/Note.tid"), leftover);
+        }
+
+        let temp = tempdir().unwrap();
+        let meta = format!("{META}a line typed by hand\n");
+        put(&temp, "Note.md", "body", 600);
+        put(&temp, "Note.md.meta", &meta, 600);
+        put(&temp, "Note.tid", TID, 60);
+        open(&temp);
+        assert_eq!(read(&temp, "conflicts/Note.md.meta"), meta);
+    }
+
+    #[test]
+    fn a_copy_in_a_subfolder_is_not_shown_in_place_of_the_note() {
+        let temp = tempdir().unwrap();
+        put(&temp, "Backup/Note.tid", "title: Note\n\nbackup", 60);
+        put(&temp, "Note.tid", TID, 600);
+        let (_, text, warnings) = open(&temp);
+        assert_eq!(text, "body");
+        assert!(warnings.contains("does not show tiddlers/Backup/Note.tid"));
+    }
+
+    #[test]
+    fn an_unreadable_file_does_not_stop_the_others_from_being_settled() {
         let temp = tempdir().unwrap();
         put(&temp, "Note.tid", TID, 600);
         let mut store = open(&temp).0;
         put(&temp, "Note.md", "new", 60);
         fs::write(temp.path().join("tiddlers/zz.tid"), [0xff, 0xfe]).unwrap();
 
-        assert!(store.reload_from_disk().is_err());
-        assert_eq!(store.get_tiddler("Note").unwrap()["text"], "body");
-        assert_eq!(read(&temp, "tiddlers/Note.tid"), TID);
-        assert!(!temp.path().join("conflicts").exists());
+        store.reload_from_disk().unwrap();
+        assert_eq!(read(&temp, "conflicts/Note.tid"), TID);
+        assert!(store.file_warnings().join("\n").contains("zz.tid"));
     }
 }

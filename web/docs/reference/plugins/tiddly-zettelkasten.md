@@ -25,7 +25,7 @@ New and random accept `story`, default `$:/StoryList`. The collection recognizes
 
 ## Views
 
-`tiddly-zettelkasten-manager` renders the full collection. `tiddly-zettelkasten-home-widget` provides the compact card.
+`tiddly-zettelkasten-manager` lists the collection. It draws 100 notes at first, and **Show more** adds the next 100. The tabs and their counts cover all notes. `tiddly-zettelkasten-home-widget` provides the compact card.
 
 ## Example
 
