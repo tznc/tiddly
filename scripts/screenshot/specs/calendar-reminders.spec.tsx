@@ -60,7 +60,7 @@ it("captures reminders on the calendar", async () => {
     expectations: [
       "The sidebar has no Reminders entry; the Calendar entry carries a count badge of 1.",
       "Event and reminder titles start at the same x: border, then a calendar icon or a checkbox, then text.",
-      "Standup's Google Calendar / Export .ics buttons and the reminders' times sit on the right.",
+      "Standup's actions button and the reminders' times sit on the right.",
     ],
   });
 
