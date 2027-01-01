@@ -319,6 +319,8 @@ fn a_published_member_list_is_read_back() {
     let stored = remote.fetch_member_list(wiki).unwrap();
     let opened = members::open_list(wiki, stored.as_ref(), WikiTrust::default());
     assert_eq!(opened, Ok(Some(owner.to_vec())));
+    laptop.session.forget_wiki_key(wiki);
+    laptop.session.wiki_crypto(&laptop.secrets, wiki).unwrap();
     let again = remote.sign_wiki_members(wiki, &list);
     assert!(matches!(again, Err(SyncError::StaleKey)), "{again:?}");
 }

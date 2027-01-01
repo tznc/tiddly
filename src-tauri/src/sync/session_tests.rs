@@ -7,8 +7,9 @@ use tempfile::tempdir;
 
 use super::crypto::WikiKey;
 use super::engine::SyncError;
-use super::identity::{wrap_for_device, DeviceKeys, IdentityKey};
+use super::identity::{wrap_for_device, DeviceKeys, IdentityKey, LinkCode};
 use super::keylog::leaf;
+use super::members::{self, Member};
 use super::session::*;
 use super::supabase::bytea;
 
@@ -168,8 +169,8 @@ fn wiki_metadata_is_json_with_the_name() {
     );
 }
 
-/// A server with one wiki of this account whose replies the test sets. Returns its URL and the bodies of
-/// `add_wiki_member`.
+/// A server with one wiki of this account whose replies the test sets; a `once:` reply is sent once.
+/// Returns its URL and the bodies of the calls that write wiki members or keys.
 fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -195,15 +196,20 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
             }
             let mut body = vec![0; length];
             reader.read_exact(&mut body).unwrap();
-            if request.contains("rpc/add_wiki_member") {
+            if request.contains("rpc/add_") || request.contains("rpc/rotate_") {
                 log.lock().unwrap().push(String::from_utf8(body).unwrap());
             }
-            let reply = replies
-                .lock()
-                .unwrap()
-                .iter()
-                .find(|(part, _)| request.contains(part))
-                .map_or_else(|| "[]".to_string(), |(_, reply)| reply.clone());
+            let reply = {
+                let mut replies = replies.lock().unwrap();
+                let found = replies.iter().position(|(part, _)| {
+                    request.contains(part.strip_prefix("once:").unwrap_or(part))
+                });
+                match found {
+                    Some(at) if replies[at].0.starts_with("once:") => replies.remove(at).1,
+                    Some(at) => replies[at].1.clone(),
+                    None => "[]".to_string(),
+                }
+            };
             // A stale-key reply is an error, sent once.
             let stale = reply.contains("40001");
             if stale {
@@ -323,4 +329,336 @@ fn verifying_pins_only_the_identity_whose_number_was_shown() {
     );
     assert_eq!(session.confirm_identity(&secrets, friend, &now), Ok(None));
     assert_eq!(session.trusted_identity(&secrets, friend), Ok([9; 32]));
+}
+
+type Account = (uuid::Uuid, LocalKeys);
+
+/// A lying server for one wiki of `me`, shared with `friend`. `ghost` is an
+/// account the server can add to the rows.
+struct Shared {
+    _dir: tempfile::TempDir,
+    secrets: FileSecretStore,
+    session: SyncSession,
+    wiki: uuid::Uuid,
+    me: Account,
+    friend: Account,
+    ghost: Account,
+    replies: Arc<Mutex<Vec<(String, String)>>>,
+    written: Arc<Mutex<Vec<String>>>,
+}
+
+const ROWS: &str = "wiki_members?select=user_id";
+const LIST: &str = "wiki_member_lists?";
+
+fn member((user_id, keys): &Account, role: u8) -> Member {
+    Member {
+        user_id: *user_id,
+        role,
+        identity: keys.identity.public(),
+    }
+}
+
+fn rows(accounts: &[&Account]) -> String {
+    json!(accounts
+        .iter()
+        .map(|(id, _)| json!({ "user_id": id }))
+        .collect::<Vec<_>>())
+    .to_string()
+}
+
+impl Shared {
+    /// The session is the owner's, or the friend's `as_member`.
+    fn new(as_member: bool) -> Self {
+        let dir = tempdir().unwrap();
+        let secrets = FileSecretStore::new(dir.path().to_path_buf());
+        let [me, friend, ghost] = [1, 2, 4].map(|n| (uuid::Uuid::from_u128(n), local_keys()));
+        let wiki = uuid::Uuid::from_u128(3);
+        let replies = Arc::new(Mutex::new(Vec::new()));
+        let (url, written) = invite_server(replies.clone());
+        let user = if as_member { &friend } else { &me };
+        let wrap = wrap_for_device(
+            &user.1.device.public(),
+            wiki.as_bytes(),
+            1,
+            &WikiKey::generate(),
+        )
+        .unwrap();
+        store_local_keys(&secrets, user.0, &user.1).unwrap();
+        let mut session = SyncSession::default();
+        session.set_auth(Some(Auth::new(&url, "anon", &fake_token(user.0))));
+        let mut log = Vec::new();
+        let shared = Self {
+            _dir: dir,
+            secrets,
+            session,
+            wiki,
+            me,
+            friend,
+            ghost,
+            replies,
+            written,
+        };
+        for (user, keys) in [&shared.me, &shared.friend, &shared.ghost] {
+            let public = keys.device.public();
+            let cert = keys.identity.certify(*user, keys.device_id, &public);
+            shared.set(
+                &format!("account_identities?select=identity_key&user_id=eq.{user}"),
+                json!([{ "identity_key": bytea(&keys.identity.public()) }]).to_string(),
+            );
+            shared.set(
+                &format!("devices?select=id,x25519,kem,signing,cert_sig&user_id=eq.{user}"),
+                json!([{
+                    "id": keys.device_id,
+                    "x25519": bytea(&public.x25519),
+                    "kem": bytea(&public.kem),
+                    "signing": bytea(&public.signing),
+                    "cert_sig": bytea(&cert.signature),
+                }])
+                .to_string(),
+            );
+            let leaf = leaf(*user, &keys.identity.public(), &[(cert, false)]);
+            shared.set(
+                &format!("devices?select=id,kind&user_id=eq.{user}"),
+                json!([{ "id": keys.device_id, "kind": "device" }]).to_string(),
+            );
+            log.push(json!({ "seq": log.len() + 1, "user_id": user, "leaf": bytea(&leaf) }));
+        }
+        shared.set("key_log?", json!(log).to_string());
+        shared.set(
+            "wiki_device_keys?",
+            json!([{ "wrapped_key": bytea(&wrap), "key_version": 1 }]).to_string(),
+        );
+        shared.set(
+            "wikis?select=last_sync_id",
+            r#"[{"last_sync_id":0}]"#.into(),
+        );
+        shared.set(ROWS, rows(&[&shared.me, &shared.friend]));
+        shared
+    }
+
+    fn set(&self, part: &str, reply: String) {
+        let mut replies = self.replies.lock().unwrap();
+        replies.retain(|(old, _)| old != part);
+        replies.push((part.into(), reply));
+    }
+
+    /// A list signed by `owner`'s key, whatever identities it holds.
+    fn signed(&self, version: u32, owner: &Account, list: &[Member]) -> String {
+        let s = members::sign_list(&owner.1.identity, self.wiki, version, owner.0, list);
+        json!([{
+            "version": s.version,
+            "signed_by": s.signed_by,
+            "members": bytea(&s.members),
+            "signature": bytea(&s.signature),
+        }])
+        .to_string()
+    }
+
+    /// The honest list of the owner and the friend.
+    fn honest(&self, version: u32) -> String {
+        let list = [
+            member(&self.me, members::OWNER),
+            member(&self.friend, members::EDITOR),
+        ];
+        self.signed(version, &self.me, &list)
+    }
+
+    /// Opens the wiki as a new session would.
+    fn open(&mut self) -> Result<(), SyncError> {
+        self.session.forget_wiki_key(self.wiki);
+        self.session
+            .wiki_crypto(&self.secrets, self.wiki)
+            .map(|_| ())
+    }
+
+    fn rotate(&mut self) -> Result<(), SyncError> {
+        self.session.rotate_wiki_key(&self.secrets, self.wiki)
+    }
+
+    /// Whether the first write wraps a key to the friend's device.
+    fn wrapped_to_friend(&self) -> bool {
+        self.written.lock().unwrap()[0].contains(&self.friend.1.device_id.to_string())
+    }
+
+    fn refused(&mut self, why: &str) {
+        let opened = self.open();
+        assert!(
+            matches!(&opened, Err(SyncError::Corrupt(m)) if m.contains(why)),
+            "{why}: {opened:?}"
+        );
+    }
+}
+
+#[test]
+fn a_ghost_in_the_rows_gets_no_key_and_is_named() {
+    let mut shared = Shared::new(false);
+    shared.set(LIST, shared.honest(1));
+    shared.set(ROWS, rows(&[&shared.me, &shared.friend, &shared.ghost]));
+    shared.set(
+        "rpc/wiki_member_directory",
+        json!([{ "user_id": shared.ghost.0, "role": "editor", "display_name": "",
+                 "email": "ghost@example.test", "is_me": false }])
+        .to_string(),
+    );
+    let named = |done: Result<(), SyncError>| {
+        let ghost = format!("ghost@example.test ({})", uuid::Uuid::from_u128(4));
+        assert!(
+            matches!(&done, Err(SyncError::Corrupt(m)) if m.contains(&ghost)),
+            "{done:?}"
+        );
+    };
+
+    named(shared.rotate());
+
+    let (code, id, device) = (
+        LinkCode::generate(),
+        uuid::Uuid::new_v4(),
+        DeviceKeys::generate(),
+    );
+    let public = device.public();
+    let mac = code.mac(
+        b"tiddly/identity/link-request/v1",
+        &[id.as_bytes(), &public.x25519, &public.kem, &public.signing],
+    );
+    shared.set(
+        "device_link_requests?",
+        json!([{ "id": id, "x25519": bytea(&public.x25519), "kem": bytea(&public.kem),
+                 "signing": bytea(&public.signing), "request_mac": bytea(&mac) }])
+        .to_string(),
+    );
+    shared.set(
+        "wiki_members?select=wiki_id",
+        json!([{ "wiki_id": shared.wiki }]).to_string(),
+    );
+    named(
+        shared
+            .session
+            .approve_link(&shared.secrets, &code.to_string()),
+    );
+
+    let newcomer = uuid::Uuid::from_u128(5);
+    shared.set(
+        "wiki_invites?",
+        json!([{ "accepted_by": newcomer, "role": "editor" }]).to_string(),
+    );
+    shared.set(
+        &format!("account_identities?select=identity_key&user_id=eq.{newcomer}"),
+        json!([{ "identity_key": bytea(&[7; 32]) }]).to_string(),
+    );
+    shared.set(ROWS, rows(&[&shared.me, &shared.friend]));
+    shared.open().unwrap();
+    shared.set(ROWS, rows(&[&shared.me, &shared.friend, &shared.ghost]));
+    let (secrets, wiki) = (&shared.secrets, shared.wiki);
+    let number = shared.session.safety_number(secrets, newcomer).unwrap();
+    let added = shared
+        .session
+        .add_accepted_member(secrets, wiki, newcomer, "editor", &number);
+    named(added.map(|_| ()));
+
+    assert_eq!(*shared.written.lock().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn an_old_or_replaced_or_missing_list_is_refused() {
+    let mut shared = Shared::new(false);
+    shared.set(LIST, shared.honest(2));
+    shared.open().unwrap();
+
+    shared.set(LIST, shared.honest(1));
+    shared.refused("old member list");
+    let alone = [member(&shared.me, members::OWNER)];
+    shared.set(LIST, shared.signed(2, &shared.me, &alone));
+    shared.refused("same version");
+    let theirs = [
+        member(&shared.me, members::EDITOR),
+        member(&shared.ghost, members::OWNER),
+    ];
+    shared.set(LIST, shared.signed(3, &shared.ghost, &theirs));
+    shared.refused("not signed by the wiki's owner");
+    shared.set(LIST, "[]".into());
+    shared.refused("no longer shows");
+    let without_me = [member(&shared.friend, members::OWNER)];
+    let mut other = Shared::new(false);
+    other.set(LIST, other.signed(1, &shared.friend, &without_me));
+    other.refused("not on this wiki's member list");
+}
+
+#[test]
+fn a_listed_identity_that_differs_from_the_pin_is_refused() {
+    let mut shared = Shared::new(false);
+    let friend = shared.friend.0;
+    shared.set(LIST, shared.honest(1));
+    shared.open().unwrap();
+
+    let list = [
+        member(&shared.me, members::OWNER),
+        member(&(friend, local_keys()), members::EDITOR),
+    ];
+    shared.set(LIST, shared.signed(2, &shared.me, &list));
+
+    assert_eq!(shared.open(), Err(SyncError::IdentityChanged(friend)));
+}
+
+#[test]
+fn a_list_signed_again_with_a_server_key_is_refused() {
+    for as_member in [false, true] {
+        let mut shared = Shared::new(as_member);
+        shared.set(LIST, shared.honest(1));
+        shared.open().unwrap();
+        let fake = (shared.me.0, local_keys());
+        let list = [
+            member(&fake, members::OWNER),
+            member(&shared.friend, members::EDITOR),
+        ];
+        shared.set(LIST, shared.signed(2, &fake, &list));
+        if as_member {
+            shared.set(ROWS, rows(&[&shared.friend]));
+            assert_eq!(shared.open(), Err(SyncError::IdentityChanged(shared.me.0)));
+        } else {
+            shared.refused("not on this wiki's member list");
+        }
+    }
+}
+
+#[test]
+fn an_account_that_deleted_itself_gets_nothing_and_stops_nothing() {
+    let mut shared = Shared::new(false);
+    shared.set(LIST, shared.honest(1));
+    shared.set(ROWS, rows(&[&shared.me]));
+    shared.rotate().unwrap();
+    assert!(!shared.wrapped_to_friend());
+}
+
+#[test]
+fn an_add_between_the_two_requests_is_fetched_again() {
+    let mut shared = Shared::new(false);
+    let alone = [member(&shared.me, members::OWNER)];
+    let before = shared.signed(1, &shared.me, &alone);
+    shared.set(&format!("once:{LIST}"), before);
+    shared.set(LIST, shared.honest(2));
+    shared.rotate().unwrap();
+    assert!(shared.wrapped_to_friend());
+}
+
+#[test]
+fn a_wiki_without_a_list_works_as_before() {
+    let mut shared = Shared::new(false);
+    shared.rotate().unwrap();
+    assert!(shared.wrapped_to_friend());
+}
+
+#[test]
+fn a_wiki_created_here_is_owned_by_this_account() {
+    let mut shared = Shared::new(false);
+    shared.set("rpc/create_device_wiki", json!(shared.wiki).to_string());
+    shared.set(ROWS, rows(&[&shared.me]));
+    shared.session.create_remote_wiki(&shared.secrets).unwrap();
+
+    let theirs = [
+        member(&shared.me, members::EDITOR),
+        member(&shared.ghost, members::OWNER),
+    ];
+    shared.set(LIST, shared.signed(1, &shared.ghost, &theirs));
+
+    shared.refused("not signed by the wiki's owner");
 }

@@ -23,6 +23,7 @@ use super::identity::{
     LinkCode, Pin,
 };
 use super::keylog::{self, Head};
+use super::members::{self, Member};
 use super::rounds::{Admit, RoundQueue};
 use super::supabase::SupabaseRemote;
 
@@ -493,6 +494,7 @@ impl SyncSession {
             .map_err(SyncError::Corrupt)?;
         let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
         let wiki_id = self.remote()?.create_device_wiki(wiki_id, &ids, &wraps)?;
+        members::remember_own(secrets, self.user_id()?, wiki_id)?;
         let mut crypto = WikiCrypto::new(wiki_id, key, 1);
         self.add_signers(secrets, &mut crypto)?;
         self.wiki_keys.insert(wiki_id, Arc::new(crypto));
@@ -715,7 +717,8 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
     ) -> Result<Vec<DeviceCert>, SyncError> {
-        self.certified_member_devices(secrets, wiki_id, false)
+        let members = self.member_identities(secrets, wiki_id)?;
+        self.certified_member_devices(&members, false)
     }
 
     /// This device as signer, and the signing key of every certified device
@@ -730,7 +733,7 @@ impl SyncSession {
         let members = self.member_identities(secrets, crypto.wiki_id)?;
         crypto.key_log_head = self.verify_key_log_for(secrets, &members)?;
         crypto.signers = self
-            .certified_member_devices(secrets, crypto.wiki_id, true)?
+            .certified_member_devices(&members, true)?
             .into_iter()
             .map(|cert| (cert.device_id, (cert.user_id, cert.public.signing)))
             .collect();
@@ -738,45 +741,96 @@ impl SyncSession {
         Ok(())
     }
 
-    /// Every member's identity: this account's from this device, others'
-    /// as remembered (see [`Self::trusted_identity`]).
+    /// The accounts to share the wiki with, and their identities. With a
+    /// signed list: the accounts in both the list and the server's rows.
+    /// Without one: the server's rows, identities as remembered.
     fn member_identities(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
     ) -> Result<Vec<(Uuid, [u8; KEY_LEN])>, SyncError> {
-        let me = self.user_id()?;
+        let remote = self.remote()?;
+        let me = remote.user_id()?;
         let own = self.local_keys(secrets)?.identity.public();
-        let mut out = Vec::new();
-        for member in self.remote()?.fetch_member_ids(wiki_id)? {
-            out.push((
-                member,
-                if member == me {
-                    own
-                } else {
-                    self.trusted_identity(secrets, member)?
-                },
-            ));
+        let trust = members::trust(secrets, me, wiki_id)?;
+        let mut second_try = false;
+        loop {
+            // The list first: an add in between shows as a row it lacks.
+            let list = remote.fetch_member_list(wiki_id)?;
+            let rows = remote.fetch_member_ids(wiki_id)?;
+            let listed = members::open_list(wiki_id, list.as_ref(), trust);
+            let listed = listed.map_err(SyncError::Corrupt)?;
+            let Some((list, listed)) = list.zip(listed) else {
+                let mut out = Vec::new();
+                for member in rows {
+                    out.push((
+                        member,
+                        if member == me {
+                            own
+                        } else {
+                            self.trusted_identity(secrets, member)?
+                        },
+                    ));
+                }
+                return Ok(out);
+            };
+            let unlisted = |id: &&Uuid| **id != me && listed.iter().all(|m| m.user_id != **id);
+            if let Some(stray) = rows.iter().find(unlisted) {
+                if !second_try {
+                    second_try = true;
+                    continue;
+                }
+                let email = remote
+                    .fetch_member_directory(wiki_id)
+                    .ok()
+                    .and_then(|all| all.into_iter().find(|m| m.user_id == *stray))
+                    .map_or_else(String::new, |m| format!("{} ", m.email));
+                return Err(SyncError::Corrupt(format!(
+                    "account {email}({stray}) is not on the owner's member list, so nothing is shared with it"
+                )));
+            }
+            self.check_listed(secrets, (me, own), &listed)?;
+            members::remember(secrets, me, wiki_id, &list)?;
+            return Ok(listed
+                .iter()
+                .filter(|m| rows.contains(&m.user_id))
+                .map(|m| (m.user_id, m.identity))
+                .collect());
         }
-        Ok(out)
+    }
+
+    /// This account must be on the list with its own identity, and everyone
+    /// else with the remembered one. Identities seen first here are pinned.
+    fn check_listed(
+        &self,
+        secrets: &dyn SecretStore,
+        (me, own): (Uuid, [u8; KEY_LEN]),
+        listed: &[Member],
+    ) -> Result<(), SyncError> {
+        if !listed.iter().any(|m| m.user_id == me && m.identity == own) {
+            let message = "you are not on this wiki's member list";
+            return Err(SyncError::Corrupt(message.into()));
+        }
+        let pins = self.pins(secrets)?;
+        let others = || listed.iter().filter(|m| m.user_id != me);
+        let changed = |m: &&Member| check_pin(pins.get(&m.user_id), &m.identity) == Pin::Changed;
+        if let Some(member) = others().find(changed) {
+            return Err(SyncError::IdentityChanged(member.user_id));
+        }
+        for member in others().filter(|m| !pins.contains_key(&m.user_id)) {
+            self.pin(secrets, member.user_id, member.identity)?;
+        }
+        Ok(())
     }
 
     fn certified_member_devices(
         &mut self,
-        secrets: &dyn SecretStore,
-        wiki_id: Uuid,
+        members: &[(Uuid, [u8; KEY_LEN])],
         include_unlinked: bool,
     ) -> Result<Vec<DeviceCert>, SyncError> {
-        let keys = self.local_keys(secrets)?;
         let remote = self.remote()?;
-        let me = remote.user_id()?;
         let mut devices = Vec::new();
-        for member in remote.fetch_member_ids(wiki_id)? {
-            let identity = if member == me {
-                keys.identity.public()
-            } else {
-                self.trusted_identity(secrets, member)?
-            };
+        for &(member, identity) in members {
             let certs = if include_unlinked {
                 remote.fetch_all_devices(member)?
             } else {
@@ -1140,6 +1194,8 @@ impl SyncSession {
             if number.0 != shown {
                 return Ok(Some(number));
             }
+            // A cached key would skip the member check.
+            self.forget_wiki_key(wiki_id);
             let crypto = self.wiki_crypto(secrets, wiki_id)?;
             self.pin(secrets, user_id, identity)?;
             let devices = remote.fetch_devices(user_id)?;

@@ -176,13 +176,30 @@ pub fn remember(
     wiki_id: Uuid,
     list: &SignedList,
 ) -> CryptoResult<()> {
+    update(secrets, me, wiki_id, |trust| {
+        trust.owner = trust.owner.or(Some(list.signed_by));
+        if list.version > trust.list_version {
+            trust.list_version = list.version;
+            trust.list_hash = Some(hash(wiki_id, list));
+        }
+    })
+}
+
+/// A wiki created here is owned by `me`. Same locking rule as [`remember`].
+pub fn remember_own(secrets: &dyn SecretStore, me: Uuid, wiki_id: Uuid) -> CryptoResult<()> {
+    update(secrets, me, wiki_id, |trust| {
+        trust.owner = trust.owner.or(Some(me));
+    })
+}
+
+fn update(
+    secrets: &dyn SecretStore,
+    me: Uuid,
+    wiki_id: Uuid,
+    change: impl FnOnce(&mut WikiTrust),
+) -> CryptoResult<()> {
     let mut all = all_trust(secrets, me)?;
-    let trust = all.entry(wiki_id).or_default();
-    trust.owner = trust.owner.or(Some(list.signed_by));
-    if list.version > trust.list_version {
-        trust.list_version = list.version;
-        trust.list_hash = Some(hash(wiki_id, list));
-    }
+    change(all.entry(wiki_id).or_default());
     let bytes = serde_json::to_vec(&all).map_err(|e| e.to_string())?;
     secrets.set(&format!("{TRUST_PREFIX}{me}"), &bytes)
 }
