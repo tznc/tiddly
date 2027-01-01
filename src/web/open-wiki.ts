@@ -79,7 +79,13 @@ export type Storage = {
   get: (key: string) => Promise<unknown>;
   put: (key: string, value: unknown) => Promise<void>;
   remove: (key: string) => Promise<void>;
+  /** Whether there is a record, without reading it. */
+  has?: (key: string) => Promise<boolean>;
 };
+
+/** A split wiki takes a while to read, so ask without reading it. */
+export const isSaved = async (storage: Pick<Storage, "get" | "has">, key: string) =>
+  storage.has ? storage.has(key) : (await storage.get(key)) !== undefined;
 
 const RECORDS = ["files", "approval", "db"] as const;
 

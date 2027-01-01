@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { twReloadWikiStore } from "../src/lib/api";
+import { setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
 describe("files that share a title", () => {
@@ -44,6 +45,26 @@ describe("files that share a title", () => {
     const other = new TestWiki();
     await other.open();
     await waitFor(() => expect(screen.queryByText(/titled "Note"/)).toBeNull());
+    wiki.disposeWikiShellIframe();
+    other.disposeWikiShellIframe();
+  }, 40000);
+
+  it("keeps a notice that the next wiki has too", async () => {
+    let answersAfter = 0;
+    setCommandHandler("wiki_file_warnings", async () => {
+      await new Promise((resolve) => setTimeout(resolve, answersAfter));
+      return ["Same notice"];
+    });
+    render(<App />);
+    const wiki = new TestWiki();
+    await wiki.open();
+    await screen.findByText("Same notice");
+
+    answersAfter = 60;
+    const other = new TestWiki();
+    await other.open();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(screen.queryByText("Same notice")).not.toBeNull();
     wiki.disposeWikiShellIframe();
     other.disposeWikiShellIframe();
   }, 40000);

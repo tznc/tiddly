@@ -270,3 +270,55 @@ describe("summarizeChange", () => {
     expect(sum("JVBERi0x", "JVBERi0y", { type: "application/pdf" })).toBe("Content changed");
   });
 });
+
+describe("long notes", () => {
+  const note = (length: number) => Array.from({ length }, (_, i) => (i % 2 ? "" : `line ${i}`));
+  const changed = (before: string[], after: string[]) =>
+    diffLines(before.join("\n"), after.join("\n")).filter((token) => token.op !== "equal");
+
+  it("shows one added line as one added block", () => {
+    for (const length of [800, 20_000]) {
+      const before = note(length);
+      const blocks = buildChangeBlocks(before.join("\n"), ["new", ...before].join("\n"));
+      expect(blocks.map((block) => block.kind)).toEqual(["added", "context"]);
+    }
+  });
+
+  it("keeps the lines between two edits that are far apart", () => {
+    for (const length of [2_000, 20_000]) {
+      const before = note(length);
+      const after = [...before];
+      after[10] = "first edit";
+      after[length - 10] = "second edit";
+      expect(changed(before, after)).toEqual([
+        { op: "delete", text: "line 10" },
+        { op: "insert", text: "first edit" },
+        { op: "delete", text: `line ${length - 10}` },
+        { op: "insert", text: "second edit" },
+      ]);
+    }
+  });
+
+  it("still holds both texts when the note is written anew", () => {
+    const before = note(2_000).join("\n");
+    const after = note(2_000)
+      .map((line) => line && `new ${line}`)
+      .reverse()
+      .join("\n");
+    const tokens = diffLines(before, after);
+    const side = (skip: string) =>
+      tokens
+        .filter((token) => token.op !== skip)
+        .map((token) => token.text)
+        .join("\n");
+    expect(side("insert")).toBe(before);
+    expect(side("delete")).toBe(after);
+  });
+
+  it("compares a paragraph with a line of very many words", () => {
+    const line = (word: string) =>
+      Array.from({ length: 100_000 }, (_, i) => (i % 2 ? `w${i}` : `${word}${i}`)).join(" ");
+    const blocks = buildChangeBlocks(`Intro\n${line("old")}`, `Intro\n${line("new")}`, true);
+    expect(blocks.length).toBeGreaterThan(0);
+  });
+});

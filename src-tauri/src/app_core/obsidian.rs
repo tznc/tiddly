@@ -10,15 +10,17 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     time::SystemTime,
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde_yaml::{Mapping, Value};
 
 use super::{
+    line_breaks, meta_path, parse_tid_content,
     vfs::{created, write_atomic},
     AppResult,
 };
@@ -63,6 +65,41 @@ pub(crate) fn is_attachment_extension(ext: &str) -> Option<&'static str> {
 fn format_tw_timestamp(time: SystemTime) -> String {
     let datetime: DateTime<Utc> = time.into();
     datetime.format("%Y%m%d%H%M%S%3f").to_string()
+}
+
+/// Gives a note the dates its properties state, in TiddlyWiki's form, else those of its file.
+pub(super) fn set_dates(fields: &mut TwFields, path: &Path) {
+    let modified = fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    for (name, of_file) in [("created", created(path)), ("modified", modified)] {
+        let stated = fields.get(name).and_then(|text| read_date(text.trim()));
+        if let Some(date) = stated.or_else(|| of_file.map(format_tw_timestamp)) {
+            fields.insert(name.to_string(), date);
+        }
+    }
+}
+
+/// A TiddlyWiki date as it is, or an ISO one. Without a time zone it is in the local one.
+fn read_date(text: &str) -> Option<String> {
+    if text.len() >= 8 && text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Some(text.to_string());
+    }
+    let zoned = || {
+        DateTime::parse_from_rfc3339(text)
+            .or_else(|_| DateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S %z"))
+            .ok()
+    };
+    let local = || {
+        let spaced = text.replacen('T', " ", 1);
+        ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M"]
+            .iter()
+            .find_map(|format| NaiveDateTime::parse_from_str(&spaced, format).ok())
+            .or_else(|| text.parse::<NaiveDate>().ok()?.and_hms_opt(0, 0, 0))
+            .and_then(|time| Local.from_local_datetime(&time).earliest())
+    };
+    let date = zoned()
+        .map(|date| date.to_utc())
+        .or_else(|| local().map(|date| date.to_utc()))?;
+    Some(format_tw_timestamp(date.into()))
 }
 
 // ---------- Title <-> path mapping ----------
@@ -178,17 +215,7 @@ pub(crate) fn read_md_file(
         }
     }
 
-    let metadata = fs::metadata(path).ok();
-    if let Some(created) = created(path) {
-        fields
-            .entry("created".to_string())
-            .or_insert_with(|| format_tw_timestamp(created));
-    }
-    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields
-            .entry("modified".to_string())
-            .or_insert_with(|| format_tw_timestamp(modified));
-    }
+    set_dates(&mut fields, path);
 
     let head = &normalized[..normalized.len() - body.len()];
     heads.insert(path.to_path_buf(), head.to_string());
@@ -515,7 +542,13 @@ pub(crate) fn parse_tw_tags_field(field: &str) -> Vec<String> {
             break;
         }
         if let Some(after_open) = rest.strip_prefix("[[") {
-            if let Some(end) = after_open.find("]]") {
+            // As in TiddlyWiki, only `]]` before a space or the end closes a tag, so `x [y]` can be one.
+            let closes = |at: usize| {
+                let next = after_open[at + 2..].chars().next();
+                next.is_none_or(char::is_whitespace)
+            };
+            let mut ends = (0..after_open.len()).filter(|&at| after_open[at..].starts_with("]]"));
+            if let Some(end) = ends.find(|&at| closes(at)) {
                 let tag = after_open[..end].trim();
                 if !tag.is_empty() {
                     tags.push(tag.to_string());
@@ -549,7 +582,54 @@ pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwField
     if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
         fields.insert("modified".to_string(), format_tw_timestamp(modified));
     }
+    fields.extend(
+        read_meta(path)?
+            .into_iter()
+            .filter(|(name, _)| is_own(name)),
+    );
     Ok(fields)
+}
+
+/// Whether an attachment's own file cannot give this field back, as with `tags`.
+fn is_own(name: &str) -> bool {
+    !BOOKKEEPING_FIELDS.contains(&name)
+}
+
+fn read_meta(path: &Path) -> AppResult<TwFields> {
+    let meta = meta_path(path);
+    match fs::read_to_string(&meta) {
+        Ok(text) => {
+            let mut fields = parse_tid_content(&text);
+            fields.remove("text");
+            Ok(fields)
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(TwFields::new()),
+        Err(error) => Err(format!("{}: {error}", meta.display())),
+    }
+}
+
+/// Saves the fields an image or PDF cannot hold beside it, in `<file>.meta`, as for a drawing.
+/// A file without such fields gets none.
+fn write_meta(path: &Path, fields: &TwFields) -> AppResult<()> {
+    let old = read_meta(path)?;
+    let mut new = old.clone();
+    new.retain(|name, _| !is_own(name));
+    let own = fields
+        .iter()
+        .filter(|(name, value)| is_own(name) && !value.is_empty());
+    new.extend(own.map(|(name, value)| (name.clone(), value.clone())));
+    if new == old {
+        return Ok(());
+    }
+    let meta = meta_path(path);
+    if new.is_empty() {
+        return fs::remove_file(&meta).map_err(|error| error.to_string());
+    }
+    let lines: String = line_breaks::fold(&new, &[])
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\n"))
+        .collect();
+    write_atomic(&meta, lines.as_bytes()).map_err(|error| error.to_string())
 }
 
 pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult<()> {
@@ -560,6 +640,7 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
     let bytes = STANDARD
         .decode(encoded.as_bytes())
         .map_err(|error| error.to_string())?;
+    write_meta(path, fields)?;
     write_atomic(path, &bytes).map_err(|error| error.to_string())
 }
 

@@ -28,7 +28,7 @@ The seven downloadable packs in `static/examples/` accompany `docs/authoring/`. 
 
 Keep the four records in `static/examples/field-notes.json` aligned with the expected results in `docs/advanced/`. Run `npm test -- tests/advanced-docs.test.ts` from the repository root after changing the examples. The test renders code blocks from those pages in TiddlyWiki and runs the dashboard actions.
 
-The search route builds its index from listed docs with `docs-search-plugin.ts`. It loads the text on the search page and matches queries in the browser. Add field and widget names to the owning page and to the catalog if they need direct section links.
+`docs-search-plugin.ts` builds a SQLite full-text index (FTS4) from the listed docs. The navbar's search box and `/search/` load it with sql.js on first use and match queries in the browser. Add field and widget names to the owning page and to the catalog if they need direct section links.
 
 When updating built-in APIs, pin the Implementation and Related tests links to the same reviewed commit. Check the version and verification section in `docs/reference/compatibility.md` and document any change in runtime requirements.
 

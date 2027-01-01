@@ -1024,6 +1024,13 @@ main:has(.tiddly-graph-page) {
   }
 }
 
+/* The buttons of a note and of its More menu, and the header's menus. */
+.tb-title,
+.river-menu-item:not(.river-menu-item-empty),
+.tc-tiddler-controls button {
+  cursor: pointer;
+}
+
 /* The More menu of a note (note-menu.ts). It looks like the header's menus. */
 .tc-tiddler-controls {
   position: relative;

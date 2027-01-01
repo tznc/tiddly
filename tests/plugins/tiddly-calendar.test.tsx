@@ -46,6 +46,46 @@ describe("calendar views anchor", () => {
   }, 30000);
 });
 
+describe("calendar event dates", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("shows the end date of a several-day event and moves it with the start date", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Conference", {
+      tags: "CalendarEvent",
+      "calendar-start": "2026-09-10",
+      "calendar-end": "2026-09-13",
+      "calendar-all-day": "yes",
+    });
+    await waitForTiddlerSynced(iframeWin, "Conference");
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByText("Conference", { selector: "button" }));
+    const ends = await iframeQueries.findByRole("button", { name: /^Ends/ });
+    expect(ends.textContent).toBe("Sat, Sep 12, 2026");
+
+    await user.click(iframeQueries.getByRole("button", { name: /^Starts/ }));
+    await user.click(await iframeQueries.findByRole("button", { name: /September 17, 2026/ }));
+    expect(ends.textContent).toBe("Sat, Sep 19, 2026");
+
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+    const fields = () =>
+      (
+        iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Record<string, unknown> } } } }
+      ).$tw.wiki.getTiddler("Conference").fields;
+    await waitFor(() =>
+      expect(fields()).toMatchObject({ "calendar-start": "2026-09-17", "calendar-end": "2026-09-20" }),
+    );
+  }, 30000);
+});
+
 describe("calendar reminders", () => {
   let wiki: TestWiki | undefined;
 
@@ -87,6 +127,7 @@ describe("calendar reminders", () => {
     const tab = async (name: string) => user.click(await iframeQueries.findByText(name, { selector: "button" }));
 
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const opensOn = new Date(Date.now() + 60 * 60 * 1000);
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
     await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Stretch");
     await user.click(await iframeQueries.findByRole("button", { name: /^Date/ }));
@@ -94,9 +135,8 @@ describe("calendar reminders", () => {
     await user.click(await iframeQueries.findByRole("button", { name: /\b20, \d{4}$/ }));
     await user.clear(field("time"));
     await user.type(field("time"), "14:35");
-    const now = new Date();
     const at = (hours: number, minutes: number) =>
-      new Date(now.getFullYear(), now.getMonth() + 1, 20, hours, minutes).toISOString();
+      new Date(opensOn.getFullYear(), opensOn.getMonth() + 1, 20, hours, minutes).toISOString();
 
     await tab("Recurring");
     expect((await iframeQueries.findByRole("button", { name: /^Starting/ })).textContent).toContain(" 20, ");
@@ -123,21 +163,24 @@ describe("calendar reminders", () => {
     const tab = async (name: string) => user.click(await iframeQueries.findByText(name, { selector: "button" }));
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const pad = (n: number) => String(n).padStart(2, "0");
+    const date = async () => iframeQueries.findByRole("button", { name: /^Date/ });
 
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
     await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
-    await user.clear(field("datetime-local"));
-    await user.type(field("datetime-local"), "2020-01-01T10:00");
+    await user.click(await date());
+    await user.click(await iframeQueries.findByRole("button", { name: /previous month/i }));
+    await user.click(await iframeQueries.findByRole("button", { name: /\b20, \d{4}$/ }));
+    expect((await date()).textContent).toContain(" 20, ");
     await tab("Days of week");
     await user.click(await iframeQueries.findByLabelText(`Toggle day ${tomorrow.getDay()}`));
     await user.clear(field("time"));
     await user.type(field("time"), "00:00");
     await tab("Once");
 
-    expect(field("datetime-local").value).toBe(
-      `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}T00:00`,
+    expect((await date()).textContent).toBe(
+      tomorrow.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
     );
+    expect(field("time").value).toBe("00:00");
   }, 30000);
 
   it("cannot save a reminder due now after the weekly time is cleared", async () => {
@@ -337,7 +380,7 @@ describe("reminders inside the calendar", () => {
       return el;
     });
     await waitFor(() => expect(calendarItem.textContent).toBe("Calendar1"));
-    expect(calendarItem.querySelector("button")?.title).toBe("1 reminder due");
+    expect(calendarItem.querySelector("button")?.title).toBe("1 due");
     expect(iframeDoc.querySelector('[data-tiddly-part="sidebar:reminders"]')).toBeNull();
 
     await user.click(await iframeQueries.findByLabelText("Calendar view"));
@@ -411,6 +454,33 @@ describe("reminders inside the calendar", () => {
     const view = iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')!;
     await waitFor(() => expect(view.textContent).toContain("Book dentist"));
     expect(box.value).toBe("");
+  }, 30000);
+
+  it("counts only what is due beside Calendar, and names the deadlines in the header", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openWithOverdueReminder();
+    const day = (offset: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+    };
+    await twPutTiddler("File taxes", { deadline: day(-1) });
+    await twPutTiddler("Renew passport", { deadline: day(0) });
+    await twPutTiddler("Send report", { deadline: day(3) });
+    await waitForTiddlerSynced(iframeWin, "Send report");
+
+    const button = await iframeQueries.findByLabelText("Calendar view");
+    await waitFor(() => expect(button.title).toBe("3 due"));
+    expect(iframeDoc.querySelector('[data-tiddly-part="sidebar:calendar"]')?.textContent).toBe("Calendar3");
+
+    await user.click(button);
+    await iframeQueries.findByText("0 events · 1 reminder · 3 deadlines");
+    await user.click(
+      await iframeQueries.findByText("Reminders", { selector: '[data-tiddly-part="calendar:tabs"] button' }),
+    );
+    await iframeQueries.findByText("3 due");
+    expect(
+      iframeQueries.getByText("Send report", { selector: '[data-tiddly-part="reminders:deadlines"] button' }),
+    ).toBeTruthy();
   }, 30000);
 
   it("keeps the Reminders sidebar entry and its badge while the Calendar plugin is off", async () => {

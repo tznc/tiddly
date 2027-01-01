@@ -63,6 +63,30 @@ it("captures the top bar's save status and the wiki switcher menu", async () => 
   wiki.disposeWikiShellIframe();
 }, 60000);
 
+it("captures Rename wiki… and its dialog", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, user } = await wiki.open();
+  await user.click(iframeDoc.querySelector(".tb-title") as HTMLButtonElement);
+  await iframeQueries.findByRole("button", { name: "New sub-wiki…" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-11-rename-item",
+    viewport: { width: 1280, height: 400 },
+    expectations: ['Below the divider, "Rename wiki…" comes first, then "New sub-wiki…".'],
+  });
+  await user.click(iframeQueries.getByRole("button", { name: "Rename wiki…" }));
+  await iframeQueries.findByRole("dialog", { name: "Rename wiki" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-12-rename-dialog",
+    viewport: { width: 1280, height: 500 },
+    expectations: [
+      'A centered dialog titled "Rename wiki" has a Name field that holds the current name.',
+      '"Cancel" and "Rename" sit at the bottom right.',
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
 it("captures the save status on a phone", async () => {
   render(<App />);
   const wiki = new TestWiki();

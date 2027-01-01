@@ -2,6 +2,8 @@
 
 use std::{fs, path::PathBuf};
 
+use chrono::{Local, NaiveDate, TimeZone};
+
 use super::{TwFields, WikiStore};
 
 const RICH: &str = "---\n# reading list\ntitle: Dune (1965)\nzeta: 1\nrating: 4.50\ndone: false\nempty:\naliases:\n- Arrakis\nauthors: [Frank Herbert]\nmeta:\n  isbn: \"0441\"\n\ntags: [book, sci fi]\ncreated: 2020-01-02\ntype: novel\n---\nBody.";
@@ -138,6 +140,19 @@ fn rebuilt_front_matter_reads_back() {
 }
 
 #[test]
+fn a_tag_that_ends_in_a_bracket_stays_one_tag() {
+    for (marker, file) in [(".obsidian", "Note.md"), ("logseq", "pages/Note.md")] {
+        let (dir, mut store, _path) = open(marker, file, "Body.");
+        let mut fields = store.get_tiddler("Note").unwrap();
+        fields.insert("tags".to_string(), "[[plan [2026]]] garden".to_string());
+        store.save_tiddler("Note", fields).unwrap();
+        let store = WikiStore::new(dir.path().to_path_buf()).unwrap();
+        let read = store.get_tiddler("Note").unwrap();
+        assert_eq!(read["tags"], "[[plan [2026]]] garden");
+    }
+}
+
+#[test]
 fn a_body_stays_a_body() {
     assert_eq!(vault("---\na: 1\n---\nBody.", remove("a")), "Body.");
     for text in ["Note:: x", "\nIndented."] {
@@ -212,4 +227,40 @@ fn a_page_property_leaves_no_old_line_behind() {
     assert_eq!(graph(twice, remove("tags")), "- Body.");
     let empty = "tags:: p\ntags::\n- x";
     assert_eq!(graph(empty, |_| {}), empty);
+}
+
+#[test]
+fn a_date_property_is_read_as_a_date_and_kept_as_written() {
+    let read = |marker: &str, file: &str, contents: &str| {
+        let (_dir, store, _path) = open(marker, file, contents);
+        store.get_tiddler("Note").unwrap()["created"].clone()
+    };
+    let midnight = NaiveDate::from_ymd_opt(2020, 1, 2)
+        .and_then(|day| day.and_hms_opt(0, 0, 0))
+        .and_then(|time| Local.from_local_datetime(&time).earliest())
+        .unwrap();
+    let midnight = midnight.to_utc().format("%Y%m%d%H%M%S%3f").to_string();
+    for (stated, expected) in [
+        ("2020-01-02T03:04:05Z", "20200102030405000"),
+        ("2020-01-02T03:04:05.678+02:00", "20200102010405678"),
+        ("2020-01-02 03:04:05 +0200", "20200102010405000"),
+        ("20200102030405000", "20200102030405000"),
+        ("2020-01-02", &midnight),
+        ("2020-01-02 00:00", &midnight),
+        ("2020-01-02T00:00:00", &midnight),
+    ] {
+        let note = format!("---\ncreated: {stated}\n---\nBody.");
+        let page = format!("created:: {stated}\n- Body.");
+        assert_eq!(read(".obsidian", "Note.md", &note), expected, "{stated}");
+        assert_eq!(read("logseq", "pages/Note.md", &page), expected, "{stated}");
+        assert!(vault(&note, set("text", "New.")).contains(&format!("created: {stated}\n")));
+        assert!(graph(&page, set("text", "- New.")).contains(&format!("created:: {stated}\n")));
+    }
+}
+
+#[test]
+fn a_date_property_that_is_no_date_gives_way_to_the_date_of_the_file() {
+    let (_dir, store, _path) = open(".obsidian", "Note.md", "---\ncreated: last spring\n---\n");
+    let created = store.get_tiddler("Note").unwrap()["created"].clone();
+    assert!(created.len() == 17 && created.bytes().all(|byte| byte.is_ascii_digit()));
 }

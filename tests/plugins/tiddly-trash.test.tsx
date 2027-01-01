@@ -450,6 +450,7 @@ describe("trash integration", () => {
 
   it("restores from the list without opening the note, and the notice offers to open it", async () => {
     const { iframeDoc, iframeQueries, user, $tw, trashed } = await openTrashWith(["Draft", "Plan"]);
+    await waitFor(() => expect(openTitles(iframeDoc)).toHaveLength(1));
     const story = $tw.wiki.getTiddlerList("$:/StoryList");
     const open = openTitles(iframeDoc);
     await user.click(iframeQueries.getAllByRole("button", { name: /^Restore “/ })[0]);

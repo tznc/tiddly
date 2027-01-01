@@ -21,6 +21,8 @@ use crate::{graph, history, ics, rag, workflows};
 
 mod anki_html;
 mod apkg;
+#[cfg(test)]
+mod attachment_tests;
 mod duplicates;
 mod excalidraw;
 mod exports;
@@ -35,6 +37,8 @@ mod line_breaks;
 mod logseq;
 mod markdown;
 mod obsidian;
+#[cfg(test)]
+mod open_search_tests;
 mod org;
 mod outside_copies;
 mod plugin_approvals;
@@ -60,6 +64,7 @@ pub(crate) use excalidraw::indexable_text;
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
+pub(crate) use logseq::is_binary_type;
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use obsidian::parse_tw_tags_field;
 pub(crate) use org::link_aliases as org_link_aliases;
@@ -311,6 +316,8 @@ pub struct AppCore {
     startup_error: Option<String>,
     /// Opened wikis whose search index and graph are not built yet.
     unindexed: BTreeSet<String>,
+    /// Folders a window had open, last time the windows changed.
+    open_roots: BTreeSet<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -343,6 +350,7 @@ impl AppCore {
             window_active_subwiki: BTreeMap::new(),
             startup_error: None,
             unindexed: BTreeSet::new(),
+            open_roots: BTreeSet::new(),
         };
         if let Err(error) = core.initialize() {
             // Mobile has no onboarding to say what happened.
@@ -512,6 +520,26 @@ impl AppCore {
         self.window_wiki.remove(key);
         self.window_main_root.remove(key);
         self.window_active_subwiki.remove(key);
+        self.track_open_wikis();
+    }
+
+    /// Call after each change of what a window shows, so that only the open wikis
+    /// keep their search data in memory. A main wiki is open while a window shows
+    /// one of its subwikis.
+    pub(in crate::app_core) fn track_open_wikis(&mut self) {
+        let open: BTreeSet<PathBuf> = self
+            .window_wiki
+            .values()
+            .filter_map(|id| Some(self.wiki_stores.get(id)?.wiki_root().to_path_buf()))
+            .chain(self.window_main_root.values().cloned())
+            .collect();
+        for root in self.open_roots.difference(&open) {
+            rag::set_open(root, false);
+        }
+        for root in &open {
+            rag::set_open(root, true);
+        }
+        self.open_roots = open;
     }
 
     pub fn get_tiddler(&self, title: &str) -> AppResult<TwFields> {
@@ -696,6 +724,7 @@ impl AppCore {
         );
         self.window_active_subwiki
             .remove(self.wiki_window_key(webview_label));
+        self.track_open_wikis();
         Ok(())
     }
 
@@ -2155,7 +2184,10 @@ impl WikiStore {
                 .map_err(|error| error.to_string())?;
         }
         let meta = meta_path(&stored.path);
-        let has_sidecar = is_pdf_path(&stored.path)
+        let extension = stored.path.extension().and_then(|ext| ext.to_str());
+        let is_attachment = extension.and_then(obsidian::is_attachment_extension);
+        let has_sidecar = (self.format != WikiFormat::Native && is_attachment.is_some())
+            || is_pdf_path(&stored.path)
             || excalidraw::is_excalidraw_path(&stored.path)
             || (self.format == WikiFormat::Native && markdown::is_markdown_path(&stored.path));
         if has_sidecar && self.fs.exists(&meta) {
