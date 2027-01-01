@@ -19,6 +19,7 @@ import {
 // Runs in Node.js. Hosts the web app (../src/App.tsx) on the app routes.
 
 const repoRoot = path.resolve(__dirname, "..", "..");
+const SRS_STYLES = "src/wiki/template/tiddlers/$__plugins_tiddly-srs_styles.tid";
 
 /** Gitignored. docusaurus.config.ts serves it as a static directory. */
 export const APP_SHELL_STATIC_DIR = path.join(__dirname, "..", ".app-shell");
@@ -72,12 +73,15 @@ export default function appShell(_context: LoadContext): Plugin {
           alias: {
             "@tiddly/app": path.join(repoRoot, "src", "web", "entry.tsx"),
             "@tiddly/ui-kit": path.join(repoRoot, "src", "wiki", "plugins", "tiddly-ui", "kit.ts"),
+            "@tiddly/srs": path.join(repoRoot, "src", "wiki", "plugins", "tiddly-srs"),
+            "@tiddly/srs-styles": path.join(repoRoot, SRS_STYLES),
             // The app's files resolve packages from the repository root, which
             // has its own React. One copy only: the site's.
             react: webPackage("react"),
             "react-dom": webPackage("react-dom"),
           },
         },
+        module: { rules: [{ test: /\.tid$/, type: "asset/source" }] },
         plugins: [
           new currentBundler.instance.DefinePlugin({
             // In parentheses, or `() => import.meta.env.MODE` becomes a function body.

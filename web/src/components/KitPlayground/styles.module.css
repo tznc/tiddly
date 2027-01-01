@@ -11,7 +11,6 @@
   height: 6rem;
   visibility: hidden;
   border: 0;
-  border-bottom: 1px solid var(--ifm-color-emphasis-300);
 }
 
 .editorBar {
@@ -20,6 +19,7 @@
   justify-content: space-between;
   min-height: 2.75rem;
   padding: 0 0.75rem;
+  border-top: 1px solid var(--ifm-color-emphasis-300);
   font-size: var(--ifm-code-font-size);
   color: var(--ifm-color-emphasis-700);
   background: var(--ifm-color-emphasis-100);

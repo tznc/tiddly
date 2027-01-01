@@ -9,6 +9,7 @@ import {
   LOG_LEVELS,
   LOG_TEXT_LIMIT,
   type LogLevel,
+  NETWORK_QUERY,
   type RenderMessage,
 } from "./protocol";
 
@@ -84,9 +85,9 @@ export const previewMessage = (
   };
 };
 
-const frameUrl = () => {
+const frameUrl = (hasNetwork: boolean) => {
   const url = new URL(window.location.href);
-  url.search = `?${FRAME_QUERY}`;
+  url.search = hasNetwork ? `?${FRAME_QUERY}&${NETWORK_QUERY}` : `?${FRAME_QUERY}`;
   url.hash = "";
   return url.href;
 };
@@ -150,6 +151,15 @@ export const useLivePreview = (draft: Draft) => {
     setState("starting");
     setSession((n) => n + 1);
   }, []);
+
+  /** Never saved: an imported draft must not bring the permission along. */
+  const [hasNetwork, setHasNetwork] = useState(false);
+  const allowNetwork = (allow: boolean) => {
+    if (allow === hasNetwork) return;
+    setHasNetwork(allow);
+    // The frame can only drop its policy by loading again. A paused plugin waits until the user runs it.
+    if (state !== "paused") restart();
+  };
 
   useEffect(() => {
     // The wiki keeps a sandbox's messages away from its other listeners (see preview-preload).
@@ -229,7 +239,9 @@ export const useLivePreview = (draft: Draft) => {
     isShown: shown?.source === source && shown.assets === assets,
     frame,
     onLoad,
-    frameUrl: useMemo(frameUrl, []),
+    frameUrl: useMemo(() => frameUrl(hasNetwork), [hasNetwork]),
+    hasNetwork,
+    allowNetwork,
     session,
     state,
     problem,

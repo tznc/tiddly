@@ -136,9 +136,19 @@ export const foreignName = (pack: Fields | undefined) => (pack && !readPack(pack
 export const savedDraft = (wiki: DraftWiki, slug: string) =>
   wiki.getTiddler(DRAFT_PREFIX + slug)?.fields.text as string | undefined;
 
+/** Saved drafts that cannot be read, such as one that a sync cut off. The user can still copy their text. */
+export const listDamaged = (wiki: DraftWiki): { slug: string; text: string }[] =>
+  wiki.allTitles().flatMap((title) => {
+    const slug = title.startsWith(DRAFT_PREFIX) ? title.slice(DRAFT_PREFIX.length) : "";
+    const fields = slug && slugify(slug) === slug && wiki.getTiddler(title)?.fields;
+    return fields && !readDraft(fields) ? [{ slug, text: String(fields.text ?? "") }] : [];
+  });
+
 /** Every plugin the workshop can open: saved drafts, and workshop packs that have none (an import). */
 export const listDrafts = (wiki: DraftWiki): Draft[] => {
   const drafts = new Map<string, Draft>();
+  // An edit to the plugin of a damaged draft would replace the text that can still be copied.
+  const damaged = new Set(listDamaged(wiki).map(({ slug }) => slug));
   for (const title of wiki.allTitles()) {
     if (title.startsWith(DRAFT_PREFIX)) {
       const slug = title.slice(DRAFT_PREFIX.length);
@@ -150,7 +160,8 @@ export const listDrafts = (wiki: DraftWiki): Draft[] => {
   for (const title of wiki.allTitles()) {
     const name = title.slice(PACK_PREFIX.length);
     // A pack with a draft is not read: its files would be parsed for nothing.
-    if (!title.startsWith(PACK_PREFIX) || name.includes("/") || drafts.has(slugify(name))) continue;
+    if (!title.startsWith(PACK_PREFIX) || name.includes("/")) continue;
+    if (drafts.has(slugify(name)) || damaged.has(slugify(name))) continue;
     const pack = packFields(wiki, name);
     const draft = pack && readPack(pack);
     if (draft) drafts.set(draft.slug, { ...draft, notes: DEFAULT_NOTES, installed: packMark(pack) });
@@ -175,7 +186,7 @@ export const newDraft = (wiki: DraftWiki, name: string, tag = ""): Draft => {
   };
 };
 
-export type DraftStatus = "draft" | "edited" | "review" | "off" | "on";
+export type DraftStatus = "draft" | "edited" | "review" | "off" | "on" | "kit";
 
 /** Where a plugin stands. `running` is the text of the pack the wiki booted with, if any. */
 export const draftStatus = (
