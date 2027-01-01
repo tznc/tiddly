@@ -458,7 +458,7 @@ describe("tiddly-editor integration", () => {
 
     source.setSelectionRange(text.length, text.length);
     await user.keyboard("more  words");
-    expect(textOf(iframeWin, "Poem")).toBe(`${text}more  words`);
+    await waitFor(() => expect(textOf(iframeWin, "Poem")).toBe(`${text}more  words`), { timeout: 3000 });
     expect(frame.querySelector("textarea")).toBe(source);
 
     await user.click(button("Done")!);

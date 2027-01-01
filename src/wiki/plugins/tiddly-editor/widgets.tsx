@@ -4,10 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 
-import Editor, { readRichNote } from "./Editor";
+import Editor, { readRichNote, saveText } from "./Editor";
 import { offerCompletion } from "./completion-menu";
 import { readNames } from "./completion-names";
 import { drawLikeEditor } from "./drawn";
+import { holdText } from "./held-text";
 import { addressFor, targetTitle } from "./note-links";
 import { lockReading, READING_CLASSES } from "./reading";
 import { TaskLine } from "./task-line";
@@ -23,7 +24,7 @@ declare const require: TwRequire;
 
 declare const $tw: {
   browser: boolean | Record<string, unknown>;
-  utils: { getAnimationDuration(): number };
+  utils: { getAnimationDuration(): number; resizeTextAreaToFit(area: Element, minHeight: string): void };
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -44,6 +45,8 @@ const SOURCE_NOTE = {
   isBlock: true,
   attributes: { $tiddler: { type: "string", value: "$:/plugins/tiddly-editor/SourceNote" } },
 };
+
+const fitSource = (area: HTMLTextAreaElement) => $tw.utils.resizeTextAreaToFit(area, "240px");
 
 // A rename draws the note again under its new title. If the cursor belongs in the body (`toBody`), the new body
 // takes over from `editor`, the old one: its cursor, and the keys it took before the page was drawn again.
@@ -183,6 +186,8 @@ class TiddlyEditorWidget extends BaseWidget {
   stopCompletion: (() => void) | undefined;
   /** True while the user types in the note's plain source. */
   sourceOpen = false;
+  /** Lets go of the source text box: writes what it holds back. */
+  dropSource: (() => void) | undefined;
 
   render(parent: Element, nextSibling: Element | null): void {
     // refreshSelf() renders again into parentDomNode.
@@ -221,9 +226,11 @@ class TiddlyEditorWidget extends BaseWidget {
       this.renderChildren(container, null);
       // Not on a page of the app, whose lists React draws.
       if (!title.startsWith("$:/")) drawLikeEditor(container);
-      if (this.sourceOpen) {
-        container.addEventListener("keydown", this.onSourceKey);
-        container.querySelector("textarea")?.setAttribute("data-complete", "|");
+      if (this.sourceOpen) container.addEventListener("keydown", this.onSourceKey);
+      const area = this.sourceOpen ? container.querySelector("textarea") : null;
+      if (area) {
+        area.setAttribute("data-complete", "|");
+        this.holdSource(area);
       }
       return;
     }
@@ -275,6 +282,36 @@ class TiddlyEditorWidget extends BaseWidget {
     this.editorText = text;
   };
 
+  /** Each write costs a pass over the whole wiki, so typing in the source is held back, as in the editor. */
+  holdSource(area: HTMLTextAreaElement): void {
+    const { title } = this;
+    const fields = $tw.wiki.getTiddler(title)?.fields;
+    const unwritten = fields ? undefined : readUnwrittenNote($tw.wiki as UnwrittenNoteTw["wiki"], title);
+    const held = holdText({
+      title,
+      type: String(fields?.type || "text/vnd.tiddlywiki"),
+      unwritten,
+      initial: fields || unwritten ? this.editorText : undefined,
+      write: (text) => {
+        if (text === this.editorText) return;
+        this.onSave(text);
+        saveText(title, text, false, unwritten);
+      },
+    });
+    area.value = this.editorText;
+    fitSource(area);
+    area.addEventListener("input", () => {
+      held.saver.schedule(area.value);
+      fitSource(area);
+    });
+    area.addEventListener("blur", () => held.saver.flush());
+    const unlisten = held.listen((element) => element === area);
+    this.dropSource = () => {
+      unlisten();
+      held.close();
+    };
+  }
+
   openNote = (title: string) => {
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title, navigateFromTitle: this.title });
   };
@@ -302,15 +339,27 @@ class TiddlyEditorWidget extends BaseWidget {
 
   refresh(changedTiddlers: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
-    this.editorText = this.sourceField()?.value ?? this.editorText;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
     const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;
     if (Object.keys(changedAttributes).length > 0 || (changedOutside && !this.showOutside())) {
+      const { title } = this;
+      const old = this.sourceField();
+      const cursor = old && old.ownerDocument.activeElement === old ? old.selectionEnd : undefined;
       this.refreshSelf();
+      // Keys typed after the box is drawn again must not go nowhere.
+      if (cursor !== undefined && title === this.title) {
+        const source = this.sourceField();
+        source?.setSelectionRange(cursor, cursor);
+        source?.focus({ preventScroll: true });
+      }
       return true;
     }
-    return this.refreshChildren(changedTiddlers);
+    const refreshed = this.refreshChildren(changedTiddlers);
+    // The box's width may have changed.
+    const source = this.sourceField();
+    if (source) fitSource(source);
+    return refreshed;
   }
 
   /** False when the note needs a new editor, or none. */
@@ -326,6 +375,8 @@ class TiddlyEditorWidget extends BaseWidget {
   // The base destroy() calls this, then removes the container.
   onDestroy(): void {
     this.stopCompletion?.();
+    this.dropSource?.();
+    this.dropSource = undefined;
     this.root?.unmount();
     this.root = undefined;
   }
