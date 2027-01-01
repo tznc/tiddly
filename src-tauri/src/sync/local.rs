@@ -9,13 +9,15 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::change::{diff_fields, has_whole_value_text, is_synced, Change, Hlc, HlcClock, Op};
 use super::store::{self, Applied, StoreResult};
 use super::text;
 use super::trash::{self, Entries};
-use crate::TwFields;
+use crate::app_core::{as_filed, tw_timestamp_now};
+use crate::{history, TwFields};
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
     store::init_schema(conn)?;
@@ -166,6 +168,7 @@ fn record_save_in(
         return Ok(false);
     }
     let mut fields = diff_fields(old, new);
+    remember(conn, wiki_root, title, old, new)?;
     let mut entries = Entries::new();
     if title == trash::TITLE && fields.contains_key("text") {
         match trash::diff(text_of(old), text_of(Some(new))) {
@@ -263,8 +266,173 @@ pub fn record_delete(
             op: Op::Delete,
         };
         store::record_local(conn, wiki_root, &change)?;
+        forget(conn, wiki_root, title)?;
         Ok(true)
     })
+}
+
+type Hashes = BTreeMap<String, u64>;
+
+/// The `sync_hashes` row of a wiki whose files were all compared once. No note has this title.
+const COMPARED: &str = "";
+
+fn hashes(fields: &TwFields) -> Hashes {
+    let mut synced = diff_fields(None, &as_filed(fields));
+    // An Org file takes its times from the file system.
+    if fields.get("type").is_some_and(|kind| kind == "text/x-org") {
+        synced.retain(|name, _| name != "created" && name != "modified");
+    }
+    synced
+        .into_iter()
+        .map(|(name, value)| {
+            let digest = Sha256::digest(value.unwrap_or_default());
+            let first = digest[..8].try_into().expect("8 bytes");
+            (name, u64::from_be_bytes(first))
+        })
+        .collect()
+}
+
+fn stored_hashes(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<Hashes>> {
+    let row: Option<String> = conn
+        .prepare_cached("SELECT fields FROM sync_hashes WHERE wiki_root = ?1 AND title = ?2")
+        .and_then(|mut stmt| {
+            stmt.query_row(params![wiki_root, title], |row| row.get(0))
+                .optional()
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(row.and_then(|row| serde_json::from_str(&row).ok()))
+}
+
+/// Stores the hashes of `fields`. With `old`, fields that did not change keep the hash they
+/// had, so a change that was never queued is still found.
+fn remember(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    old: Option<&TwFields>,
+    fields: &TwFields,
+) -> StoreResult<()> {
+    let mut row = hashes(fields);
+    if let Some(old) = old {
+        if let Some(mut stored) = stored_hashes(conn, wiki_root, title)? {
+            for name in diff_fields(Some(&as_filed(old)), &as_filed(fields)).keys() {
+                match row.get(name) {
+                    Some(hash) => stored.insert(name.clone(), *hash),
+                    None => stored.remove(name),
+                };
+            }
+            row = stored;
+        }
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_hashes (wiki_root, title, fields) VALUES (?1, ?2, ?3)",
+        params![
+            wiki_root,
+            title,
+            serde_json::to_string(&row).expect("hashes serialize")
+        ],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+fn forget(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<()> {
+    conn.execute(
+        "DELETE FROM sync_hashes WHERE wiki_root = ?1 AND title = ?2",
+        params![wiki_root, title],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Updates the hashes after a remote change, from the note as the store now holds it: a
+/// file cannot always hold every merged field.
+pub fn remember_applied(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    before: Option<&TwFields>,
+    after: Option<&TwFields>,
+) -> StoreResult<()> {
+    match after {
+        Some(after) => remember(conn, wiki_root, title, before, after),
+        None => forget(conn, wiki_root, title),
+    }
+}
+
+/// Queues what differs between the notes and their hashes: edits made while the app was
+/// closed, and saves that never reached the queue, each as of its file's time. A missing file
+/// queues nothing. The `seeded` notes are defaults that opening the wiki wrote, so they queue
+/// nothing either. A copy of each edit goes to history, as a newer remote change wins over it.
+pub fn catch_up<'a>(
+    conn: &Connection,
+    wiki_root: &str,
+    notes: impl Iterator<Item = (&'a String, &'a TwFields, u64)>,
+    seeded: &[String],
+) -> StoreResult<()> {
+    let now_text = tw_timestamp_now();
+    let keep = |title: &str, fields: &TwFields| {
+        let kind = history::CHANGE_TYPE_SAVE;
+        let _ = history::record_snapshot(conn, wiki_root, title, fields, kind, &now_text);
+    };
+    store::atomic(conn, |conn| {
+        let compared = stored_hashes(conn, wiki_root, COMPARED)?.is_some();
+        for (title, fields, wall_ms) in notes {
+            if !is_synced(title, fields) {
+                continue;
+            }
+            let stored = stored_hashes(conn, wiki_root, title)?;
+            let now = hashes(fields);
+            if seeded.contains(title) {
+                remember(conn, wiki_root, title, None, fields)?;
+            } else if let Some(stored) = stored {
+                if stored == now {
+                    continue;
+                }
+                keep(title, fields);
+                // Only the hashes of the old fields are known: leave out what changed.
+                let mut old = fields.clone();
+                for name in stored.keys().chain(now.keys()) {
+                    if stored.get(name) == now.get(name) {
+                        continue;
+                    }
+                    if now.contains_key(name) {
+                        old.remove(name);
+                    } else {
+                        old.insert(name.clone(), String::new());
+                    }
+                }
+                record_save(conn, wiki_root, title, Some(&old), fields, wall_ms)?;
+            } else if compared {
+                record_save(conn, wiki_root, title, None, fields, wall_ms)?;
+            } else {
+                // A link from before there were hashes. Field values were not kept, so only
+                // changed text can be told. A note never shared may be private: it stays here.
+                if has_clocks(conn, wiki_root, title)? {
+                    keep(title, fields);
+                    if !has_whole_value_text(fields) {
+                        let floor = store::text_floor(conn, wiki_root, title)?;
+                        if let Some(synced) = text::text(conn, wiki_root, title, floor)? {
+                            let mut old = fields.clone();
+                            old.insert("text".into(), synced);
+                            record_save(conn, wiki_root, title, Some(&old), fields, wall_ms)?;
+                        }
+                    }
+                }
+                remember(conn, wiki_root, title, None, fields)?;
+            }
+        }
+        remember(conn, wiki_root, COMPARED, None, &TwFields::new())
+    })
+}
+
+fn has_clocks(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_field_clocks WHERE wiki_root = ?1 AND title = ?2)",
+        params![wiki_root, title],
+        |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// What to do on disk after merging a remote change.

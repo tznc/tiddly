@@ -23,6 +23,8 @@ mod anki_html;
 mod apkg;
 #[cfg(test)]
 mod attachment_tests;
+#[cfg(test)]
+mod closed_edit_tests;
 mod duplicates;
 mod excalidraw;
 mod exports;
@@ -217,6 +219,9 @@ pub(crate) struct WikiStore {
     hidden_files: Vec<String>,
     held: outside_copies::Held,
     trash_versions: late_trash::Versions,
+    /// Until the first sync round compares the files with their hashes: the defaults that
+    /// opening the wiki wrote.
+    unchecked: Option<Vec<String>>,
 }
 
 /// Size and modification time of a file and of its `.meta` sidecar.
@@ -1110,6 +1115,7 @@ impl WikiStore {
             hidden_files: Vec::new(),
             held: Default::default(),
             trash_versions: Default::default(),
+            unchecked: Some(Vec::new()),
         };
         store.reload()?;
         // A file that cannot be read may hold one of the defaults.
@@ -1546,7 +1552,7 @@ impl WikiStore {
                 "text/vnd.tiddlywiki",
             ),
         };
-        self.save_tiddler(
+        self.seed(
             "GettingStarted",
             btree_map([
                 ("title", "GettingStarted"),
@@ -1560,7 +1566,7 @@ impl WikiStore {
 
     fn ensure_required_system_tiddlers(&mut self) -> AppResult<()> {
         if !self.tiddlers.contains_key("$:/DefaultTiddlers") {
-            self.save_tiddler(
+            self.seed(
                 "$:/DefaultTiddlers",
                 btree_map([
                     ("title", "$:/DefaultTiddlers"),
@@ -1569,13 +1575,13 @@ impl WikiStore {
             )?;
         }
         if !self.tiddlers.contains_key("$:/StoryList") {
-            self.save_tiddler(
+            self.seed(
                 "$:/StoryList",
                 btree_map([("title", "$:/StoryList"), ("list", "[[GettingStarted]]")]),
             )?;
         }
         if !self.tiddlers.contains_key("$:/HistoryList") {
-            self.save_tiddler(
+            self.seed(
                 "$:/HistoryList",
                 btree_map([("title", "$:/HistoryList"), ("text", "")]),
             )?;
@@ -1586,12 +1592,17 @@ impl WikiStore {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("Local TiddlyWiki");
-            self.save_tiddler(
+            self.seed(
                 "$:/SiteTitle",
                 btree_map([("title", "$:/SiteTitle"), ("text", site_title)]),
             )?;
         }
         Ok(())
+    }
+
+    fn seed(&mut self, title: &str, fields: TwFields) -> AppResult<()> {
+        self.unchecked.get_or_insert_default().push(title.into());
+        self.save_tiddler(title, fields).map(|_| ())
     }
 
     pub(crate) fn get_skinny_tiddlers(&self) -> Vec<TwFields> {
@@ -2567,6 +2578,16 @@ fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> 
             .map_err(|error| error.to_string())?;
     }
 
+    fs.write(path, tid_content(fields).as_bytes())
+        .map_err(|error| error.to_string())
+}
+
+/// `fields` as they read back from their file: CRLF becomes LF, and a `:` in a name splits it.
+pub(crate) fn as_filed(fields: &TwFields) -> TwFields {
+    parse_tid_content(&tid_content(fields))
+}
+
+fn tid_content(fields: &TwFields) -> String {
     let fields = line_breaks::fold(fields, &[]);
     let mut lines = Vec::new();
     if let Some(title) = fields.get("title") {
@@ -2582,9 +2603,7 @@ fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> 
     let mut output = lines.join("\n");
     output.push_str("\n\n");
     output.push_str(&text);
-
-    fs.write(path, output.as_bytes())
-        .map_err(|error| error.to_string())
+    output
 }
 
 fn remove_empty_dirs_up_to(fs: &dyn Fs, start: Option<&Path>, stop_at: &Path) -> AppResult<()> {

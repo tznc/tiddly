@@ -7,6 +7,7 @@
 //! - `sync_cursors`: the last server `sync_id` applied.
 //! - `sync_skipped`: server rows that could not be opened, kept for support.
 //! - `sync_too_large`: tiddlers whose change was too large to upload.
+//! - `sync_hashes`: a hash of each field of a note, as last saved or applied.
 //!
 //! The `.tid` files stay the source of truth. This module only decides which
 //! field updates win; the caller writes them to disk.
@@ -58,6 +59,12 @@ pub fn init_schema(conn: &Connection) -> StoreResult<()> {
             wiki_root TEXT NOT NULL,
             title TEXT NOT NULL,
             bytes INTEGER NOT NULL,
+            PRIMARY KEY (wiki_root, title)
+        );
+        CREATE TABLE IF NOT EXISTS sync_hashes (
+            wiki_root TEXT NOT NULL,
+            title TEXT NOT NULL,
+            fields TEXT NOT NULL,
             PRIMARY KEY (wiki_root, title)
         );
         ",

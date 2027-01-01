@@ -8,7 +8,8 @@ use std::{
 };
 
 use super::{
-    org, outside_copies, tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore,
+    org, outside_copies, tw_timestamp_now, AppCore, AppResult, DiskStamp, StoredTiddler,
+    WikiFormat, WikiStore,
 };
 use crate::sync::change::Change;
 use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
@@ -71,6 +72,21 @@ fn in_file(format: WikiFormat, fields: &Option<TwFields>) -> Option<TwFields> {
 /// A tiddler changed outside the app: its fields before and after, `None`
 /// where it did not exist.
 pub(crate) type ExternalEdit = (String, Option<TwFields>, Option<TwFields>);
+
+fn record_edits(conn: &Connection, wiki_root: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
+    let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+    let mut queued = 0;
+    for (title, old, new) in edits {
+        let recorded = match new {
+            Some(new) => local::record_save(conn, wiki_root, &title, old.as_ref(), &new, wall_ms)?,
+            None => {
+                local::record_delete(conn, wiki_root, &title, &old.unwrap_or_default(), wall_ms)?
+            }
+        };
+        queued += usize::from(recorded);
+    }
+    Ok(queued)
+}
 
 impl AppCore {
     /// Rescans the wiki folder for the window and queues any edits made
@@ -157,25 +173,7 @@ impl AppCore {
         wiki_root: &str,
         edits: Vec<ExternalEdit>,
     ) -> AppResult<usize> {
-        let conn = self.connection()?;
-        let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
-        let mut queued = 0;
-        for (title, old, new) in edits {
-            let recorded = match new {
-                Some(new) => {
-                    local::record_save(&conn, wiki_root, &title, old.as_ref(), &new, wall_ms)?
-                }
-                None => local::record_delete(
-                    &conn,
-                    wiki_root,
-                    &title,
-                    &old.unwrap_or_default(),
-                    wall_ms,
-                )?,
-            };
-            queued += usize::from(recorded);
-        }
-        Ok(queued)
+        record_edits(&self.connection()?, wiki_root, edits)
     }
 
     /// Links the wiki open in `webview_label` to a remote wiki that already
@@ -407,6 +405,7 @@ impl LocalSide for WikiLocal<'_> {
         crypto: &WikiCrypto,
         limit: usize,
     ) -> Result<Option<PushBatch>, SyncError> {
+        self.store.catch_up(self.conn, &self.wiki_root)?;
         if self.store.pull_first {
             return Ok(None);
         }
@@ -424,6 +423,13 @@ impl LocalSide for WikiLocal<'_> {
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
         self.store.pull_first = false;
         for (sync_id, author, change) in changes {
+            // Another program saved the file: queue its edit first, then merge.
+            if self.store.changed_on_disk(&change.title) {
+                let mut edits = self.store.reload_with_external_edits()?;
+                outside_copies::keep(self.conn, self.store, &mut edits);
+                record_edits(self.conn, &self.wiki_root, edits)?;
+                self.store.readable_for_sync()?;
+            }
             let before = self.store.get_tiddler(&change.title).ok();
             let merge = self.store.apply_remote_change(self.conn, change)?;
             reindex(
@@ -505,6 +511,42 @@ impl WikiStore {
             ))),
             None => Ok(()),
         }
+    }
+
+    /// Once after opening: queues what was edited while the wiki was closed. Only native
+    /// wikis report outside edits.
+    fn catch_up(&mut self, conn: &Connection, wiki_root: &str) -> Result<(), SyncError> {
+        if self.format == WikiFormat::Native {
+            if let Some(seeded) = &self.unchecked {
+                let notes = self
+                    .tiddlers
+                    .iter()
+                    .map(|(title, stored)| (title, &stored.fields, self.file_time(&stored.path)));
+                local::catch_up(conn, wiki_root, notes, seeded)?;
+                self.unchecked = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// When the file or its `.meta` was last written, in milliseconds, and never in the future.
+    fn file_time(&self, path: &Path) -> u64 {
+        let now = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let time = self.file_stamps.get(path.as_os_str()).and_then(|stamp| {
+            let written = stamp
+                .meta
+                .map_or(stamp.file.1, |meta| meta.1.max(stamp.file.1));
+            written.duration_since(std::time::UNIX_EPOCH).ok()
+        });
+        time.map_or(now, |time| now.min(time.as_millis() as u64))
+    }
+
+    /// Whether the note's file is not as the app last read or wrote it.
+    fn changed_on_disk(&self, title: &str) -> bool {
+        self.tiddlers.get(title).is_some_and(|stored| {
+            let known = self.file_stamps.get(stored.path.as_os_str()).copied();
+            DiskStamp::of(self.fs.as_ref(), &stored.path) != known
+        })
     }
 
     /// Reloads from disk and returns the tiddlers that changed since the last
@@ -600,6 +642,13 @@ impl WikiStore {
                 Merge::Unchanged => {}
                 Merge::Delete => self.delete_tiddler(&change.title)?,
                 Merge::Write(fields) => self.write_remote_fields(&change.title, fields.clone())?,
+            }
+            if merge != Merge::Unchanged {
+                let after = self
+                    .tiddlers
+                    .get(&change.title)
+                    .map(|stored| &stored.fields);
+                local::remember_applied(conn, &wiki_root, &change.title, current.as_ref(), after)?;
             }
             Ok(merge)
         });
@@ -1425,6 +1474,7 @@ mod round_tests {
         let mut tagged = old.clone();
         tagged.insert("tags".into(), "new".into());
         local::record_save(&conn, &root, "Retagged", Some(&old), &tagged, 6).unwrap();
+        store.save_tiddler("Retagged", tagged).unwrap();
 
         core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
         other_device_saves(&phone, &remote, &crypto, "Also On Phone", "phone wins");
