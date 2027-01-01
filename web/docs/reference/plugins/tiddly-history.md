@@ -8,6 +8,8 @@ sidebar_label: "Version history"
 
 Open a tiddler’s saved versions, inspect changes and restore a snapshot.
 
+<PluginShot slug="tiddly-history" />
+
 **Plugin**  `$:/plugins/tiddly-history`
 
 **Host service** · Without the local database, use an independent folder backup or Git snapshot for recovery.

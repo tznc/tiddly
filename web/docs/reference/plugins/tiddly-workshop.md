@@ -8,6 +8,8 @@ sidebar_label: "Workshop"
 
 Write, preview and debug your own Tiddly plugins in JSX, inside the app.
 
+<PluginShot slug="tiddly-workshop" />
+
 **Plugin**  `$:/plugins/tiddly-workshop`
 
 **Preview feature** · Off by default. Turn on **Plugin workshop** in **Settings**, then open **Workshop** in the sidebar.

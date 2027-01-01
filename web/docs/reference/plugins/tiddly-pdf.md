@@ -8,6 +8,8 @@ sidebar_label: "PDF"
 
 Display a PDF and connect it to a literature note for quoting and annotation.
 
+<PluginShot slug="tiddly-pdf" />
+
 **Plugin**  `$:/plugins/tiddly-pdf`
 
 **Current build** · The viewer needs a PDF source. Without the viewer, query annotation notes directly by source title.

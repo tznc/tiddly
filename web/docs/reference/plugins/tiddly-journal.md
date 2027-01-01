@@ -8,6 +8,8 @@ sidebar_label: "Journal"
 
 Open the journal page and set the title, tags and text of new daily entries.
 
+<PluginShot slug="tiddly-journal" />
+
 **Plugin**  `$:/plugins/tiddly-journal`
 
 An entry is an ordinary tiddler. If you turn Journal off, its page and sidebar entry disappear and your entries stay.

@@ -8,6 +8,8 @@ sidebar_label: "Reminders"
 
 Create a tomorrow-morning reminder linked to a tiddler.
 
+<PluginShot slug="tiddly-reminders" />
+
 **Plugin**  `$:/plugins/tiddly-reminders`
 
 **Current build** · Without the manager and creation widget, offer a plain link to the note. Never report a reminder as scheduled from the link alone.

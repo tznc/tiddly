@@ -8,6 +8,8 @@ sidebar_label: "Citations"
 
 Cite sources from Zotero or library files, format them in a citation style and build a bibliography.
 
+<PluginShot slug="tiddly-cite" />
+
 **Plugin**  `$:/plugins/tiddly-cite`
 
 **Current build** · The citation syntax needs the parser. Keep the original keys when you move notes to a wiki without it.

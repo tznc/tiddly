@@ -8,6 +8,8 @@ sidebar_label: "Tag editor"
 
 Embed the tag picker for a specific tiddler and preserve multiword tags.
 
+<PluginShot slug="tiddly-tag-editor" />
+
 **Plugin**  `$:/plugins/tiddly-tag-editor`
 
 **Current build** · A core list can still read the saved tags when the picker is unavailable.

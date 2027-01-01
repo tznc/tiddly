@@ -8,6 +8,8 @@ sidebar_label: "Org-mode"
 
 Change Org task state and priority, render progress and inspect agenda fields.
 
+<PluginShot slug="tiddly-org" />
+
 **Plugin**  `$:/plugins/tiddly-org`
 
 To write an Org note, choose **New…**, then **Org note**. **New Org note** in the command palette does the same. The note opens as Org source and, in the desktop app, is saved as an `.org` file.
