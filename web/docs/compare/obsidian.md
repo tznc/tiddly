@@ -5,7 +5,7 @@ sidebar_label: Tiddly vs Obsidian
 description: "Compare Tiddly, a TiddlyWiki app, with Obsidian: note storage, Markdown, programmable views, plugins, sync, publishing and price."
 ---
 
-# Tiddly vs Obsidian
+# TiddlyWiki vs Obsidian: how Tiddly compares
 
 Obsidian and Tiddly both keep notes as files in a folder on your device. Obsidian is a Markdown editor with a plugin marketplace. Tiddly runs TiddlyWiki, so filters, templates and widgets can turn notes into custom views without a plugin. Tiddly can also open an Obsidian vault directly.
 
