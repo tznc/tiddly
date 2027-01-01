@@ -297,8 +297,7 @@
   "open": [
    "a failed formatter is only logged to the console",
    "note-style citation styles export badly: a stray note paragraph",
-   "a filtered list in a numbered style numbers its entries on its own",
-   "conflicts with #1103 in bibliography-widget.ts"
+   "a filtered list in a numbered style numbers its entries on its own"
   ],
   "base": "main",
   "artifact": "https://claude.ai/artifact/R7AbJeoUKBJC1LiS9sstTm"
