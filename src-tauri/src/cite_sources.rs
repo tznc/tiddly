@@ -7,7 +7,10 @@
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, MutexGuard, OnceLock,
+    },
     time::SystemTime,
 };
 
@@ -103,6 +106,8 @@ pub struct Found {
 #[derive(Default)]
 pub struct LibraryCache {
     files: HashMap<PathBuf, (SystemTime, Vec<Value>, usize)>,
+    /// Keys that Zotero did not have, each with the `FOCUS` count when it was asked.
+    zotero_misses: HashMap<String, u64>,
 }
 
 impl LibraryCache {
@@ -128,53 +133,6 @@ impl LibraryCache {
             _ => Err("No sources with citation keys in this file. \
                       In Zotero, export as Better BibTeX or Better CSL JSON."
                 .into()),
-        }
-    }
-
-    /// The CSL items for `keys`, in that order: from library files first, then from Zotero (when it
-    /// is one of the sources) for the keys the files do not have, then from `saved` copies (the
-    /// `@key` tiddlers' CSL-JSON). If Zotero cannot be asked, the warning says so and the saved
-    /// copies stand in, so citations still format offline.
-    pub fn references(
-        &mut self,
-        paths: &[String],
-        keys: &[String],
-        saved: &[Value],
-        zotero: impl FnOnce(&[String]) -> AppResult<Vec<Value>>,
-    ) -> Found {
-        let (items, _) = self.library(paths);
-        let mut by_key: HashMap<String, Value> = items
-            .into_iter()
-            .filter_map(|item| Some((item["id"].as_str()?.to_owned(), item)))
-            .collect();
-        let missing: Vec<String> = keys
-            .iter()
-            .filter(|key| !by_key.contains_key(*key))
-            .cloned()
-            .collect();
-        let mut warning = None;
-        if !missing.is_empty() && paths.iter().any(|path| path == ZOTERO_SOURCE) {
-            match zotero(&missing) {
-                Ok(found) => {
-                    for item in found {
-                        if let Some(id) = item["id"].as_str() {
-                            by_key.entry(id.to_owned()).or_insert(item);
-                        }
-                    }
-                }
-                Err(error) => {
-                    warning = Some(format!("{error}; using saved copies of your sources"))
-                }
-            }
-        }
-        for item in saved {
-            if let Some(id) = item["id"].as_str() {
-                by_key.entry(id.to_owned()).or_insert_with(|| item.clone());
-            }
-        }
-        Found {
-            items: keys.iter().filter_map(|key| by_key.remove(key)).collect(),
-            warning,
         }
     }
 
@@ -212,6 +170,77 @@ impl LibraryCache {
         }
         (items, status)
     }
+}
+
+/// The CSL items for `keys`, in that order: from library files first, then from Zotero (when it
+/// is one of the sources) for the keys the files do not have, then from `saved` copies (the
+/// `@key` tiddlers' CSL-JSON). If Zotero cannot be asked, the warning says so and the saved
+/// copies stand in, so citations still format offline.
+///
+/// `zotero` returns the items it found and the keys it could not look up. The cache is not locked
+/// while it is asked, and a key Zotero does not have (an `@name` that cites nothing) is not asked
+/// again until a window gets the focus.
+pub fn references(
+    cache: &Mutex<LibraryCache>,
+    paths: &[String],
+    keys: &[String],
+    saved: &[Value],
+    zotero: impl FnOnce(&[String]) -> AppResult<(Vec<Value>, Vec<String>)>,
+) -> AppResult<Found> {
+    let (items, _) = lock(cache)?.library(paths);
+    let mut by_key: HashMap<String, Value> = items
+        .into_iter()
+        .filter_map(|item| Some((item["id"].as_str()?.to_owned(), item)))
+        .collect();
+    let focus = FOCUS.load(Ordering::Relaxed);
+    let missing: Vec<String> = {
+        let cache = lock(cache)?;
+        keys.iter()
+            .filter(|key| !by_key.contains_key(*key))
+            .filter(|key| cache.zotero_misses.get(*key) != Some(&focus))
+            .cloned()
+            .collect()
+    };
+    let mut warning = None;
+    if !missing.is_empty() && paths.iter().any(|path| path == ZOTERO_SOURCE) {
+        match zotero(&missing) {
+            Ok((found, failed)) => {
+                for item in found {
+                    if let Some(id) = item["id"].as_str() {
+                        by_key.entry(id.to_owned()).or_insert(item);
+                    }
+                }
+                let unknown = missing
+                    .into_iter()
+                    .filter(|key| !by_key.contains_key(key) && !failed.contains(key));
+                lock(cache)?
+                    .zotero_misses
+                    .extend(unknown.map(|key| (key, focus)));
+            }
+            Err(error) => warning = Some(format!("{error}; using saved copies of your sources")),
+        }
+    }
+    for item in saved {
+        if let Some(id) = item["id"].as_str() {
+            by_key.entry(id.to_owned()).or_insert_with(|| item.clone());
+        }
+    }
+    Ok(Found {
+        items: keys.iter().filter_map(|key| by_key.remove(key)).collect(),
+        warning,
+    })
+}
+
+/// How often a window got the focus.
+static FOCUS: AtomicU64 = AtomicU64::new(0);
+
+/// Forgets which keys Zotero did not have, for when the person comes back from another app.
+pub fn zotero_may_have_changed() {
+    FOCUS.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn lock(cache: &Mutex<LibraryCache>) -> AppResult<MutexGuard<'_, LibraryCache>> {
+    cache.lock().map_err(|error| error.to_string())
 }
 
 /// The process-wide cache that the `cite_*` commands share.
@@ -389,12 +418,12 @@ mod tests {
         let paths = vec![bib.to_str().unwrap().to_string(), ZOTERO_SOURCE.to_string()];
         let keys = ["lee2020", "smith2024"].map(String::from);
         let asked = std::cell::RefCell::new(Vec::new());
-        let found = LibraryCache::default().references(&paths, &keys, &[], |missing| {
+        let found = references(&Mutex::default(), &paths, &keys, &[], |missing| {
             asked.borrow_mut().extend_from_slice(missing);
-            Ok(vec![
-                serde_json::json!({ "id": "smith2024", "type": "book" }),
-            ])
+            let item = serde_json::json!({ "id": "smith2024", "type": "book" });
+            Ok((vec![item], vec![]))
         });
+        let found = found.unwrap();
         assert_eq!(asked.into_inner(), vec!["smith2024".to_string()]);
         assert_eq!(ids(&found.items), vec!["lee2020", "smith2024"]);
         assert_eq!(found.warning, None);
@@ -403,10 +432,11 @@ mod tests {
     #[test]
     fn references_leave_zotero_alone_when_it_is_not_a_source() {
         let mut called = false;
-        let found = LibraryCache::default().references(&[], &["x".to_string()], &[], |_| {
+        let found = references(&Mutex::default(), &[], &["x".to_string()], &[], |_| {
             called = true;
-            Ok(Vec::new())
+            Ok((vec![], vec![]))
         });
+        let found = found.unwrap();
         assert!(found.items.is_empty() && !called);
     }
 
@@ -414,26 +444,70 @@ mod tests {
     fn a_closed_zotero_falls_back_to_saved_copies_with_a_warning() {
         let paths = vec![ZOTERO_SOURCE.to_string()];
         let saved = vec![serde_json::json!({ "id": "x", "type": "book", "title": "Saved" })];
-        let found = LibraryCache::default().references(
+        let found = references(
+            &Mutex::default(),
             &paths,
             &["x".to_string(), "y".to_string()],
             &saved,
             |_| Err("Zotero is not running".into()),
         );
+        let found = found.unwrap();
         assert_eq!(ids(&found.items), vec!["x"]);
         assert!(found.warning.unwrap().contains("Zotero is not running"));
+    }
+
+    #[test]
+    fn zotero_is_asked_without_holding_the_cache() {
+        let cache = Mutex::default();
+        let paths = vec![ZOTERO_SOURCE.to_string()];
+        references(&cache, &paths, &["x".to_string()], &[], |_| {
+            assert!(cache.try_lock().is_ok(), "other commands must not wait");
+            Ok((vec![], vec![]))
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_key_zotero_lacks_is_asked_again_only_after_a_focus() {
+        let cache = Mutex::default();
+        let paths = vec![ZOTERO_SOURCE.to_string()];
+        let keys = ["friend", "smith2024"].map(String::from);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let ask = || {
+            references(&cache, &paths, &keys, &[], |missing| {
+                asked.borrow_mut().push(missing.to_vec());
+                Ok((vec![serde_json::json!({ "id": "smith2024" })], vec![]))
+            })
+        };
+        ask().unwrap();
+        ask().unwrap();
+        zotero_may_have_changed();
+        ask().unwrap();
+        assert_eq!(
+            asked.into_inner(),
+            [
+                vec!["friend", "smith2024"],
+                vec!["smith2024"],
+                vec!["friend", "smith2024"]
+            ]
+        );
     }
 
     #[test]
     fn saved_copies_never_override_live_data() {
         let paths = vec![ZOTERO_SOURCE.to_string()];
         let saved = vec![serde_json::json!({ "id": "x", "type": "book", "title": "Old" })];
-        let found = LibraryCache::default().references(&paths, &["x".to_string()], &saved, |_| {
-            Ok(vec![
-                serde_json::json!({ "id": "x", "type": "book", "title": "New" }),
-            ])
-        });
-        assert_eq!(found.items[0]["title"], "New");
+        let found = references(
+            &Mutex::default(),
+            &paths,
+            &["x".to_string()],
+            &saved,
+            |_| {
+                let item = serde_json::json!({ "id": "x", "type": "book", "title": "New" });
+                Ok((vec![item], vec![]))
+            },
+        );
+        assert_eq!(found.unwrap().items[0]["title"], "New");
     }
 
     /// The status and item ids of one library file with this content.
