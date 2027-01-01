@@ -11,7 +11,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import type { CiteItem, CiteRendered } from "../../bridge";
 import { citeBridge } from "../tiddly-cite/bridge";
-import { findCitations } from "../tiddly-cite/citations";
+import { findCitations, type FoundCitation } from "../tiddly-cite/citations";
 import { STYLE_CONFIG } from "../tiddly-cite/config";
 import { savedReferences } from "../tiddly-cite/references";
 import { safeCiteHtml } from "../tiddly-cite/safe-html";
@@ -23,17 +23,29 @@ export interface CitationRange {
   items: CiteItem[];
 }
 
+// An edit makes new nodes only where it changes the document, so other blocks are not scanned again.
+const scanned = new WeakMap<PmNode, FoundCitation[]>();
+
+/** Citations in one textblock, at offsets in its content. */
+const blockCitations = (node: PmNode): FoundCitation[] => {
+  let found = scanned.get(node);
+  if (!found) {
+    // A citation can go over the lines of a paragraph. Anything else that is not text, such as an image, ends one.
+    const text = node.textBetween(0, node.content.size, undefined, (leaf) =>
+      leaf.type.name === "softBreak" ? "\n" : "\uFFFC",
+    );
+    found = findCitations(text).filter((citation) => !citation.source.includes("\uFFFC"));
+    scanned.set(node, found);
+  }
+  return found;
+};
+
 /** Citations in the document's text, with their positions. */
 export const citationRanges = (doc: PmNode): CitationRange[] => {
   const ranges: CitationRange[] = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return;
-    // A citation can go over the lines of a paragraph. Anything else that is not text, such as an image, ends one.
-    const text = node.textBetween(0, node.content.size, undefined, (leaf) =>
-      leaf.type.name === "softBreak" ? "\n" : "\uFFFC",
-    );
-    for (const citation of findCitations(text)) {
-      if (citation.source.includes("\uFFFC")) continue;
+    for (const citation of blockCitations(node)) {
       ranges.push({
         from: pos + 1 + citation.start,
         to: pos + 1 + citation.end,

@@ -4,6 +4,20 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
+    # Keep in step with the `diff` step, which covers main and the merge queue.
+    paths:
+      - "**"
+      - "!web/**"
+      - "!design/readme/**"
+      - "!scripts/screenshot/web/**"
+      - "!**/*.md"
+      - "!cloudflare/**"
+      - "!supabase/**"
+      - "!**/*.lean"
+      - "!lake-manifest.json"
+      - "!lean-toolchain"
+      - "!.github/**"
+      - ".github/workflows/e2e.yml"
   merge_group:
   # A PR can restore a cache saved on main, but not one saved by another PR.
   push:
@@ -44,6 +58,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           app=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" ':(glob)**' \
+            ':(exclude,glob)design/readme/**' ':(exclude,glob)scripts/screenshot/web/**' \
             ':(exclude,glob)web/**' ':(exclude,glob)**/*.md' ':(exclude,glob)cloudflare/**' \
             ':(exclude,glob)supabase/**' ':(exclude,glob)**/*.lean' ':(exclude)lake-manifest.json' \
             ':(exclude)lean-toolchain' ':(exclude,glob).github/**')

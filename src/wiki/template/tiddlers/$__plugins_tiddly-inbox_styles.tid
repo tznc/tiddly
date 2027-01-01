@@ -3,6 +3,7 @@ tags: $:/tags/Stylesheet
 type: text/css
 
 .tiddly-inbox-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.tiddly-inbox-more { justify-content: center; margin-top: 12px; }
 .tiddly-inbox-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
 .tiddly-inbox-list > li { border-bottom: 1px solid var(--border); }
 .tiddly-inbox-row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
@@ -25,12 +26,12 @@ type: text/css
 .tiddly-inbox-actions button { display: inline-flex; padding: 4px; }
 
 /* The hidden actions keep their room, so the text does not move when they appear. */
-.tiddly-inbox-list li:not(:hover, [data-open], [data-picking], :has(:focus-visible)) button:is([aria-label="Trash"], [aria-label="Snooze"], [aria-label="Tags"]) {
+.tiddly-inbox-list li:not(:hover, [data-open], [data-picking], :has(:focus-visible)) button.tiddly-inbox-quiet {
   opacity: 0;
 }
 
 @media (hover: none) {
-  .tiddly-inbox-list li:not([data-open], [data-picking]) button:is([aria-label="Trash"], [aria-label="Snooze"], [aria-label="Tags"]) {
+  .tiddly-inbox-list li:not([data-open], [data-picking]) button.tiddly-inbox-quiet {
     display: none;
   }
 }
@@ -38,6 +39,9 @@ type: text/css
 .tiddly-inbox-note { padding: 0 4px 12px; }
 .tiddly-inbox-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .tiddly-inbox-chip { padding: 0 7px; border-radius: 4px; background: var(--muted); font-size: 10.5px; }
+
+/* The editor's room to type in, which a short note here would show as empty space. */
+.tiddly-inbox-note .tiddly-note-body .ProseMirror { min-height: 0; padding-bottom: 0; }
 
 .tiddly-inbox-open {
   margin-left: auto; padding: 4px 12px; border: 1px solid var(--input); border-radius: 6px;

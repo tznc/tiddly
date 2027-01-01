@@ -78,7 +78,7 @@ const useNoteColumn = (pane: RefObject<Element | null>): ReactElement | null => 
     max,
     edge: "left",
     // In the margin of the notes: the page's own view would lie over it.
-    className: "left-full max-[1100px]:hidden",
+    className: "tiddly-note-resize left-full max-[1100px]:hidden",
   });
   useEffect(() => {
     const row = pane.current?.closest(".tiddly-main");

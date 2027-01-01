@@ -42,7 +42,6 @@ import {
   TextQuote,
 } from "lucide";
 
-import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { createTypedLinks } from "./typed-links";
@@ -68,7 +67,7 @@ import { orgParts } from "./org-gate";
 import { createDrawingTiddler, type DrawingTw, embedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { askFor, InsertDialog, LinkKey } from "./insert-dialog";
 import { NoteImage } from "./note-image";
-import { ListNesting } from "./list-nesting";
+import { ListNesting, TextOrder } from "./list-nesting";
 import { mergeOutside, ownText } from "./merge-outside";
 import { createMissingLinks } from "./missing-links";
 import { EmbedBlock } from "./markdown-embed";
@@ -77,6 +76,7 @@ import { PasteMarkdown, readPasted, WIKITEXT_MARKS } from "./paste-markdown";
 import { LosslessMarkdown, setSource } from "./markdown-serialize";
 import { MarkdownSoftBreak } from "./soft-break-markdown";
 import { CellLines, cellSlashItems, MarkdownHardBreak, MarkdownTable } from "./table-cells";
+import { holdText } from "./held-text";
 import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & {
@@ -365,40 +365,12 @@ export function serializeEditorContent(editor: TiptapEditor): string {
 const isMarkdownTiddler = isMarkdownTiddlerType;
 
 /** `opened` holds the fields of a note that did not exist when the editor opened. */
-function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
+export function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
   const existing = $tw.wiki.getTiddler(title);
   if (!existing) return writeUnwrittenNote($tw, title, text);
   if (opened && eraseUnwrittenNote($tw, opened, text)) return;
   const fields = markdown ? { text, type: "text/x-markdown" } : { text };
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
-}
-
-function createDebouncedSaver(
-  save: (text: string) => void,
-  delayMs: number,
-): { schedule: (text: string) => void; flush: () => void; clear: () => boolean } {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let pendingText = "";
-  const flush = () => {
-    if (!timer) return;
-    clearTimeout(timer);
-    timer = null;
-    save(pendingText);
-  };
-  return {
-    flush,
-    schedule(text: string) {
-      pendingText = text;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(flush, delayMs);
-    },
-    clear() {
-      if (!timer) return false;
-      clearTimeout(timer);
-      timer = null;
-      return true;
-    },
-  };
 }
 
 /**
@@ -658,6 +630,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         createMissingLinks(false),
         createTypedLinks(false),
         ListNesting,
+        TextOrder,
         CellLines,
         TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...org.slashItems]),
@@ -790,15 +763,27 @@ export default function Editor(props: EditorProps) {
   // The text the note holds, and the text the editor last saved or is about to save.
   const stored = useRef(opened.text);
   const lastText = useRef(opened.text);
-  const saver = useMemo(
+  // The note's text in the wiki when the editor opened.
+  const [mountText] = useState(() => {
+    const fields = tiddler ? tiddler.fields : unwritten;
+    return fields && String(fields.text ?? "");
+  });
+  const held = useMemo(
     () =>
-      createDebouncedSaver((text) => {
-        stored.current = text;
-        onSave?.(text);
-        saveText(tiddlerTitle, text, markdown, unwritten);
-      }, 180),
-    [tiddlerTitle, markdown, onSave, unwritten],
+      holdText({
+        title: tiddlerTitle,
+        type: markdown ? "text/x-markdown" : "text/vnd.tiddlywiki",
+        unwritten,
+        initial: mountText,
+        write(text) {
+          stored.current = text;
+          onSave?.(text);
+          saveText(tiddlerTitle, text, markdown, unwritten);
+        },
+      }),
+    [tiddlerTitle, markdown, onSave, unwritten, mountText],
   );
+  const { saver } = held;
   const [, forceToolbarUpdate] = useState(0);
   // Saves of a merge since the last typing.
   const echoes = useRef(0);
@@ -837,23 +822,32 @@ export default function Editor(props: EditorProps) {
         },
       });
     },
-    // Whatever takes the focus, such as New note, must find the text saved.
-    onBlur: () => saver.flush(),
   });
 
-  useEffect(() => {
-    window.addEventListener(SAVE_NOW_EVENT, saver.flush);
-    return () => {
-      window.removeEventListener(SAVE_NOW_EVENT, saver.flush);
-      saver.clear();
-    };
-  }, [saver]);
+  useEffect(
+    () =>
+      held.listen(
+        (element) => Boolean(editor?.view.dom.contains(element)) && !element.closest("button, input[type=checkbox]"),
+      ),
+    [held, editor],
+  );
+
+  // A closed note, or one that needs a new editor.
+  useEffect(() => () => held.close(), [held]);
 
   useEffect(() => {
     const show = (changed: RichNote | undefined) => {
-      const waiting = saver.clear();
-      // A new editor takes over: this one must not save its old text on the way out.
+      // A new editor takes over. What is held back goes to a copy as this one closes.
       if (!changed) return;
+      const waiting = saver.take();
+      held.seen = held.wikiText();
+      // Deleted: the editor keeps the whole note, and what was typed goes to a copy.
+      if (mountText !== undefined && held.seen === undefined) {
+        if (waiting !== undefined) held.keepCopy(waiting);
+      } else merge(changed, waiting !== undefined);
+      saver.settle();
+    };
+    const merge = (changed: RichNote, waiting: boolean) => {
       const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
       const before = openNote(tiddlerTitle, { text: stored.current, type }).content;
       stored.current = lastText.current = changed.text;
@@ -879,7 +873,11 @@ export default function Editor(props: EditorProps) {
   if (!editor) return null;
 
   return (
-    <div className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}>
+    <div
+      className={`group/editor relative w-full ${readonly ? "" : "mt-[calc(var(--icon-button)+--spacing(5)+2px)]"}`}
+      // The focus left the text, or a field of a block in it.
+      onBlur={() => saver.flush()}
+    >
       {!readonly ? <Toolbar editor={editor} /> : null}
       {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
       {!readonly ? <LinkPopover editor={editor} markdown={markdown} onOpenNote={onOpenNote} /> : null}

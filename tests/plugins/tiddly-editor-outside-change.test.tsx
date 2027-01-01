@@ -2,6 +2,7 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
+import { SAVE_NOW_EVENT } from "../../src/wiki/plugins/lib/save-now";
 import { TestWiki } from "../test-utils";
 
 type Tw = {
@@ -34,6 +35,7 @@ describe("A change to the open note from outside the editor", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
+    frame = iframeWin as typeof frame;
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
     tw.wiki.addTiddler({ title: "Host", text, ...(type && { type }) });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "Host" });
@@ -53,7 +55,13 @@ describe("A change to the open note from outside the editor", () => {
     element.editor.commands.setTextSelection(6);
     return { user, find, element, saved, outside };
   };
-  const pastTheSaveDelay = () => new Promise((resolve) => setTimeout(resolve, 400));
+  let frame: Window & typeof globalThis;
+  const pastTheSaveDelay = async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      frame.dispatchEvent(new frame.Event(SAVE_NOW_EVENT));
+    }
+  };
 
   it.each([
     ["wikitext", undefined],
