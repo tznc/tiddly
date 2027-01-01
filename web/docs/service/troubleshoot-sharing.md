@@ -13,7 +13,7 @@ Find the first incomplete step in [private sharing](./share.md). An invitation, 
 
 ## Accepted but no wiki appears
 
-Ask the owner to open **Share** online and check membership. Their client supplies access to the encrypted wiki after acceptance. Then reopen Sync on the recipient’s device and choose the existing collection from a dedicated folder. Creating a new synced wiki here would start another collection.
+Ask the owner to open **Share** online and check membership. If the invite still waits, they [compare the safety number and add you](./share.md#invite-and-join). Then reopen Sync on the recipient’s device and choose the existing collection from a dedicated folder. Creating a new synced wiki here would start another collection.
 
 Confirm access by looking up an agreed non-sensitive title. A public browser URL proves only that a publication exists.
 

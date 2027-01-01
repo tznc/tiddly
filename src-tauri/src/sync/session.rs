@@ -1090,66 +1090,57 @@ impl SyncSession {
         }
     }
 
-    /// Owner: adds every member who accepted an invite to `wiki_id`, with
-    /// the wiki key wrapped to each device their identity certified. Their
-    /// identity is remembered on first use (see [`Self::trusted_identity`]).
-    /// An invitee whose identity changed is left out until the owner confirms
-    /// it; the others are still added.
-    pub fn add_accepted_members(
+    /// Owner: adds the one account that accepted an invite to `wiki_id` and
+    /// whose safety number the owner compared, `shown`. Its identity is then
+    /// pinned and the wiki key is wrapped to each device it certified. If the
+    /// identity no longer gives `shown`, nothing changes and the number it
+    /// gives now is returned.
+    pub fn add_accepted_member(
         &mut self,
         secrets: &dyn SecretStore,
         wiki_id: Uuid,
-    ) -> Result<SharedKey, SyncError> {
+        user_id: Uuid,
+        shown: &str,
+    ) -> Result<Option<String>, SyncError> {
         let remote = self.remote()?;
-        let accepted = remote.fetch_accepted_invites(wiki_id)?;
-        let mut shared = SharedKey::default();
-        if accepted.is_empty() {
-            return Ok(shared);
+        let (_, role) = remote
+            .fetch_accepted_invites(wiki_id)?
+            .into_iter()
+            .find(|(accepted_by, _)| *accepted_by == user_id)
+            .ok_or_else(|| {
+                SyncError::Local("This person has no accepted invite to this wiki.".into())
+            })?;
+        let (identity, number) = self.identity_with_number(secrets, user_id)?;
+        if number != shown {
+            return Ok(Some(number));
         }
         let crypto = self.wiki_crypto(secrets, wiki_id)?;
-        for (user_id, role) in &accepted {
-            let identity = match self.trusted_identity(secrets, *user_id) {
-                Err(SyncError::IdentityChanged(user)) => {
-                    shared.changed.push(user);
-                    continue;
-                }
-                identity => identity?,
-            };
-            let devices = remote.fetch_devices(*user_id)?;
-            let mut wraps = Vec::with_capacity(devices.len());
-            for cert in &devices {
-                cert.verify(&identity).map_err(|e| {
-                    SyncError::Corrupt(format!(
-                        "device {} is not certified by its owner: {e}",
-                        cert.device_id
-                    ))
-                })?;
-                wraps.push(
-                    wrap_for_device(
-                        &cert.public,
-                        wiki_id.as_bytes(),
-                        crypto.key_version,
-                        &crypto.key,
-                    )
-                    .map_err(SyncError::Corrupt)?,
-                );
-            }
-            let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-            remote.add_member(wiki_id, *user_id, role, crypto.key_version, &ids, &wraps)?;
-            shared.added += 1;
+        self.pin(secrets, user_id, identity)?;
+        let devices = remote.fetch_devices(user_id)?;
+        let mut wraps = Vec::with_capacity(devices.len());
+        for cert in &devices {
+            cert.verify(&identity).map_err(|e| {
+                SyncError::Corrupt(format!(
+                    "device {} is not certified by its owner: {e}",
+                    cert.device_id
+                ))
+            })?;
+            wraps.push(
+                wrap_for_device(
+                    &cert.public,
+                    wiki_id.as_bytes(),
+                    crypto.key_version,
+                    &crypto.key,
+                )
+                .map_err(SyncError::Corrupt)?,
+            );
         }
-        // The new members' devices sign changes too.
+        let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+        remote.add_member(wiki_id, user_id, &role, crypto.key_version, &ids, &wraps)?;
+        // The new member's devices sign changes too.
         self.forget_wiki_key(wiki_id);
-        Ok(shared)
+        Ok(None)
     }
-}
-
-/// What [`SyncSession::add_accepted_members`] did.
-#[derive(Debug, Default, serde::Serialize)]
-pub struct SharedKey {
-    pub added: usize,
-    /// Invitees left out because their safety number changed.
-    pub changed: Vec<Uuid>,
 }
 
 /// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is

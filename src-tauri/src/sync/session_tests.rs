@@ -168,8 +168,7 @@ fn wiki_metadata_is_json_with_the_name() {
     );
 }
 
-/// A server with one wiki of this account and two accepted invites; the first
-/// invitee's identity can be swapped. Returns its URL and the bodies of
+/// A server with one wiki of this account whose replies the test sets. Returns its URL and the bodies of
 /// `add_wiki_member`.
 fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -216,11 +215,28 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
     (url, added)
 }
 
-#[test]
-fn a_changed_safety_number_holds_back_only_that_invitee() {
+/// An owner with one accepted invite, from `friend` with identity `[1; 32]`.
+struct Invited {
+    _dir: tempfile::TempDir,
+    secrets: FileSecretStore,
+    session: SyncSession,
+    friend: uuid::Uuid,
+    wiki: uuid::Uuid,
+    replies: Arc<Mutex<Vec<(String, String)>>>,
+    added: Arc<Mutex<Vec<String>>>,
+}
+
+fn identity_reply(user: uuid::Uuid, key: &[u8; 32]) -> (String, String) {
+    (
+        format!("account_identities?select=identity_key&user_id=eq.{user}"),
+        json!([{ "identity_key": bytea(key) }]).to_string(),
+    )
+}
+
+fn invited() -> Invited {
     let dir = tempdir().unwrap();
     let secrets = FileSecretStore::new(dir.path().to_path_buf());
-    let [me, changed, other, wiki] = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
+    let [me, friend, wiki] = [1, 2, 3].map(uuid::Uuid::from_u128);
     let keys = local_keys();
     let wrap = wrap_for_device(
         &keys.device.public(),
@@ -229,20 +245,11 @@ fn a_changed_safety_number_holds_back_only_that_invitee() {
         &WikiKey::generate(),
     )
     .unwrap();
-    let identity = |user: uuid::Uuid, key: &[u8; 32]| {
-        (
-            format!("account_identities?select=identity_key&user_id=eq.{user}"),
-            json!([{ "identity_key": bytea(key) }]).to_string(),
-        )
-    };
     let replies = Arc::new(Mutex::new(vec![
+        identity_reply(friend, &[1; 32]),
         (
             "wiki_invites?".into(),
-            json!([
-                { "accepted_by": changed, "role": "editor" },
-                { "accepted_by": other, "role": "viewer" },
-            ])
-            .to_string(),
+            json!([{ "accepted_by": friend, "role": "editor" }]).to_string(),
         ),
         (
             "wiki_device_keys?".into(),
@@ -257,22 +264,69 @@ fn a_changed_safety_number_holds_back_only_that_invitee() {
             }])
             .to_string(),
         ),
-        identity(changed, &[1; 32]),
-        identity(other, &[2; 32]),
     ]));
     let (url, added) = invite_server(replies.clone());
     let mut session = SyncSession::default();
     session.set_auth(Some(Auth::new(&url, "anon", &fake_token(me))));
     store_local_keys(&secrets, me, &keys).unwrap();
-    session.trusted_identity(&secrets, changed).unwrap();
-    replies.lock().unwrap()[3] = identity(changed, &[9; 32]);
+    Invited {
+        _dir: dir,
+        secrets,
+        session,
+        friend,
+        wiki,
+        replies,
+        added,
+    }
+}
 
-    let shared = session.add_accepted_members(&secrets, wiki).unwrap();
+#[test]
+fn confirming_an_accepted_invite_adds_that_account() {
+    let mut t = invited();
+    let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
 
-    assert_eq!((shared.added, shared.changed), (1, vec![changed]));
-    let added = added.lock().unwrap();
+    let moved = t
+        .session
+        .add_accepted_member(&t.secrets, t.wiki, t.friend, &shown);
+
+    assert_eq!(moved, Ok(None));
+    let added = t.added.lock().unwrap();
     assert_eq!(added.len(), 1);
-    assert!(added[0].contains(&other.to_string()));
+    assert!(added[0].contains(&t.friend.to_string()));
+}
+
+#[test]
+fn an_identity_without_the_confirmed_number_gets_no_key() {
+    let mut t = invited();
+    let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
+    t.replies.lock().unwrap()[0] = identity_reply(t.friend, &[9; 32]);
+
+    let moved = t
+        .session
+        .add_accepted_member(&t.secrets, t.wiki, t.friend, &shown)
+        .unwrap();
+
+    assert!(moved.is_some_and(|now| now != shown));
+    assert!(t.added.lock().unwrap().is_empty());
+    // Nothing was remembered either.
+    assert_eq!(
+        t.session.trusted_identity(&t.secrets, t.friend),
+        Ok([9; 32])
+    );
+}
+
+#[test]
+fn an_account_without_an_accepted_invite_is_not_added() {
+    let mut t = invited();
+    let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
+    t.replies.lock().unwrap()[1].1 = "[]".into();
+
+    let refused = t
+        .session
+        .add_accepted_member(&t.secrets, t.wiki, t.friend, &shown);
+
+    assert!(matches!(refused, Err(SyncError::Local(_))), "{refused:?}");
+    assert!(t.added.lock().unwrap().is_empty());
 }
 
 #[test]

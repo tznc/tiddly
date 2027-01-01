@@ -15,14 +15,14 @@ import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { ActivityFeed } from "./activity";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import type { CollabMember, CollabRole, CollabSharedKey, CollabWikiInvite } from "../../../lib/api";
+import type { CollabMember, CollabRole, CollabWikiInvite } from "../../../lib/api";
 
 type CollabBridge = {
   collab_members: () => Promise<CollabMember[]>;
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: () => Promise<CollabSharedKey>;
+  collab_add_accepted: (userId: string, number: string) => Promise<string | null>;
   collab_remove_member: (userId: string) => Promise<void>;
   sync_safety_number: (userId: string) => Promise<string>;
   sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
@@ -100,8 +100,9 @@ function ShareDialogBody({
   const [notSynced, setNotSynced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<CollabMember | null>(null);
-  const [verifying, setVerifying] = useState<Pick<CollabMember, "userId" | "displayName"> | null>(null);
-  const [changed, setChanged] = useState<string[]>([]);
+  const [verifying, setVerifying] = useState<(Pick<CollabMember, "userId" | "displayName"> & { add?: true }) | null>(
+    null,
+  );
 
   const run = useCallback(async (action: () => Promise<void>) => {
     setError(null);
@@ -121,20 +122,8 @@ function ShareDialogBody({
     const [nextMembers, nextInvites] = await Promise.all([bridge.collab_members(), bridge.collab_wiki_invites()]);
     setMembers(nextMembers);
     setInvites(nextInvites);
-    return { members: nextMembers, invites: nextInvites };
   }, []);
-
-  const refresh = useCallback(async () => {
-    const loaded = await reload();
-    const amOwner = loaded.members.some((m) => m.isMe && m.role === "owner");
-    // Invitees who accepted get the wiki key from the owner's device.
-    if (amOwner && loaded.invites.some((i) => i.accepted)) {
-      const shared = await requireBridge().collab_add_accepted();
-      setChanged(shared.changed);
-      if (shared.added > 0) await reload();
-    }
-  }, [reload]);
-  const load = useCallback(() => run(refresh), [refresh, run]);
+  const load = useCallback(() => run(reload), [reload, run]);
   useEffect(() => void load(), [load]);
 
   const amOwner = members?.some((m) => m.isMe && m.role === "owner") ?? false;
@@ -242,11 +231,17 @@ function ShareDialogBody({
 
         {verifying && (
           <SafetyNumber
-            key={verifying.userId}
+            key={`${verifying.userId}${verifying.add ? ":add" : ""}`}
             member={verifying}
             run={run}
             busy={busy}
-            onVerified={refresh}
+            onConfirm={async (number) => {
+              const bridge = requireBridge();
+              if (!verifying.add) return bridge.sync_confirm_identity(verifying.userId, number);
+              const now = await bridge.collab_add_accepted(verifying.userId, number);
+              if (now === null) await reload();
+              return now;
+            }}
             onDone={() => setVerifying(null)}
           />
         )}
@@ -268,35 +263,24 @@ function ShareDialogBody({
             <h3 className="text-sm font-medium">Invites</h3>
             <ul className="flex flex-col divide-y rounded-md border">
               {invites.map((invite) => {
-                const heldBack = changed.find((userId) => userId === invite.acceptedBy);
+                const { acceptedBy } = invite;
                 return (
                   <li key={invite.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate">{invite.email}</span>
                       <span className="text-muted-foreground text-xs">
                         {ROLE_LABEL[invite.role]} ·{" "}
-                        {heldBack ? (
-                          <span className="text-destructive">Not shared: check the safety number</span>
-                        ) : invite.accepted ? (
-                          "Accepted, sharing the key…"
-                        ) : (
-                          "Waiting for them to accept"
-                        )}
+                        {invite.accepted ? "Accepted, waiting for you to add them" : "Waiting for them to accept"}
                       </span>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      {heldBack && (
+                      {acceptedBy && (
                         <Button
                           variant="ghost"
                           disabled={busy}
-                          onClick={() =>
-                            setVerifying({
-                              userId: heldBack,
-                              displayName: invite.email,
-                            })
-                          }
+                          onClick={() => setVerifying({ userId: acceptedBy, displayName: invite.email, add: true })}
                         >
-                          Safety number
+                          Compare and add
                         </Button>
                       )}
                       <Button
@@ -367,13 +351,14 @@ function SafetyNumber({
   member,
   run,
   busy,
-  onVerified,
+  onConfirm,
   onDone,
 }: {
-  member: Pick<CollabMember, "userId" | "displayName">;
+  member: Pick<CollabMember, "userId" | "displayName"> & { add?: true };
   run: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
-  onVerified: () => Promise<void>;
+  /** Returns the number the account has now, if it is not `number`. */
+  onConfirm: (number: string) => Promise<string | null>;
   onDone: () => void;
 }): ReactElement {
   const [number, setNumber] = useState<string | null>(null);
@@ -389,7 +374,8 @@ function SafetyNumber({
       </p>
       {moved && (
         <p role="alert" className="text-destructive">
-          This number changed since you opened it, so nothing was marked as verified. Compare the new number.
+          This number changed since you opened it, so{" "}
+          {member.add ? "nobody was added" : "nothing was marked as verified"}. Compare the new number.
         </p>
       )}
       {number && <code className="bg-muted rounded px-2 py-1 font-mono text-sm leading-6">{number}</code>}
@@ -399,20 +385,18 @@ function SafetyNumber({
           onClick={() =>
             run(async () => {
               if (!number) return;
-              const now = await requireBridge().sync_confirm_identity(member.userId, number);
+              const now = await onConfirm(number);
               if (now !== null) {
                 setNumber(now);
                 setMoved(true);
                 return;
               }
               onDone();
-              // An invitee held back by the old number gets the key now.
-              await onVerified();
             })
           }
         >
           <ShieldCheck aria-hidden />
-          Mark as verified
+          {member.add ? "Numbers match, add" : "Mark as verified"}
         </Button>
         <Button variant="ghost" onClick={onDone}>
           Close

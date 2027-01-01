@@ -16,16 +16,14 @@ Start with a [synced wiki](./sync.md). Share grants access to the collection. If
 
 1. **Owner** — Open the wiki and select **Share**. Enter the email address the recipient uses to sign in. Choose **Viewer** for read-only access or **Editor** for contributors, then **Invite**.
 2. **Recipient** — Open a dedicated folder, sign in to Sync and finish [key setup](./devices.md). Under **Invites**, check the sender and role, then select **Accept**.
-3. **Owner** — Reopen **Share** while online so the app can grant the accepted member access to the encrypted wiki. Confirm their name and role in the member list.
+3. **Owner** — Reopen **Share** while online. The invite reads **Accepted, waiting for you to add them**. Select **Compare and add**, [compare the safety number](#verify-and-collaborate) with the recipient, then choose **Numbers match, add**. Nobody gets access before this step. Confirm their name and role in the member list.
 4. **Recipient** — Reopen Sync and select the shared wiki when available. Search for a known title to check access.
 
-If the recipient sees **Accepted** but the wiki is missing, the owner’s app may still need to share the key. Recheck steps 3 and 4 before sending another invite.
+If the recipient sees **Accepted** but the wiki is missing, the owner may still need to add them. Recheck steps 3 and 4 before sending another invite. A person who was removed is not added again until the owner repeats step 3.
 
 ## Verify and collaborate
 
 Open **Share → Safety number** for the other person. Compare the numbers in person or on a trusted call. Choose **Mark as verified** only if both match. If the number changed since you opened it, nothing is marked as verified: compare the new number. If they differ, pause sensitive work and confirm the account and device with the person.
-
-If an accepted invitee’s safety number changed since you last trusted it, their invite reads **Not shared: check the safety number**. Other accepted invitees still get access. Select **Safety number** on that invite, confirm the number with the person, then choose **Mark as verified** to share the wiki.
 
 Presence indicators show connected peers. An editing notice means another member is working on the same note. Coordinate large changes even when text edits merge. The **Activity** tab helps identify recent edits.
 
