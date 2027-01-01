@@ -22,10 +22,10 @@ type CollabBridge = {
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
   collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
   collab_cancel_invite: (id: string) => Promise<void>;
-  collab_add_accepted: (userId: string, role: CollabRole, number: string) => Promise<string | null>;
+  collab_add_accepted: (userId: string, role: CollabRole, number: string) => Promise<[string, boolean] | null>;
   collab_remove_member: (userId: string) => Promise<void>;
   sync_safety_number: (userId: string) => Promise<[string, boolean]>;
-  sync_confirm_identity: (userId: string, number: string) => Promise<string | null>;
+  sync_confirm_identity: (userId: string, number: string) => Promise<[string, boolean] | null>;
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<CollabBridge> };
@@ -367,7 +367,7 @@ function SafetyNumber({
   run: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
   /** Returns the number the account has now, if it is not `number`. */
-  onConfirm: (number: string) => Promise<string | null>;
+  onConfirm: (number: string) => Promise<[string, boolean] | null>;
   onDone: () => void;
 }): ReactElement {
   const [number, setNumber] = useState<string | null>(null);
@@ -402,9 +402,8 @@ function SafetyNumber({
               if (!number) return;
               const now = await onConfirm(number);
               if (now !== null) {
-                const [, differs] = await requireBridge().sync_safety_number(member.userId);
-                setChanged(differs);
-                setNumber(now);
+                setNumber(now[0]);
+                setChanged(now[1]);
                 setMoved(true);
                 return;
               }

@@ -782,7 +782,7 @@ export const syncSafetyNumber = (userId: string) => tauriInvoke<[string, boolean
 
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string, number: string) =>
-  tauriInvoke<string | null>("sync_confirm_identity", { userId, number });
+  tauriInvoke<[string, boolean] | null>("sync_confirm_identity", { userId, number });
 
 /** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
 
@@ -841,7 +841,7 @@ export const collabInvite = (email: string, role: "editor" | "viewer") =>
 export const collabCancelInvite = (id: string) => tauriInvoke<void>("collab_cancel_invite", { id });
 /** Owner: adds one account that accepted, if it still has `number`. Returns the new number if not. */
 export const collabAddAccepted = (userId: string, role: CollabRole, number: string) =>
-  tauriInvoke<string | null>("collab_add_accepted", withWindowLabel({ userId, role, number }));
+  tauriInvoke<[string, boolean] | null>("collab_add_accepted", withWindowLabel({ userId, role, number }));
 /** Owner: removes a member and rotates the wiki key. */
 export const collabRemoveMember = (userId: string) =>
   tauriInvoke<void>("collab_remove_member", withWindowLabel({ userId }));

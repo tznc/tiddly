@@ -221,18 +221,8 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
     (url, added)
 }
 
-/// An owner with one accepted invite, from `friend` with identity `[1; 32]`.
-struct Invited {
-    _dir: tempfile::TempDir,
-    secrets: FileSecretStore,
-    session: SyncSession,
-    friend: uuid::Uuid,
-    wiki: uuid::Uuid,
-    replies: Arc<Mutex<Vec<(String, String)>>>,
-    added: Arc<Mutex<Vec<String>>>,
-}
-
-fn invited() -> Invited {
+#[test]
+fn the_owner_adds_only_what_they_saw_after_one_retry_on_a_stale_key() {
     let dir = tempdir().unwrap();
     let secrets = FileSecretStore::new(dir.path().to_path_buf());
     let [me, friend, wiki] = [1, 2, 3].map(uuid::Uuid::from_u128);
@@ -250,12 +240,9 @@ fn invited() -> Invited {
             json!([{ "identity_key": bytea(key) }]).to_string(),
         )
     };
+    let invite = |by, role| json!([{ "accepted_by": by, "role": role }]).to_string();
     let replies = Arc::new(Mutex::new(vec![
-        identity(friend, &[1; 32]),
-        (
-            "wiki_invites?".into(),
-            json!([{ "accepted_by": friend, "role": "editor" }]).to_string(),
-        ),
+        ("wiki_invites?".into(), invite(friend, "editor")),
         (
             "wiki_device_keys?".into(),
             json!([{ "wrapped_key": bytea(&wrap), "key_version": 1 }]).to_string(),
@@ -269,65 +256,38 @@ fn invited() -> Invited {
             }])
             .to_string(),
         ),
+        identity(friend, &[1; 32]),
     ]));
     let (url, added) = invite_server(replies.clone());
     let mut session = SyncSession::default();
     session.set_auth(Some(Auth::new(&url, "anon", &fake_token(me))));
     store_local_keys(&secrets, me, &keys).unwrap();
-    Invited {
-        _dir: dir,
-        secrets,
-        session,
-        friend,
-        wiki,
-        replies,
-        added,
-    }
-}
-
-#[test]
-fn confirming_adds_that_account_after_one_retry_on_a_stale_key() {
-    let mut t = invited();
-    let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
-    let stale = ("rpc/add_wiki_member".into(), r#"{"code":"40001"}"#.into());
-    t.replies.lock().unwrap().push(stale);
-
-    let moved = t
-        .session
-        .add_accepted_member(&t.secrets, t.wiki, t.friend, "editor", &shown);
-
-    assert_eq!(moved, Ok(None));
-    let added = t.added.lock().unwrap();
-    assert_eq!(added.len(), 2);
-    assert!(added[1].contains(&t.friend.to_string()));
-}
-
-#[test]
-fn nothing_the_owner_did_not_see_is_added() {
-    let mut t = invited();
-    let shown = t.session.safety_number(&t.secrets, t.friend).unwrap();
-    let add = |t: &mut Invited, role: &str| {
-        t.session
-            .add_accepted_member(&t.secrets, t.wiki, t.friend, role, &shown)
-    };
-    t.replies.lock().unwrap()[0].1 = json!([{ "identity_key": bytea(&[9; 32]) }]).to_string();
-    assert!(add(&mut t, "editor")
-        .unwrap()
-        .is_some_and(|now| now != shown));
+    session.trusted_identity(&secrets, friend).unwrap();
+    let shown = session.safety_number(&secrets, friend).unwrap();
+    let mut add =
+        |role: &str, shown: &str| session.add_accepted_member(&secrets, wiki, friend, role, shown);
     for (seen, by, now) in [
-        ("viewer", t.friend, "editor"),
-        ("owner", t.friend, "owner"),
-        ("editor", t.wiki, "editor"),
+        ("viewer", friend, "editor"),
+        ("owner", friend, "owner"),
+        ("editor", wiki, "editor"),
     ] {
-        t.replies.lock().unwrap()[1].1 = json!([{ "accepted_by": by, "role": now }]).to_string();
-        let refused = add(&mut t, seen);
+        replies.lock().unwrap()[0].1 = invite(by, now);
+        let refused = add(seen, &shown);
         assert!(matches!(refused, Err(SyncError::Local(_))), "{refused:?}");
     }
-    assert!(t.added.lock().unwrap().is_empty());
-    assert_eq!(
-        t.session.trusted_identity(&t.secrets, t.friend),
-        Ok([9; 32])
-    );
+    replies.lock().unwrap()[0].1 = invite(friend, "editor");
+    replies.lock().unwrap()[3] = identity(friend, &[9; 32]);
+    let (now, differs) = add("editor", &shown).unwrap().unwrap();
+    assert!(differs && now != shown);
+    assert!(added.lock().unwrap().is_empty());
+    let stale = ("rpc/add_wiki_member".into(), r#"{"code":"40001"}"#.into());
+    replies.lock().unwrap().push(stale);
+
+    assert_eq!(add("editor", &now), Ok(None));
+
+    let added = added.lock().unwrap();
+    assert_eq!(added.len(), 2);
+    assert!(added[1].contains(&friend.to_string()));
 }
 
 #[test]
@@ -354,7 +314,8 @@ fn verifying_pins_only_the_identity_whose_number_was_shown() {
 
     let now = session.confirm_identity(&secrets, friend, &shown).unwrap();
 
-    let now = now.expect("the key changed after its number was shown");
+    let (now, differs) = now.expect("the key changed after its number was shown");
+    assert!(differs);
     assert_ne!(now, shown);
     assert_eq!(
         session.trusted_identity(&secrets, friend),
