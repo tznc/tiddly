@@ -871,6 +871,23 @@
         "Loading the PDFs last was tried: the wiki takes input 0.07 s sooner, so it was dropped"
       ],
       "state": "declined"
+    },
+    "lost-words": {
+      "findings": [],
+      "confirmed": true,
+      "pullRequest": 1462,
+      "review": "pass in rounds 1 and 2 (tree cards); the Board column half is a separate branch, in review",
+      "numbers": [
+        {
+          "what": "Reloads right after typing in a tree card that lose words, of 30",
+          "before": "27",
+          "after": "0"
+        }
+      ],
+      "left": [
+        "Board column name, Add card field, outline bullet and note title still lose words on a reload"
+      ],
+      "state": "draft"
     }
   },
   "measuredAt": "origin/main e8fcca0",
