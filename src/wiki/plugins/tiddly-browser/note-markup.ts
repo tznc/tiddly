@@ -38,7 +38,7 @@ const escapeLine = (format: Format, line: string): string => {
       // Not every `:`, so that a search still finds `10:30`. These are the schemes of the addresses TiddlyWiki links.
       .replace(/\$(?=:\/)|(?<=file|https?|mailto|ftp|irc|news|data|skype):(?=\S)/g, entity)
       // Where the citation rule would read `@name`.
-      .replace(/(?<![\w@.\-[])@(?=\w)/g, entity)
+      .replace(/(?<![\w@.\-[])@(?=[\p{L}\p{N}_])/gu, entity)
       .replace(CAMEL_CASE, (tildes) => `${entity(tildes)}~`)
   );
 };

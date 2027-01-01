@@ -30,10 +30,13 @@ const scanned = new WeakMap<PmNode, FoundCitation[]>();
 const blockCitations = (node: PmNode): FoundCitation[] => {
   let found = scanned.get(node);
   if (!found) {
-    // A citation can go over the lines of a paragraph. Anything else that is not text, such as an image, ends one.
-    const text = node.textBetween(0, node.content.size, undefined, (leaf) =>
-      leaf.type.name === "softBreak" ? "\n" : "\uFFFC",
-    );
+    // A citation can go over the lines of a paragraph. Inline code, and anything that is not text, ends one.
+    let text = "";
+    node.forEach((child) => {
+      const code = child.marks.some((mark) => mark.type.spec.code);
+      if (child.isText && !code) text += child.text;
+      else text += child.type.name === "softBreak" ? "\n" : "\uFFFC".repeat(child.nodeSize);
+    });
     found = findCitations(text).filter((citation) => !citation.source.includes("\uFFFC"));
     scanned.set(node, found);
   }
@@ -44,7 +47,8 @@ const blockCitations = (node: PmNode): FoundCitation[] => {
 export const citationRanges = (doc: PmNode): CitationRange[] => {
   const ranges: CitationRange[] = [];
   doc.descendants((node, pos) => {
-    if (!node.isTextblock) return;
+    // Code shows the citation syntax itself.
+    if (!node.isTextblock || node.type.spec.code) return;
     for (const citation of blockCitations(node)) {
       ranges.push({
         from: pos + 1 + citation.start,

@@ -43,6 +43,11 @@ describe("citationRanges", () => {
       ["@c", "@c"],
     ]);
   });
+
+  it("skips inline code and code blocks", () => {
+    const target = makeEditor("<code>[@a]</code> then @b</p><pre><code>@c and [@d]</code></pre><p>");
+    expect(citationRanges(target.state.doc).map((range) => range.source)).toEqual(["@b"]);
+  });
 });
 
 describe("citation chips", () => {

@@ -159,7 +159,7 @@ describe("page words in a wikitext note", () => {
     expect(
       [...quote.querySelectorAll("*")].map((el) => el.outerHTML).filter((html) => !html.startsWith("<p>")),
     ).toEqual([]);
-    expect(stored(text)).not.toMatch(new RegExp(CITATION_PATTERN.source));
+    expect(stored(text)).not.toMatch(new RegExp(CITATION_PATTERN.source, "u"));
     return quote.textContent?.trim().replace(/\s+/g, " ");
   };
   const plain = (text: string) => text.trim().replace(/\s+/g, " ");

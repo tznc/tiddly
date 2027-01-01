@@ -47,7 +47,7 @@ const MARKDOWN_PARTS = new RegExp(
     `(?<=\\^\\[)@(?<noteKey>${KEY})`,
     `(?<cite>${CITATION_PATTERN.source})`,
   ].join("|"),
-  "gm",
+  "gmu",
 );
 
 const filteredList = (wiki: CiteWiki, args: string, owner = ""): List => {
