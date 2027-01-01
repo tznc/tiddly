@@ -35,6 +35,7 @@ const actions = (): SyncPanelActions => ({
   ]),
   unlinkDevice: vi.fn(async () => {}),
   listInvites: vi.fn(async () => []),
+  safetyNumber: vi.fn(async (): Promise<[string, boolean]> => ["05219 71734 28561", false]),
   acceptInvite: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
@@ -156,10 +157,10 @@ describe("SyncPanel", () => {
     a.listInvites = vi
       .fn()
       .mockResolvedValueOnce([
-        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", accepted: false },
+        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", invitedBy: "u-olive", accepted: false },
       ])
       .mockResolvedValue([
-        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", accepted: true },
+        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", invitedBy: "u-olive", accepted: true },
       ]);
     const { user } = renderPanel(withStatus({}), a);
 
@@ -168,6 +169,27 @@ describe("SyncPanel", () => {
     expect(a.acceptInvite).toHaveBeenCalledWith("i-1");
     expect(await screen.findByText(/Accepted. The wiki appears here once olive@example.com adds you/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(await screen.findByText("05219 71734 28561")).toBeTruthy();
+    expect(screen.getByText(/Read this number to the person who invited you/)).toBeTruthy();
+    expect(a.safetyNumber).toHaveBeenCalledWith("u-olive");
+  });
+
+  it("shows an accepted invite without a number when the account cannot be read", async () => {
+    const a = actions();
+    const invite = { wikiId: "w9", role: "editor" as const, accepted: true };
+    a.listInvites = vi.fn(async () => [
+      { ...invite, id: "i-1", invitedByEmail: "olive@example.com", invitedBy: "u-olive" },
+      { ...invite, id: "i-2", invitedByEmail: "nils@example.com", invitedBy: null },
+    ]);
+    a.safetyNumber = vi.fn(async () => {
+      throw new Error("account u-olive has no identity");
+    });
+    renderPanel(withStatus({}), a);
+
+    expect(await screen.findByText(/once nils@example.com adds you/)).toBeTruthy();
+    await vi.waitFor(() => expect(a.safetyNumber).toHaveBeenCalledOnce());
+    expect(screen.queryByText(/Read this number/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("approves a new device with the code it shows", async () => {

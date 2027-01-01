@@ -17,6 +17,7 @@ import {
   webMoveToAccount,
   collabAcceptInvite,
   collabMyInvites,
+  syncSafetyNumber,
 } from "../lib/api";
 import { listenInWindow } from "../lib/listen-in-window";
 import { supabase } from "./auth";
@@ -119,6 +120,7 @@ export const SyncPanelHost = () => {
     listDevices: syncListDevices,
     unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
     listInvites: collabMyInvites,
+    safetyNumber: syncSafetyNumber,
     acceptInvite: collabAcceptInvite,
     enable: async () => {
       const saved: unknown = await command(syncEnable);

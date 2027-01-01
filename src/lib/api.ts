@@ -815,6 +815,8 @@ export interface CollabMyInvite {
   wikiId: string;
   role: CollabRole;
   invitedByEmail: string;
+  /** The account that invited, for the safety number. */
+  invitedBy: string | null;
   accepted: boolean;
 }
 

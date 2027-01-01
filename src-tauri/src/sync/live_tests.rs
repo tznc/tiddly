@@ -1193,6 +1193,13 @@ fn members_see_each_other_and_invitees_see_their_invites() {
         .unwrap()
         .accept_invite(invite_id)
         .unwrap();
+    // The invited person sees the number the owner sees, before being added.
+    assert_eq!(mine[0].invited_by, Some(owner.id));
+    assert_eq!(
+        phone.session.safety_number(&phone.secrets, owner.id),
+        laptop.session.safety_number(&laptop.secrets, friend.id)
+    );
+    let remote = laptop.session.remote().unwrap();
     confirm(&mut laptop, wiki, friend.id, "viewer");
     let members = phone
         .session
