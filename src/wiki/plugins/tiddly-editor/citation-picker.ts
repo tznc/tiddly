@@ -137,8 +137,8 @@ const groupEnd = (doc: PmNode, from: number, pos: number): number => {
     .every((part) => part.includes("@"));
   if (!length || unmatched(rest, "()").open || !sourced) return 0;
   // A half-open interval such as `[0, 1)` is not a bracket around the citation.
-  const before = prose(doc, $pos.start(), from).replace(/\[[^[\]()]*\)/g, "");
-  const inFootnote = /\^\[[^[\]]*$/.test(before);
+  const before = prose(doc, $pos.start(), from).replace(/\[[^[\]()\s]*,\s*[^[\]()\s]*\)/g, "");
+  const inFootnote = /\^\[[^[\]]*$/.test(before.replace(/\[[^[\]]*\]/g, ""));
   if (!inFootnote && /@.*;/.test(prose(doc, from, pos))) return length;
   return unmatched(prose(doc, pos, $pos.end())).close > unmatched(before).open ? length : 0;
 };
@@ -323,7 +323,7 @@ export const createCitationExtension = () => {
             if (!groupEnd(state.doc, range.from, range.to)) return true;
             // Inside a closed group, only at the end of a source. A space there starts a suffix.
             const next = state.doc.textBetween(range.to, range.to + 1);
-            return (next === "]" || next === ";") && !/\s/.test(query);
+            return [",", ";", "]"].includes(next) && !/\s/.test(query);
           },
           // Before a `]` only typing opens the menu, not moving the cursor there.
           shouldShow: ({ range, transaction }) => {

@@ -250,6 +250,33 @@ describe("citation picker menu", () => {
     expect(editor.getText()).toBe(`As^[See [@lee2020; @smith2024]${after}`);
   });
 
+  it.each(["As [option a) here", "As^[a) See", "As [1, as in a) here"])(
+    "leaves the bracket before a list marker its closer: %s",
+    async (before) => {
+      open(`${before}] end.`);
+      await caretAfter(before);
+      await type(" [@smi");
+      await enter();
+      expect(editor.getText()).toBe(`${before} [@smith2024]] end.`);
+    },
+  );
+
+  it("leaves a footnote with an earlier citation its closer", async () => {
+    open("As^[See [@lee2020] and] here.");
+    await caretAfter("and");
+    await type(" [@lee2020; @smi");
+    await enter();
+    expect(editor.getText()).toBe("As^[See [@lee2020] and [@lee2020; @smith2024]] here.");
+  });
+
+  it("retypes a key before a locator", async () => {
+    open("As [@, p. 12] here.");
+    await caretAfter("[@");
+    await type("smi");
+    await enter();
+    expect(editor.getText()).toBe("As [@smith2024, p. 12] here.");
+  });
+
   const pickInZotero = async () => {
     open("Intro");
     await caretAfter("Intro");
