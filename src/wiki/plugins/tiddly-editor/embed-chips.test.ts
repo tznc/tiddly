@@ -60,6 +60,14 @@ describe("embed chips", () => {
     expect(chips(`<p>{{Top}}</p><ul>${sources.map(item).join("")}</ul><pre><code>{{Block}}</code></pre>`)).toEqual([]);
   });
 
+  it("looks up the place of a text only when it has braces, so that a long table stays quick to type in", () => {
+    const items = Array.from({ length: 50 }, (_, row) => `<li><p>row ${row} {a} c{1}</p></li>`).join("");
+    expect(chips(`<ul>${items}<li><p>{{Plain note}}</p></li></ul>`)).toEqual(["Plain note"]);
+    const resolve = vi.spyOn(editor.state.doc, "resolve");
+    editor.view.updateState(editor.state);
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
   it("gives the source back while the cursor touches it", () => {
     chips("<ul><li><p>{{Plain note}}</p></li></ul>");
     editor.commands.setTextSelection(4);
