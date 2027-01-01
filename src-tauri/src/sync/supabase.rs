@@ -705,7 +705,17 @@ impl SupabaseRemote {
     /// Invites addressed to the signed-in user's confirmed email.
     pub fn fetch_my_invites(&self) -> Result<Vec<MyInvite>, SyncError> {
         let body = self.post_json("rpc/my_wiki_invites", json!({}), "return=representation")?;
-        serde_json::from_str(&body).map_err(|e| SyncError::Network(format!("bad invites: {e}")))
+        let mut invites: Vec<MyInvite> = serde_json::from_str(&body)
+            .map_err(|e| SyncError::Network(format!("bad invites: {e}")))?;
+        // Only for the safety number: a failure leaves it out, not the invites.
+        for invite in invites.iter_mut().filter(|invite| invite.accepted) {
+            let args = json!({ "p_invite_id": invite.id });
+            invite.invited_by = self
+                .post_json("rpc/wiki_invite_sender", args, "return=representation")
+                .ok()
+                .and_then(|body| serde_json::from_str(&body).ok().flatten());
+        }
+        Ok(invites)
     }
 
     /// The owner cancels an invite, or the invitee declines it.
@@ -957,6 +967,9 @@ pub struct MyInvite {
     pub role: String,
     pub invited_by_email: String,
     pub accepted: bool,
+    /// The account that invited (`wiki_invite_sender`).
+    #[serde(default)]
+    pub invited_by: Option<Uuid>,
 }
 
 /// A fixed-length bytea column.

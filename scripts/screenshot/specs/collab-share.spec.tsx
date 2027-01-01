@@ -15,7 +15,10 @@ const members: CollabMember[] = [
   { userId: "u-gina", role: "editor", displayName: "Gina Google", email: "gina@example.com", isMe: false },
   { userId: "u-vic", role: "viewer", displayName: "vic@example.com", email: "vic@example.com", isMe: false },
 ];
-let invites: CollabWikiInvite[] = [{ id: "i-1", email: "sam@example.com", role: "editor", accepted: false }];
+let invites: CollabWikiInvite[] = [
+  { id: "i-1", email: "sam@example.com", role: "editor", accepted: false, acceptedBy: null },
+  { id: "i-0", email: "ana@example.com", role: "viewer", accepted: true, acceptedBy: "u-ana" },
+];
 
 afterEach(cleanup);
 
@@ -47,9 +50,19 @@ it("captures the share dialog for the wiki owner", async () => {
     expectations: [
       "A 'Share this wiki' dialog lists three members with name, email and a role badge; Olive Owner also has a 'You' badge.",
       "Gina and vic rows have 'Safety number' and 'Remove' buttons; Olive's row has neither.",
-      "Below the list: an Email field, a Role select showing 'Editor', an 'Invite' button, and an Invites list with sam@example.com 'Waiting for them to accept'.",
+      "Below the list: an Email field, a Role select showing 'Editor', an 'Invite' button, and an Invites list with sam@example.com 'Waiting for them to accept' and ana@example.com 'Accepted, waiting for you to add them' with a 'Compare and add' button.",
     ],
   });
+
+  await user.click(iframeQueries.getByRole("button", { name: "Compare and add" }));
+  await iframeQueries.findByText(/05219 71734/);
+  await captureDocument(iframeDoc, {
+    name: "collab-share-01b-add",
+    expectations: [
+      "A box explains comparing the number with ana@example.com and shows the safety number, with 'Numbers match, add' and 'Close' buttons.",
+    ],
+  });
+  await user.click(iframeQueries.getByRole("button", { name: "Close" }));
 
   await user.type(iframeQueries.getByLabelText("Email"), "rae@example.com");
   await user.selectOptions(iframeQueries.getByLabelText("Role"), "viewer");
@@ -87,8 +100,9 @@ it("captures an invite in the invitee's Sync panel", async () => {
     listDevices: async () => [{ id: "d-this", kind: "device", createdAt: "2026-12-01T10:00:00Z", thisDevice: true }],
     listWikis: async () => [],
     listInvites: async () => [
-      { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", accepted },
+      { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", invitedBy: "u-olive", accepted },
     ],
+    safetyNumber: async () => ["05219 71734 28561 90372 66104 38259 81427 50936 12748 33590 47216 08813", false],
     acceptInvite: async () => {
       accepted = true;
     },
@@ -123,11 +137,12 @@ it("captures an invite in the invitee's Sync panel", async () => {
     ],
   });
   await user.click(screen.getByRole("button", { name: "Accept" }));
-  await screen.findByText(/Accepted. The wiki appears here/);
+  await screen.findByText(/05219 71734/);
   await captureDocument(document, {
     name: "collab-share-05-invitee-accepted",
     expectations: [
       "The invite row now says it was accepted and the wiki appears once olive@example.com adds you; no Accept button.",
+      "Below that, one sentence says to read the number to the person who invited you, above a 60-digit safety number in a monospace block.",
     ],
   });
 }, 60000);

@@ -36,6 +36,8 @@ export interface SyncPanelActions {
   listInvites: () => Promise<CollabMyInvite[]>;
   /** Accepts an invite; the owner then adds this account. */
   acceptInvite: (id: string) => Promise<void>;
+  /** The safety number with another account, and whether it changed. Trusts nothing. */
+  safetyNumber: (userId: string) => Promise<[string, boolean]>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
@@ -441,7 +443,7 @@ const Invites = ({ busy, run, actions }: StepProps) => {
       <h3 className="font-medium">Invites</h3>
       <ul className="flex flex-col divide-y rounded-md border">
         {invites.map((invite) => (
-          <li key={invite.id} className="flex items-center justify-between gap-2 px-3 py-2">
+          <li key={invite.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span>
               {invite.accepted
                 ? `Accepted. The wiki appears here once ${invite.invitedByEmail} adds you.`
@@ -452,10 +454,40 @@ const Invites = ({ busy, run, actions }: StepProps) => {
                 Accept
               </Button>
             )}
+            {invite.accepted && invite.invitedBy && <InviteNumber userId={invite.invitedBy} actions={actions} />}
           </li>
         ))}
       </ul>
     </section>
+  );
+};
+
+/** The number the owner compares before adding; nothing for an account with no sync identity. */
+const InviteNumber = ({ userId, actions }: { userId: string; actions: SyncPanelActions }) => {
+  const [shown, setShown] = useState<[string, boolean] | null>(null);
+  const [failed, setFailed] = useState("");
+  useEffect(() => {
+    let live = true;
+    actions.safetyNumber(userId).then(
+      (found) => live && setShown(found),
+      (reason) => live && setFailed(reason instanceof Error ? reason.message : String(reason)),
+    );
+    return () => {
+      live = false;
+    };
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, [userId]);
+  if (failed && !failed.includes("has no identity")) {
+    return <p className="w-full text-muted-foreground text-xs">{failed}</p>;
+  }
+  if (!shown) return null;
+  const [number, differs] = shown;
+  return (
+    <div className="flex w-full flex-col gap-2">
+      <p>Read this number to the person who invited you; they add you when it matches.</p>
+      {differs && <p className="text-destructive">This number differs from the one you trusted before.</p>}
+      <code className="bg-muted rounded px-2 py-1 font-mono text-sm leading-6">{number}</code>
+    </div>
   );
 };
 
