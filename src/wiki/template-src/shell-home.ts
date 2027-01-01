@@ -1,3 +1,5 @@
+import { dateKey } from "../plugins/shared-utils";
+
 export const HOME_TITLE = "Home" as const;
 /**
  * The plugin is `tiddly-dashboard` now, but these titles stay. They are saved in wikis, and other
@@ -33,23 +35,6 @@ export interface HomeSections {
   recent: string[];
 }
 
-function asTimestamp(value: unknown): string {
-  if (value == null) return "";
-  return String(value).trim();
-}
-
-function byRecentDesc(a: HomeCandidate, b: HomeCandidate): number {
-  const aModified = asTimestamp(a.modified);
-  const bModified = asTimestamp(b.modified);
-  if (aModified !== bModified) return bModified.localeCompare(aModified);
-
-  const aCreated = asTimestamp(a.created);
-  const bCreated = asTimestamp(b.created);
-  if (aCreated !== bCreated) return bCreated.localeCompare(aCreated);
-
-  return a.title.localeCompare(b.title);
-}
-
 function isExcludedHomeTitle(title: string): boolean {
   if (title === HOME_TITLE) return true;
   if (title.startsWith("$:/")) return true;
@@ -59,7 +44,7 @@ function isExcludedHomeTitle(title: string): boolean {
 
 /** True when a note has been pinned to the top of Home (Google-Keep style). */
 export function isHomePinned(candidate: Pick<HomeCandidate, "pinned">): boolean {
-  return asTimestamp(candidate.pinned) === HOME_PINNED_VALUE;
+  return dateKey(candidate.pinned) === HOME_PINNED_VALUE;
 }
 
 /**
@@ -68,9 +53,16 @@ export function isHomePinned(candidate: Pick<HomeCandidate, "pinned">): boolean 
  */
 export function computeHomeSections(candidates: HomeCandidate[]): HomeSections {
   const eligible = candidates
-    .filter((candidate) => !candidate.draftOf)
-    .filter((candidate) => !isExcludedHomeTitle(candidate.title))
-    .sort(byRecentDesc);
+    .filter((candidate) => !candidate.draftOf && !isExcludedHomeTitle(candidate.title))
+    // Each date is turned into digits once, not on every comparison.
+    .map((candidate) => ({ candidate, modified: dateKey(candidate.modified), created: dateKey(candidate.created) }))
+    .sort(
+      (a, b) =>
+        b.modified.localeCompare(a.modified) ||
+        b.created.localeCompare(a.created) ||
+        a.candidate.title.localeCompare(b.candidate.title),
+    )
+    .map(({ candidate }) => candidate);
 
   const pinned = eligible.filter(isHomePinned).map((candidate) => candidate.title);
   const recent = eligible

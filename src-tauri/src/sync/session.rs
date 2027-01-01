@@ -273,15 +273,12 @@ impl SyncSession {
         }
         match self.remote()?.begin_round(wiki_id) {
             Ok(open_until) => {
-                self.rounds.started(wiki_id, open_until);
+                self.rounds.started(wiki_id, open_until.is_some());
                 Ok(())
             }
-            Err(SyncError::RateLimited(next_at)) => {
-                if let Some(at) = next_at {
-                    self.rounds.limited(at);
-                }
-                Err(SyncError::RateLimited(next_at))
-            }
+            Err(SyncError::RateLimited(next_at)) => Err(SyncError::RateLimited(
+                next_at.map(|at| self.rounds.limited(at)),
+            )),
             Err(e) => Err(e),
         }
     }
@@ -312,6 +309,13 @@ impl SyncSession {
             &auth.api_key,
             &auth.access_token,
         ))
+    }
+
+    /// [`Self::remote`] for a round that [`Self::begin_round`] opened.
+    pub fn round_remote(&self, wiki_id: Uuid) -> Result<SupabaseRemote, SyncError> {
+        let mut remote = self.remote()?;
+        remote.free_round = !self.rounds.is_paid(wiki_id);
+        Ok(remote)
     }
 
     fn user_id(&self) -> Result<Uuid, SyncError> {
@@ -975,18 +979,21 @@ impl SyncSession {
         }
     }
 
-    /// Trusts the identity the server now shows for `user_id`, after the
-    /// user compared safety numbers.
+    /// Trusts the identity the server now shows for `user_id`, but only if it
+    /// gives `shown`, the safety number the user compared. Otherwise nothing
+    /// is remembered and the number it gives now is returned.
     pub fn confirm_identity(
         &mut self,
         secrets: &dyn SecretStore,
         user_id: Uuid,
-    ) -> Result<(), SyncError> {
-        let current = self
-            .remote()?
-            .fetch_identity(user_id)?
-            .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
-        self.pin(secrets, user_id, current)
+        shown: &str,
+    ) -> Result<Option<String>, SyncError> {
+        let (theirs, number) = self.identity_with_number(secrets, user_id)?;
+        if number != shown {
+            return Ok(Some(number));
+        }
+        self.pin(secrets, user_id, theirs)?;
+        Ok(None)
     }
 
     /// The safety number between this account and `user_id`, from the
@@ -996,16 +1003,24 @@ impl SyncSession {
         secrets: &dyn SecretStore,
         user_id: Uuid,
     ) -> Result<String, SyncError> {
+        Ok(self.identity_with_number(secrets, user_id)?.1)
+    }
+
+    /// The identity the server shows for `user_id` now, and the safety number
+    /// it gives.
+    fn identity_with_number(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<([u8; KEY_LEN], String), SyncError> {
         let keys = self.local_keys(secrets)?;
         let me = self.user_id()?;
         let theirs = self
             .remote()?
             .fetch_identity(user_id)?
             .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
-        Ok(safety_number(
-            (me, &keys.identity.public()),
-            (user_id, &theirs),
-        ))
+        let number = safety_number((me, &keys.identity.public()), (user_id, &theirs));
+        Ok((theirs, number))
     }
 
     /// Checks the key log: it only grew since the head this device last

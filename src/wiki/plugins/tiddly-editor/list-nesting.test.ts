@@ -1,5 +1,6 @@
 import { Editor as TiptapEditor, type JSONContent } from "@tiptap/core";
-import { describe, expect, it } from "vitest";
+import { Fragment } from "@tiptap/pm/model";
+import { describe, expect, it, vi } from "vitest";
 
 import { noteExtensions, serializeEditorContent, SLASH_ITEMS } from "./Editor";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
@@ -176,17 +177,25 @@ describe.each(["wikitext", "Markdown"])("lists in a %s note", (kind) => {
   const table = (...cells: JSONContent[]) => node("table", [node("tableRow", cells)]);
   const para = (text: string) => node("paragraph", [{ type: "text", text }]);
 
-  it.each([
-    ["a list in a cell", () => table(cell(ul("a", "b")), cell(para("d"))), "b", false, "d"],
-    ["a table in a list item", () => ul("a", ["b", table(cell(para("c")), cell(para("d")))]), "c", false, "d"],
-    ["a nested list in a cell", () => table(cell(para("z")), cell(ul(["a", ul("b")]))), "b", true, "z"],
-  ])("leaves Tab to the table for %s", (_name, content, from, shiftKey, to) => {
-    const editor = open(content());
+  it("leaves Tab to the table for a table in a list item", () => {
+    const editor = open(ul("a", ["b", table(cell(para("c")), cell(para("d")))]));
     const before = outline(editor.getJSON());
-    cursor(editor, from);
-    expect(press(editor, "Tab", { shiftKey })).toBe(true);
+    cursor(editor, "c");
+    expect(press(editor, "Tab")).toBe(true);
     expect(outline(editor.getJSON())).toBe(before);
-    expect(editor.state.selection.$from.parent.textContent).toBe(to);
+    expect(editor.state.selection.$from.parent.textContent).toBe("d");
+  });
+
+  it.each([
+    ["a list in a cell", () => table(cell(ul("a", "b")), cell(para("d"))), false],
+    ["a nested list in a cell", () => table(cell(para("z")), cell(ul(["a", ul("b")]))), true],
+  ])("indents and outdents %s", (_name, content, shiftKey) => {
+    const editor = open(content());
+    cursor(editor, "b");
+    const before = outline(editor.getJSON());
+    expect(press(editor, "Tab", { shiftKey })).toBe(true);
+    expect(outline(editor.getJSON())).not.toBe(before);
+    expect(editor.state.selection.$from.parent.textContent).toBe("b");
   });
 
   it.each([
@@ -252,4 +261,32 @@ describe.each(["wikitext", "Markdown"])("lists in a %s note", (kind) => {
       expect(outline(create("- a\n- [x] b\n- c").getJSON())).toBe("ul(a) tl(b) ul(c)");
       expect(save(create("- a\n\n  a2\n\n- [ ] b"))).toContain("a\n\n  a2");
     });
+});
+
+describe("the check for text below a nested list", () => {
+  it("does not walk the items a keystroke left as they were, and still finds new text below a list", () => {
+    const editor = new TiptapEditor({
+      element: document.createElement("div"),
+      extensions: noteExtensions("N", false),
+      content: node("doc", [ul(...Array.from({ length: 200 }, (_, i) => [`a${i}`, ul(`b${i}`)]))]),
+    });
+    const check = editor.state.plugins.find((plugin) =>
+      (plugin as unknown as { key: string }).key.startsWith("textOrder$"),
+    )!;
+    editor.commands.insertContentAt(3, "x");
+    const before = editor.state;
+    const tr = before.tr.insertText("y", 3);
+    const after = before.apply(tr);
+    const walk = vi.spyOn(Fragment.prototype, "nodesBetween");
+    check.spec.appendTransaction!.call(check, [tr], before, after);
+    expect(walk.mock.calls.length).toBeLessThan(200);
+    walk.mockRestore();
+
+    editor.commands.insertContentAt(editor.state.doc.firstChild!.firstChild!.nodeSize, {
+      type: "paragraph",
+      content: [{ type: "text", text: "below" }],
+    });
+    expect(outline(editor.getJSON())).toContain("ul(b0 below)");
+    editor.destroy();
+  });
 });

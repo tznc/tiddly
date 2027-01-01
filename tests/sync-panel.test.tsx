@@ -52,6 +52,19 @@ const renderPanel = (state: SyncDriverState, a = actions(), web?: { accountWikiI
 describe("SyncPanel", () => {
   afterEach(cleanup);
 
+  it("tells a viewer that their changes stay on this device", () => {
+    const lastReport = { pushed: 0, pulled: 0, skipped: 0, rejected: 0, viewOnly: true };
+    renderPanel(withStatus({ linkedWikiId: "w1", pending: 2 }, { lastReport }));
+    expect(screen.getByText("View only: your changes stay on this device.")).toBeTruthy();
+    expect(screen.queryByText(/waiting to upload/)).toBeNull();
+  });
+
+  it("names the file that sync waits for", () => {
+    renderPanel(withStatus({ linkedWikiId: "w1", unreadableFile: "tiddlers/A.tid" }));
+    expect(screen.getByText("Sync waits because tiddlers/A.tid cannot be read.")).toBeTruthy();
+    expect(screen.getByText("Sync paused")).toBeTruthy();
+  });
+
   it("signs in with Google in the browser", async () => {
     const { a, user } = renderPanel(withStatus({ signedIn: false, keysReady: false }));
     expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
@@ -128,6 +141,9 @@ describe("SyncPanel", () => {
     expect(screen.getByText("Recovery key")).toBeTruthy();
     const unlinks = screen.getAllByRole("button", { name: "Unlink" });
     expect(unlinks).toHaveLength(1);
+    await user.click(unlinks[0]);
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(unlinks[0]));
     await user.click(unlinks[0]);
     expect(await screen.findByText(/can no longer read anything written after this/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Unlink device" }));

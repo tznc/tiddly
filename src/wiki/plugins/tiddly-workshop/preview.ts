@@ -9,6 +9,7 @@ import {
   LOG_LEVELS,
   LOG_TEXT_LIMIT,
   type LogLevel,
+  NETWORK_QUERY,
   type RenderMessage,
 } from "./protocol";
 
@@ -68,6 +69,8 @@ export const previewMessage = (
   // The added checks can break code that is fine without them.
   const compiled = guarded.ok ? guarded : compileJsx(draft.source);
   if (!compiled.ok) return { compiled, message: null };
+  // Now, as TiddlyWiki writes a date, so that filters on recent or new notes find the samples.
+  const now = new Date().toISOString().replace(/\D/g, "");
   return {
     compiled,
     message: {
@@ -76,15 +79,15 @@ export const previewMessage = (
       firstLine: CODE_LINE,
       widget: widgetName(draft.slug),
       attributes: draft.attributes ?? "",
-      notes: draft.notes.filter(({ title }) => title.trim()).map((note) => ({ ...note })),
+      notes: draft.notes.filter(({ title }) => title.trim()).map((note) => ({ created: now, modified: now, ...note })),
       ...options,
     },
   };
 };
 
-const frameUrl = () => {
+const frameUrl = (hasNetwork: boolean) => {
   const url = new URL(window.location.href);
-  url.search = `?${FRAME_QUERY}`;
+  url.search = hasNetwork ? `?${FRAME_QUERY}&${NETWORK_QUERY}` : `?${FRAME_QUERY}`;
   url.hash = "";
   return url.href;
 };
@@ -102,7 +105,7 @@ export const useLivePreview = (draft: Draft) => {
   /** Changes to load the frame again from nothing. */
   const [session, setSession] = useState(0);
   /** Why the version on screen must not run in the wiki. */
-  const [failure, setFailure] = useState<"load" | "loop" | null>(null);
+  const [failure, setFailure] = useState<"load" | "loop" | "crash" | null>(null);
   /** The draft the preview last ran to the end. */
   const [shown, setShown] = useState<Draft | null>(null);
   const running = useRef(draft);
@@ -149,6 +152,15 @@ export const useLivePreview = (draft: Draft) => {
     setSession((n) => n + 1);
   }, []);
 
+  /** Never saved: an imported draft must not bring the permission along. */
+  const [hasNetwork, setHasNetwork] = useState(false);
+  const allowNetwork = (allow: boolean) => {
+    if (allow === hasNetwork) return;
+    setHasNetwork(allow);
+    // The frame can only drop its policy by loading again. A paused plugin waits until the user runs it.
+    if (state !== "paused") restart();
+  };
+
   useEffect(() => {
     // The wiki keeps a sandbox's messages away from its other listeners (see preview-preload).
     const onMessage = (event: Event) => {
@@ -166,7 +178,11 @@ export const useLivePreview = (draft: Draft) => {
         answer.current = window.setTimeout(() => markRunning(null), SETTLE_MS);
         setShown(running.current);
       } else if (data?.type === "tiddly:workshop-failed") {
-        if (data.run === run.current) setFailure(data.reason === "loop" ? "loop" : "load");
+        if (data.run !== run.current) return;
+        const { reason } = data;
+        // A stopped loop throws too, so a crash does not replace what is already known.
+        if (reason === "crash") setFailure((known) => known ?? "crash");
+        else setFailure(reason === "loop" ? "loop" : "load");
       } else if (data?.type === "tiddly:workshop-log" && data.run === run.current) {
         // A plugin can send this too, with anything in it.
         const { level, text } = data;
@@ -223,7 +239,9 @@ export const useLivePreview = (draft: Draft) => {
     isShown: shown?.source === source && shown.assets === assets,
     frame,
     onLoad,
-    frameUrl: useMemo(frameUrl, []),
+    frameUrl: useMemo(() => frameUrl(hasNetwork), [hasNetwork]),
+    hasNetwork,
+    allowNetwork,
     session,
     state,
     problem,

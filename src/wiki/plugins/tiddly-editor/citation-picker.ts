@@ -6,7 +6,7 @@
  */
 import { type Editor as TiptapEditor, Extension, type Range } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import { PluginKey, type Transaction } from "@tiptap/pm/state";
+import { type NodeSelection, PluginKey, type Transaction } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
@@ -83,8 +83,10 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
  */
 export const keepCitations = (markdown: string): string =>
   markdown.replace(
-    /\\\[([^\[\]\n]*?-?@[^\[\]\n]*?)\\\](:?)/g,
-    (_match, inner: string, colon: string, offset: number) => {
+    // Code is matched first and left alone: a `\[` there was typed.
+    /\\`|(`+)[^]+?\1|\\\[((?:[^\[\]\n]|\n(?!\n))*?-?@(?:[^\[\]\n]|\n(?!\n))*?)\\\](:?)/g,
+    (match, _ticks, inner: string | undefined, colon: string, offset: number) => {
+      if (inner === undefined) return match;
       const before = markdown.slice(markdown.lastIndexOf("\n", offset) + 1, offset);
       const startsBlock = /^(?:[ \t>]|(?:[-+*]|\d+[.)])[ \t])*$/.test(before);
       return `[${inner.replace(/\\_/g, "_")}]${colon && startsBlock ? "\\" : ""}${colon}`;
@@ -201,6 +203,29 @@ const citeBridge = (): CiteBridge | undefined => {
   }
 };
 
+/** Keeps the first answer of `read`. A failed or empty one is read again the next time. */
+const readOnce = <T>(read: () => Promise<T[]>): (() => Promise<T[]>) => {
+  let answer: Promise<T[]> | null = null;
+  return () =>
+    (answer ??= read().then(
+      (list) => {
+        if (list.length === 0) answer = null;
+        return list;
+      },
+      (error: unknown) => {
+        answer = null;
+        throw error;
+      },
+    ));
+};
+
+/** The bridge for one open menu. With a large `.bib` these two are too slow to read on every key. */
+const heldBridge = (api: CiteBridge): CiteBridge => ({
+  ...api,
+  cite_library: api.cite_library && readOnce(api.cite_library),
+  cite_sources: api.cite_sources && readOnce(api.cite_sources),
+});
+
 /** Menu entries for a query: Zotero search when Zotero answers, the library files otherwise. */
 const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> => {
   const sources = (await api.cite_sources?.().catch(() => [])) ?? [];
@@ -248,11 +273,24 @@ const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, ent
   }
 };
 
-export const createCitationExtension = () =>
-  Extension.create({
+export const createCitationExtension = () => {
+  let held: CiteBridge | null = null;
+  // The next query reads the library again.
+  const forget = () => {
+    held = null;
+  };
+  return Extension.create({
     name: "citationPicker",
+    // A `.bib` or the sources can have changed while the user was elsewhere.
+    onFocus: forget,
     addKeyboardShortcuts() {
-      return { "Mod-Shift-c": () => this.editor.commands.insertContent("[@") };
+      return {
+        "Mod-Shift-c": () => {
+          // The trigger would take a selected outline's place, and all its lines with it.
+          const { node } = this.editor.state.selection as NodeSelection;
+          return node?.type.name === "outlineBlock" || this.editor.commands.insertContent("[@");
+        },
+      };
     },
     addProseMirrorPlugins() {
       const { editor } = this;
@@ -294,9 +332,10 @@ export const createCitationExtension = () =>
               !bracketAhead(transaction.doc, range.to)
             );
           },
-          items: ({ query }) => searchEntries(citeBridge() ?? {}, partQuery(query) ?? ""),
+          items: ({ query }) => searchEntries((held ??= heldBridge(citeBridge() ?? {})), partQuery(query) ?? ""),
           command: ({ editor, range, props }) => {
-            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props);
+            // "Use Zotero" changes the sources.
+            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props).finally(forget);
           },
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -338,6 +377,7 @@ export const createCitationExtension = () =>
               draw();
             };
             return {
+              onBeforeStart: forget,
               onStart: (props) => {
                 // The search can answer after the menu already closed.
                 if (!pluginKey.getState(editor.state)?.active) return;
@@ -371,6 +411,7 @@ export const createCitationExtension = () =>
                 root?.remove();
                 root = null;
                 current = null;
+                forget();
               },
             };
           },
@@ -378,3 +419,4 @@ export const createCitationExtension = () =>
       ];
     },
   });
+};

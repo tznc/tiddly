@@ -22,6 +22,10 @@ pub struct Hlc {
     pub device: Uuid,
 }
 
+/// The start of the year 10000. No honest clock is past it, and a clock that
+/// follows a change near `u64::MAX` could not move on.
+pub const MAX_WALL_MS: u64 = 253_402_300_800_000;
+
 pub struct HlcClock {
     last: Hlc,
 }
@@ -53,9 +57,20 @@ impl HlcClock {
             self.last.wall_ms = wall_ms;
             self.last.counter = 0;
         } else {
-            self.last.counter += 1;
+            self.tick(self.last.counter);
         }
         self.last
+    }
+
+    /// Sets the counter after `counter`, or moves on a millisecond when it is full.
+    fn tick(&mut self, counter: u32) {
+        match counter.checked_add(1) {
+            Some(next) => self.last.counter = next,
+            None => {
+                self.last.wall_ms = self.last.wall_ms.saturating_add(1);
+                self.last.counter = 0;
+            }
+        }
     }
 
     /// Moves the clock past a remote timestamp, so later local changes order
@@ -63,13 +78,16 @@ impl HlcClock {
     pub fn observe(&mut self, remote: Hlc, wall_ms: u64) {
         let wall = wall_ms.max(self.last.wall_ms).max(remote.wall_ms);
         let counter = match (wall == self.last.wall_ms, wall == remote.wall_ms) {
-            (true, true) => self.last.counter.max(remote.counter) + 1,
-            (true, false) => self.last.counter + 1,
-            (false, true) => remote.counter + 1,
-            (false, false) => 0,
+            (true, true) => Some(self.last.counter.max(remote.counter)),
+            (true, false) => Some(self.last.counter),
+            (false, true) => Some(remote.counter),
+            (false, false) => None,
         };
         self.last.wall_ms = wall;
-        self.last.counter = counter;
+        match counter {
+            Some(counter) => self.tick(counter),
+            None => self.last.counter = 0,
+        }
     }
 }
 
@@ -101,6 +119,10 @@ pub enum Op {
         /// asset storage as UTF-8. Older versions ignore it and keep their text.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text_asset: Option<AssetRef>,
+        /// The Trash entries that changed (`sync::trash`). Older versions ignore them and
+        /// take the whole text.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        entries: BTreeMap<String, Option<String>>,
     },
     Delete,
 }
@@ -143,8 +165,8 @@ impl Change {
 }
 
 /// Fields kept on this device only: `title` is the identity, `revision` and
-/// `bag` are syncadaptor bookkeeping.
-const LOCAL_FIELDS: [&str; 3] = ["title", "revision", "bag"];
+/// `bag` are syncadaptor bookkeeping, and `org-path` is where the file is here.
+const LOCAL_FIELDS: [&str; 4] = ["title", "revision", "bag", "org-path"];
 
 fn is_synced_field(name: &str) -> bool {
     !LOCAL_FIELDS.contains(&name)

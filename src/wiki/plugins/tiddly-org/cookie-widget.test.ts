@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { buildSync } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -45,8 +46,18 @@ describe("org-cookie widget and [/] [%] rule", () => {
     tw.preloadTiddlers = [
       moduleTiddler("index.ts", "$:/plugins/tiddly-org/org.js", "widget"),
       moduleTiddler("cookie-rule.ts", "$:/plugins/tiddly-org/cookie-rule.js", "wikirule"),
+      ...["renderWikiText", "renderWikiTextPragma"].map((name) => {
+        const file = path.join(__dirname, `../../template/tiddlers/$__config_markdown_${name}.tid`);
+        const [header, text] = readFileSync(file, "utf8").split(/\n\n/, 2);
+        return { title: header.replace(/^title: /, "").trim(), text: text.trim() };
+      }),
     ];
-    tw.boot.argv = ["--version"];
+    const chip = readFileSync(
+      path.join(__dirname, "../../template/tiddlers/$__plugins_tiddly-org_ui_TaskProgress.tid"),
+      "utf8",
+    );
+    tw.preloadTiddlers.push({ title: "$:/plugins/tiddly-org/ui/TaskProgress", text: chip.split("\n\n")[1].trim() });
+    tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
     await new Promise<void>((resolve) => tw.boot.boot(resolve));
     for (const fields of [
       {
@@ -72,6 +83,12 @@ describe("org-cookie widget and [/] [%] rule", () => {
     expect(html("<$org-cookie/>", PROJECT)).toContain(">[33%]</span>");
   });
 
+  it("says what the count beside a note's title counts", () => {
+    const chip = (title: string) => html('<$transclude $tiddler="$:/plugins/tiddly-org/ui/TaskProgress"/>', title);
+    expect(chip("Groceries")).toContain('title="2 of 5 tasks done">2/5 done</span>');
+    expect(chip(PROJECT)).toContain('title="1 of 3 tasks done">33% done</span>');
+  });
+
   it("renders nothing when there is nothing to count", () => {
     expect(html("<$org-cookie/>", "Plain")).not.toContain("<span");
   });
@@ -80,6 +97,14 @@ describe("org-cookie widget and [/] [%] rule", () => {
     expect(html("Done so far: [/] or [%]", "Groceries")).toBe(
       '<p>Done so far: <span class="tiddly-org-cookie">[2/5]</span> or <span class="tiddly-org-cookie">[40%]</span></p>',
     );
+  });
+
+  it("fills cookies in Markdown notes, but not inside code", () => {
+    const out = tw.wiki.renderText("text/html", "text/x-markdown", "Done: [/] `[%]`", {
+      variables: { currentTiddler: "Groceries" },
+    });
+    expect(out).toContain('Done: <span class="tiddly-org-cookie">[2/5]</span>');
+    expect(out).toContain(">[%]</code>");
   });
 
   it("leaves other bracketed text and links alone", () => {
