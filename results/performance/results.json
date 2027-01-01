@@ -857,7 +857,7 @@
         "On main too: on a phone, a tap outside the dashboard menu can tick the task under it",
         "Not checked in WebKit"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "lazy-files": {
       "findings": [
@@ -973,7 +973,7 @@
         "When a list line becomes a card on a cancelled reload, the editor opens again: keys in the next 0.1 s are lost, the cursor goes to the end and the editor's own undo starts again",
         "A description saved and then replaced by another writer keeps the other writer's text on close; main wrote the older text back"
       ],
-      "state": "draft"
+      "state": "merged"
     },
     "search-cache": {
       "findings": [
@@ -1094,7 +1094,7 @@
     "save-notice-bar": {
       "confirmed": true,
       "review": "passed after one fix (#1491): the unsaved notice of #1449 as one line in the standard bar",
-      "state": "draft"
+      "state": "merged"
     },
     "steady-tests": {
       "confirmed": true,
