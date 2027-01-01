@@ -605,18 +605,24 @@ function keepActionsWhilePicking(manager: InboxManager, container: HTMLElement, 
 /** A redraw replaces the buttons, so one between press and release would lose the click. */
 function holdRedrawsWhilePressed(manager: InboxManager, container: HTMLElement): void {
   // A press that opens the context menu may never send pointerup.
-  const ends = ["pointerup", "pointercancel", "contextmenu"];
-  const release = () => {
+  const ends = ["pointerup", "pointercancel", "contextmenu", "keyup", "blur"];
+  const release = (event: Event) => {
+    // Each element's own blur passes here too.
+    if (event.type === "blur" && event.target !== window) return;
     for (const type of ends) window.removeEventListener(type, release, true);
-    // The click comes right after pointerup.
+    // The click comes right after pointerup or keyup.
     setTimeout(() => {
       manager.pressed = false;
       if (manager.redrawHeld && container.isConnected) manager.rerender(container);
     });
   };
-  container.addEventListener("pointerdown", () => {
+  const press = () => {
     manager.pressed = true;
     for (const type of ends) window.addEventListener(type, release, true);
+  };
+  container.addEventListener("pointerdown", press);
+  container.addEventListener("keydown", (event) => {
+    if (event.key === " ") press();
   });
 }
 
