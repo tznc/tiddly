@@ -301,3 +301,24 @@ fn set_wiki_metadata_posts_hex_ciphertext() {
         serde_json::json!({ "p_wiki_id": id, "p_key_version": 3, "p_ciphertext": "\\xdead" })
     );
 }
+
+#[test]
+fn a_failed_invite_sender_lookup_keeps_the_invites() {
+    let invite = |id: u128, accepted| {
+        serde_json::json!({ "id": Uuid::from_u128(id), "wiki_id": Uuid::from_u128(9),
+            "role": "editor", "invited_by_email": "o@x.test", "accepted": accepted })
+    };
+    let invites = serde_json::json!([invite(1, false), invite(2, true), invite(3, true)]);
+    let (remote, http) = fake_remote(reply(200, &invites.to_string()));
+    http.responses
+        .lock()
+        .unwrap()
+        .extend([reply(500, ""), reply(200, "nonsense")]);
+
+    let found = remote.fetch_my_invites().unwrap();
+
+    assert_eq!(found.len(), 3);
+    assert!(found.iter().all(|invite| invite.invited_by.is_none()));
+    // Nothing is asked about the invite that is not accepted.
+    assert_eq!(http.requests.lock().unwrap().len(), 3);
+}
