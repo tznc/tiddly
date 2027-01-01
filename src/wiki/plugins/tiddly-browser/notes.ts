@@ -65,7 +65,7 @@ const noteTitle = (pageTitle: string): string => {
     .replace(/([!#])\1+/g, "$1")
     .replace(/\s+/g, " ")
     .trim()
-    .replace(/^\$:\//, "")
+    .replace(/^(\$:\/\s*)+/, "")
     .slice(0, 100);
   const title = trimHalves(cleaned).trimEnd() || "Web page";
   // TiddlyWiki's syncer keeps a plain object by title, and never saves a note named `constructor` or `__proto__`.
