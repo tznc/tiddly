@@ -664,6 +664,7 @@ export interface SyncStatus {
 export interface SyncReport {
   pushed: number;
   pulled: number;
+  copied: number;
   /** Server rows that could not be decrypted, recorded and skipped. */
   skipped: number;
   /** Local changes too large to upload, kept on this device. */

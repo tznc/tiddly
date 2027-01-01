@@ -241,6 +241,8 @@ pub trait Remote {
 pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
+    /// Saved copies written in this round.
+    pub copied: usize,
     /// Rows that failed authentication or did not parse, recorded and skipped.
     pub skipped: usize,
     /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
@@ -275,6 +277,9 @@ pub trait LocalSide {
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError>;
     /// Records a row that cannot be opened and moves the cursor past it.
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
+    /// Writes and queues the [`local::saved_copies`], once all rows are applied.
+    /// Returns how many it made.
+    fn keep_saved_copies(&mut self) -> Result<usize, SyncError>;
     /// Whether an older version may have left notes of this wiki unqueued.
     fn needs_backfill(&mut self) -> Result<bool, SyncError>;
     /// Called when it does and a member who may write has pulled every row.
@@ -389,8 +394,10 @@ pub fn run_round(
         report.pulled += opened.len();
         if rows.len() < limit {
             report.window_closed = remote.window_closed(crypto.wiki_id)?;
-            // A closed window hides rows, so this was not a full pull.
+            // A closed window hides rows, so this was not a full pull. A viewer gets
+            // the copies from the editors.
             if !report.view_only && !report.window_closed {
+                report.copied = local.keep_saved_copies()?;
                 // The round's writes are done, so its report must still get out.
                 if let Err(error) = repair(local, remote, crypto) {
                     log::warn!("sync: repair failed, the next round retries: {error:?}");
@@ -792,6 +799,21 @@ impl LocalSide for ConnLocal<'_> {
             sync_id,
             reason,
         )?)
+    }
+
+    fn keep_saved_copies(&mut self) -> Result<usize, SyncError> {
+        let mut made = 0;
+        for (title, copies) in local::saved_copies(self.conn, self.wiki_root)? {
+            store::atomic(self.conn, |conn| {
+                for change in &copies {
+                    (self.apply)(change).map_err(|e| format!("{e:?}"))?;
+                    store::record_local(conn, self.wiki_root, change)?;
+                }
+                text::clear_copy_pending(conn, self.wiki_root, &title)
+            })?;
+            made += copies.len();
+        }
+        Ok(made)
     }
 }
 

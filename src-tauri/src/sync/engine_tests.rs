@@ -215,7 +215,8 @@ fn two_devices_converge_through_the_remote() {
         assert_eq!(device.text("Note"), Some("from b, later"));
         assert_eq!(device.text("Other"), Some("x"));
     }
-    assert!(store::outbox(&a.conn, ROOT, 10).unwrap().is_empty());
+    // The saved copy of "from a", for the next round.
+    assert_eq!(store::outbox(&a.conn, ROOT, 10).unwrap().len(), 1);
     assert_eq!(store::cursor(&a.conn, ROOT).unwrap(), 3);
 }
 
@@ -336,6 +337,9 @@ impl LocalSide for Recorder<'_> {
             sync_id,
             reason,
         )?)
+    }
+    fn keep_saved_copies(&mut self) -> Result<usize, SyncError> {
+        Ok(0)
     }
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
         self.log.borrow_mut().push("apply");
@@ -917,4 +921,151 @@ fn random_edits_on_three_devices_always_converge() {
         assert_eq!(a.disk, b.disk, "seed {seed}: {log:?}");
         assert_eq!(b.disk, c.disk, "seed {seed}: {log:?}");
     }
+}
+
+/// The texts of the saved copies of `title` on a device.
+fn copies<'a>(device: &'a Device, title: &str) -> Vec<&'a str> {
+    let prefix = format!("{title} (saved copy ");
+    let titles = device.disk.keys().filter(|t| t.starts_with(&prefix));
+    titles.filter_map(|t| device.text(t)).collect()
+}
+
+fn sync_all(devices: &mut [Device; 3], order: [usize; 3], remote: &FakeRemote, key: &WikiCrypto) {
+    for _ in 0..3 {
+        for i in order {
+            devices[i].sync(remote, key).unwrap();
+        }
+    }
+    assert_eq!(devices[0].disk, devices[1].disk, "order {order:?}");
+    assert_eq!(devices[1].disk, devices[2].disk, "order {order:?}");
+}
+
+#[test]
+fn both_notes_stay_when_two_devices_create_the_same_title() {
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let key = wiki_key();
+    for order in orders {
+        let remote = FakeRemote::default();
+        let mut devices = [Device::new(), Device::new(), Device::new()];
+        devices[0].save("2026-12-26", "morning notes written on the laptop\n", 10);
+        devices[1].save("2026-12-26", "phone call notes\n", 20);
+        sync_all(&mut devices, order, &remote, &key);
+        for device in &devices {
+            assert_eq!(device.text("2026-12-26"), Some("phone call notes\n"));
+            let lost = ["morning notes written on the laptop\n"];
+            assert_eq!(copies(device, "2026-12-26"), lost);
+            assert_eq!(device.disk.len(), 2);
+        }
+
+        devices[0].save("2026-12-26", "phone call notes\nand more\n", 30);
+        sync_all(&mut devices, order, &remote, &key);
+        assert_eq!(devices[2].disk.len(), 2);
+    }
+}
+
+#[test]
+fn a_deleted_saved_copy_stays_deleted() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "one", 10);
+    b.save("Note", "two", 20);
+    settle(&mut a, &mut b, &remote, &key);
+    let copy = a
+        .disk
+        .keys()
+        .find(|t| t.contains("saved copy"))
+        .unwrap()
+        .clone();
+
+    a.delete(&copy, 30);
+    settle(&mut a, &mut b, &remote, &key);
+    assert_eq!(b.disk.len(), 1);
+}
+
+#[test]
+fn no_copy_is_kept_of_a_blank_equal_or_system_text() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    for (title, first, second) in [
+        ("Blank", "  \n", "text"),
+        ("Equal", "same", "same"),
+        ("Spaces", "one two\n", "one  two"),
+        ("$:/SiteTitle", "Mine", "Yours"),
+    ] {
+        let (mut a, mut b) = (Device::new(), Device::new());
+        a.save(title, first, 10);
+        b.save(title, second, 20);
+        settle(&mut a, &mut b, &remote, &key);
+        assert!(a.disk.keys().all(|t| !t.contains("saved copy")), "{title}");
+    }
+}
+
+#[test]
+fn a_copy_is_kept_when_only_the_shown_text_is_blank() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "text", 10);
+    b.save("Note", " ", 20);
+    settle(&mut a, &mut b, &remote, &key);
+    assert_eq!(copies(&a, "Note"), ["text"]);
+}
+
+#[test]
+fn a_round_does_not_reread_a_note_whose_history_did_not_change() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "one", 10);
+    b.save("Note", "two", 20);
+    settle(&mut a, &mut b, &remote, &key);
+    a.sync(&remote, &key).unwrap();
+    // Reading the history now fails.
+    a.conn
+        .execute(
+            "UPDATE sync_text_histories SET snapshot = x'00' WHERE title = 'Note'",
+            [],
+        )
+        .unwrap();
+    a.sync(&remote, &key).unwrap();
+}
+
+#[test]
+fn an_existing_database_gets_one_full_look() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let mut a = Device::new();
+    for (text, wall_ms) in [("one", 10), ("two", 20)] {
+        let mut b = Device::new();
+        b.save("Note", text, wall_ms);
+        for (_, change) in store::outbox(&b.conn, ROOT, 10).unwrap() {
+            local::merge_remote(&a.conn, ROOT, &change, None).unwrap();
+        }
+    }
+    a.conn
+        .execute_batch("DROP TABLE IF EXISTS sync_copy_pending")
+        .unwrap();
+    local::init_schema(&a.conn).unwrap();
+    a.sync(&remote, &key).unwrap();
+    assert_eq!(copies(&a, "Note"), ["one"]);
+}
+
+#[test]
+fn no_copy_is_made_while_the_window_is_closed() {
+    let (remote, key) = (FakeRemote::default(), wiki_key());
+    let mut a = Device::new();
+    for (text, wall_ms) in [("one", 10), ("two", 20)] {
+        let mut b = Device::new();
+        b.save("Note", text, wall_ms);
+        for (_, change) in store::outbox(&b.conn, ROOT, 10).unwrap() {
+            local::merge_remote(&a.conn, ROOT, &change, None).unwrap();
+        }
+    }
+    remote.hidden.set(true);
+    assert_eq!(a.sync(&remote, &key).unwrap().copied, 0);
+    remote.hidden.set(false);
+    assert_eq!(a.sync(&remote, &key).unwrap().copied, 1);
 }

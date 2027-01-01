@@ -11,12 +11,12 @@ use super::{
     org, outside_copies, tw_timestamp_now, AppCore, AppResult, DiskStamp, StoredTiddler,
     WikiFormat, WikiStore,
 };
-use crate::sync::change::Change;
+use crate::sync::change::{Change, Op};
 use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
 #[cfg(test)]
 use crate::sync::engine::{run_round, Remote, SyncReport};
 use crate::sync::local::{self, Merge};
-use crate::sync::{store, trash};
+use crate::sync::{store, text, trash};
 use crate::{graph, history, rag, TwFields};
 use uuid::Uuid;
 
@@ -377,6 +377,9 @@ impl LocalSide for CoreLocal<'_> {
     fn settle(&mut self, changes: &[Change]) -> Result<(), SyncError> {
         self.with(|wiki| wiki.settle(changes))
     }
+    fn keep_saved_copies(&mut self) -> Result<usize, SyncError> {
+        self.with(|wiki| wiki.keep_saved_copies())
+    }
 }
 
 /// The local steps of a round against one linked wiki: its store and the sync
@@ -499,6 +502,41 @@ impl LocalSide for WikiLocal<'_> {
         }
         store.unchecked = None;
         Ok(())
+    }
+
+    fn keep_saved_copies(&mut self) -> Result<usize, SyncError> {
+        let mut made = 0;
+        for (of, mut copies) in local::saved_copies(self.conn, &self.wiki_root)? {
+            let note = self.store.get_tiddler(&of).ok();
+            let kind = note.and_then(|fields| fields.get("type").cloned());
+            for change in &mut copies {
+                if let (Op::Put { fields, .. }, Some(kind)) = (&mut change.op, &kind) {
+                    fields.insert("type".into(), Some(kind.clone()));
+                }
+            }
+            let merges = store::atomic(self.conn, |conn| {
+                let mut merges = Vec::new();
+                for change in &copies {
+                    merges.push(self.store.apply_remote_change(conn, change)?);
+                    store::record_local(conn, &self.wiki_root, change)?;
+                }
+                text::clear_copy_pending(conn, &self.wiki_root, &of)?;
+                Ok(merges)
+            })?;
+            for (change, merge) in copies.iter().zip(&merges) {
+                reindex(
+                    self.conn,
+                    self.store,
+                    &self.wiki_root,
+                    &change.title,
+                    merge,
+                    None,
+                    "",
+                );
+            }
+            made += copies.len();
+        }
+        Ok(made)
     }
 }
 
@@ -1354,6 +1392,60 @@ mod round_tests {
         );
     }
     #[test]
+    fn a_round_writes_a_saved_copy_of_a_note_that_another_device_also_created() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let tid = std::path::Path::new(&root).join("tiddlers/Day.tid");
+        std::fs::write(tid, "title: Day\ntype: text/x-markdown\n\nlaptop notes").unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        other_device_saves(
+            &other_device(crypto.wiki_id),
+            &remote,
+            &crypto,
+            "Day",
+            "phone",
+        );
+
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        let mut titles = store.tiddlers.keys();
+        let copy = titles.find(|title| title.starts_with("Day (saved copy "));
+        let copy = store.get_tiddler(copy.unwrap()).unwrap();
+        assert_eq!(copy["text"], "laptop notes");
+        assert_eq!(copy["type"], "text/x-markdown");
+        assert_eq!(store.get_tiddler("Day").unwrap()["text"], "phone");
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!((report.pushed, report.pulled), (1, 1));
+    }
+
+    #[test]
+    fn a_saved_copy_that_cannot_be_queued_is_made_by_a_later_round() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let tid = std::path::Path::new(&root).join("tiddlers/Day.tid");
+        std::fs::write(tid, "title: Day\n\nlaptop notes").unwrap();
+        core.reload_and_record_external_edits(LABEL).unwrap();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "Day", "phone");
+        let conn = core.connection().unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON sync_outbox
+             BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+        .unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto)
+            .unwrap_err();
+        conn.execute_batch("DROP TRIGGER full").unwrap();
+
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!((report.pulled, report.copied), (0, 1));
+        assert_eq!(store::outbox(&conn, &root, 10).unwrap().len(), 1);
+    }
+
+    #[test]
     fn a_link_cut_short_queues_nothing_and_the_next_one_queues_every_note() {
         let (_temp, mut core, root, crypto) = setup();
         let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
@@ -1519,11 +1611,17 @@ mod round_tests {
 
         core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
         other_device_saves(&phone, &remote, &crypto, "Also On Phone", "phone wins");
-        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.copied, 1);
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 1);
         let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
         assert_eq!(report.pushed, 0);
 
         let notes = replay(&remote, &crypto);
+        let mut copies = notes.keys().filter(|title| title.contains("(saved copy"));
+        assert_eq!(notes[copies.next().unwrap()]["text"], "stale");
+        assert_eq!(copies.next(), None);
         assert!(!notes.contains_key("Gone"));
         assert_eq!(notes["Newer"]["text"], "from phone");
         assert_eq!(notes["Missed"]["text"], "stale");

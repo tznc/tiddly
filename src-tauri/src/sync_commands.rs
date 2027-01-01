@@ -654,6 +654,9 @@ impl LocalSide for HostLocal<'_> {
     fn settle(&mut self, changes: &[Change]) -> Result<(), SyncError> {
         self.with(|c| c.settle(changes))
     }
+    fn keep_saved_copies(&mut self) -> Result<usize, SyncError> {
+        self.with(|c| c.keep_saved_copies())
+    }
 }
 
 #[cfg(test)]

@@ -547,6 +547,47 @@ fn has_clocks(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<bo
     .map_err(|e| e.to_string())
 }
 
+/// Each title to look at, with a change for each saved copy of it that is still
+/// to be made. The caller writes and queues them and clears the title in one
+/// transaction. A copy keeps a text that another note of the same title hides.
+/// Its title and text come from that text alone, so each device makes the same
+/// copy. A copy that was deleted stays deleted.
+pub fn saved_copies(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<(String, Vec<Change>)>> {
+    let mut pending = Vec::new();
+    for title in text::copy_pending(conn, wiki_root)? {
+        let floor = store::text_floor(conn, wiki_root, &title)?;
+        let hidden = if title.starts_with("$:/") {
+            Vec::new()
+        } else {
+            text::hidden_texts(conn, wiki_root, &title, floor)?
+        };
+        let mut copies = Vec::new();
+        for (lost, hlc) in hidden {
+            let hash = Sha256::digest(lost.as_bytes());
+            let id = u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]);
+            let copy = format!("{title} (saved copy {id:08x})");
+            if store::is_known(conn, wiki_root, &copy)? {
+                continue;
+            }
+            let op = Op::Put {
+                fields: BTreeMap::new(),
+                text: Some(text::first_update(&lost)?),
+                asset: None,
+                text_asset: None,
+                entries: Entries::new(),
+            };
+            let change = Change {
+                title: copy,
+                hlc,
+                op,
+            };
+            copies.push(change);
+        }
+        pending.push((title, copies));
+    }
+    Ok(pending)
+}
+
 /// What to do on disk after merging a remote change.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Merge {

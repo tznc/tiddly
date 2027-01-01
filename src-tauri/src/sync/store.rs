@@ -364,6 +364,11 @@ pub fn trash_clocks(conn: &Connection, wiki_root: &str) -> StoreResult<BTreeMap<
         .collect())
 }
 
+/// Whether the tiddler was ever synced, also if it was deleted since.
+pub fn is_known(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<bool> {
+    Ok(!field_clocks(conn, wiki_root, title)?.is_empty())
+}
+
 /// The last delete or whole-value write of the tiddler's text. Text histories
 /// show only when they have a newer edit.
 pub fn text_floor(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<Option<Hlc>> {
