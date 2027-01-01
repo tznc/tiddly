@@ -59,6 +59,7 @@ const task = (...content: JSONContent[]) => ({ ...node("taskItem", ...content), 
 const tasks = (...items: JSONContent[]) => node("taskList", ...items);
 const quote = (...content: JSONContent[]) => node("blockquote", ...content);
 const code = (value: string) => node("codeBlock", text(value));
+const loose = (list: JSONContent): JSONContent => ({ ...list, attrs: { tight: false } });
 
 const CASES: [string, JSONContent[], JSONContent[]?][] = [
   ["bold later in a quote", [quote(p("one"), p(text("B", "bold")))]],
@@ -99,6 +100,19 @@ const CASES: [string, JSONContent[], JSONContent[]?][] = [
   ["an empty task", [tasks(task(p()))], [ul(li(p("[ ]")))]],
   ["an empty task with a list in it", [tasks(task(p(), ul(li(p("child")))))], [ul(li(p("[ ]"), ul(li(p("child")))))]],
   ["an empty item with a list in it", [ul(li(p(), ul(li(p("child")))))]],
+  ["an empty first line above a second line", [loose(ul(li(p(), p("b")), li(p("d"))))]],
+  ["an empty first line above a second line, numbered", [loose(ol(li(p("a")), li(p(), p("b"))))]],
+  ["an empty first line above a second line, in a task", [tasks(task(p(), p("b")))], [ul(li(p("[ ]"), p("b")))]],
+  ["an empty first line above a second line, nested", [loose(ul(li(p("a"), loose(ul(li(p(), p("b")))))))]],
+  ["an empty first line above a second line, in a quote", [quote(loose(ul(li(p(), p("b")))))]],
+  ["an empty first line above a code block", [ul(li(p(), code("x")))]],
+  ["an empty first line above a list, loose", [loose(ul(li(p("a")), li(p(), ul(li(p("c"))))))]],
+  ["an empty first line above a list, loose and numbered", [loose(ol(li(p(), ul(li(p("c")))), li(p("d"))))]],
+  [
+    "an empty first line above a list, loose tasks",
+    [loose(tasks(task(p(), tasks(task(p("c")))), task(p("d"))))],
+    [loose(ul(li(p("[ ]"), ul(li(p("[ ] c")))), li(p("[ ] d"))))],
+  ],
   ["two bullet lists", [ul(li(p("a"))), ul(li(p("b"))), ul(li(p("c")))]],
   ["two numbered lists", [ol(li(p("a"))), ol(li(p("b")))]],
   ["two task lists", [tasks(task(p("a"))), tasks(task(p("b")))], [ul(li(p("[ ] a"))), ul(li(p("[ ] b")))]],
@@ -142,6 +156,16 @@ function expectReadsBack(editor: Editor, shown?: JSONContent[]) {
 
 /** @vitest-environment jsdom */
 describe("a Markdown note saved from the editor", () => {
+  it("keeps the second line of an item whose first line holds only a line break", () => {
+    const editor = open({ type: "doc", content: [ul(li(p(br), p("b")))] });
+    expect(shape(open(save(editor)).getJSON())).toEqual(shape(node("doc", ul(li(p(), p("b"))))));
+  });
+
+  it("keeps a task whose only text is a space as a task", () => {
+    const editor = open({ type: "doc", content: [tasks(task(p("a")), task(p(" ")))] });
+    expect(shape(open(save(editor)).getJSON())).toEqual(shape(node("doc", tasks(task(p("a")), task(p())))));
+  });
+
   it.each(CASES)("reads back the same: %s", (_name, content, shown) => {
     expectReadsBack(open({ type: "doc", content }), shown);
   });
