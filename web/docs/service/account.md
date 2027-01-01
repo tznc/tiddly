@@ -4,7 +4,7 @@ description: Sign in to Tiddly desktop, manage your plan and billing on tiddly.a
 
 # Manage your Tiddly service account
 
-You can work on local wiki folders without signing in. In a desktop build with hosted services, open **File → Sync…** to manage the account used for private sync.
+You can work on local wiki folders without signing in. In a desktop build with hosted services, open **File → Sync…** to manage the account used for private sync. **File → Settings… → Account** also signs you in and out, and lists your cloud wikis.
 
 ## Confirm sign-in
 

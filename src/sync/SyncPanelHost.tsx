@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { toast } from "sonner";
 
 import {
   syncApproveLink,
@@ -12,7 +13,6 @@ import {
   syncRequestLink,
   syncRestoreKeys,
   syncSetupKeys,
-  syncSignOut,
   syncUnlinkDevice,
   webMoveToAccount,
   collabAcceptInvite,
@@ -23,7 +23,8 @@ import { supabase } from "./auth";
 import { removeBrowserWiki } from "../web/browser-wikis";
 import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
 import { onWikiMessage } from "../wiki/plugins/lib/messages";
-import { completeSignIn, startGoogleSignIn } from "./oauth";
+import { signInWithGoogle, signOut } from "./account";
+import { completeSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
 
@@ -77,6 +78,19 @@ export const SyncPanelHost = () => {
     };
   }, []);
 
+  // Rename wiki… in the wiki switcher: the account's list of wikis shows the new name too.
+  const linkedWikiId = sync?.state.status?.signedIn ? sync.state.status.linkedWikiId : null;
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !linkedWikiId) return;
+    return onWikiMessage(({ type, name }) => {
+      if (type !== "tiddly:wiki-renamed" || typeof name !== "string") return;
+      void client.rpc("set_wiki_name", { p_wiki_id: linkedWikiId, p_name: name }).then(({ error }) => {
+        if (error) toast.error("The new name could not be saved to your account.");
+      });
+    });
+  }, [linkedWikiId]);
+
   if (!sync || !supabase) return null;
   const { driver, state } = sync;
   const client = supabase;
@@ -95,10 +109,7 @@ export const SyncPanelHost = () => {
   };
 
   const actions: SyncPanelActions = {
-    signInWithGoogle: () =>
-      isWeb
-        ? startGoogleSignIn(client, async (url) => window.location.assign(url), window.location.href)
-        : startGoogleSignIn(client, openUrl),
+    signInWithGoogle: () => signInWithGoogle(client),
     setupKeys: () => command(syncSetupKeys),
     restoreKeys: (recoveryKey) => command(() => syncRestoreKeys(recoveryKey)),
     requestLink: syncRequestLink,
@@ -137,12 +148,7 @@ export const SyncPanelHost = () => {
       if (isWeb) window.open(`/${page}/`, "_blank", "noopener");
       else await openUrl(`https://tiddly.app/${page}/`);
     },
-    signOut: async () => {
-      // Wipe the key first: a failed server sign-out must not leave it behind.
-      await syncSignOut();
-      const { error } = await client.auth.signOut();
-      if (error) throw error;
-    },
+    signOut: () => signOut(client),
   };
 
   const web = isWeb ? { accountWikiId: isAccountWiki(openedWiki.id) ? openedWiki.id : null } : undefined;

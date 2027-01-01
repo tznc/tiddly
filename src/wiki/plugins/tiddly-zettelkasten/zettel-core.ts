@@ -114,11 +114,9 @@ export type ZettelWiki = {
 /** All Zettel-tagged, non-draft titles, most-recently created/modified first. */
 export function listZettelTitles(wiki: ZettelWiki): string[] {
   const candidates = wiki.filterTiddlers(`[tag[${ZETTEL_TAG}]!has[draft.of]]`);
-  return [...candidates].sort((a, b) => {
-    const af = wiki.getTiddler(a)?.fields ?? {};
-    const bf = wiki.getTiddler(b)?.fields ?? {};
-    return createdOrModifiedKey(bf).localeCompare(createdOrModifiedKey(af)) || a.localeCompare(b);
-  });
+  // One key for each title: making one inside the comparison is slow on a large collection.
+  const keys = new Map(candidates.map((title) => [title, createdOrModifiedKey(wiki.getTiddler(title)?.fields ?? {})]));
+  return [...candidates].sort((a, b) => keys.get(b)!.localeCompare(keys.get(a)!) || a.localeCompare(b));
 }
 
 export type ZettelGroups = Record<ZettelType | "untyped", string[]>;

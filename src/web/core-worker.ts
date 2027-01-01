@@ -2,7 +2,7 @@
 import { RELOAD_KEYS, serveCore } from "./core-host";
 import { loadWebCore } from "./load-core";
 import { titleNewWiki } from "./browser-wikis";
-import { deleteWiki, moveBrowserWiki } from "./open-wiki";
+import { deleteWiki, isSaved, moveBrowserWiki, storageKey } from "./open-wiki";
 import { idbStorage, loadSaved, saveWiki } from "./wiki-storage";
 
 // The app's tsconfig has no webworker lib; type the worker scope by hand.
@@ -15,7 +15,7 @@ const scope = self as unknown as Pick<Worker, "postMessage" | "addEventListener"
 const opened = JSON.parse(scope.name) as { base: string; wiki: string; name?: string };
 let wiki = opened.wiki;
 const load = async () => {
-  const fresh = (await loadSaved(wiki)("files")) === undefined;
+  const fresh = !(await isSaved(idbStorage, storageKey(wiki, "files")));
   const core = await loadWebCore(opened.base, loadSaved(wiki));
   if (fresh && opened.name) titleNewWiki(core, opened.name);
   return core;

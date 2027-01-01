@@ -27,9 +27,11 @@ export interface RenderMessage {
 export type FrameMessage =
   | { type: "tiddly:workshop-ready" }
   | { type: "tiddly:workshop-rendered"; run: number }
-  /** The plugin did not load, or has a loop that does not end. It must not run in the wiki. */
-  | { type: "tiddly:workshop-failed"; run: number; reason: "load" | "loop" }
+  /** The plugin did not load, crashed, or has a loop that does not end. It must not run in the wiki. */
+  | { type: "tiddly:workshop-failed"; run: number; reason: "load" | "loop" | "crash" }
   | { type: "tiddly:workshop-log"; run: number; level: LogLevel; text: string };
 
 export const FRAME_QUERY = "workshop=1";
+/** Added when the user allows the preview to use the network. */
+export const NETWORK_QUERY = "network=1";
 export const LOG_TEXT_LIMIT = 2000;

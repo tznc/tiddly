@@ -31,7 +31,10 @@ use crate::sync::engine::{run_round, SyncReport};
 use crate::sync::local;
 use crate::sync::session::{stored_identities, Auth, SecretStore, SyncSession};
 use crate::sync::store as sync_store;
-use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
+use crate::{
+    disabled_config_titles, graph, tw_timestamp_now, SharedAppState, TwFields, WikiSummary,
+    DEFAULT_RECIPE,
+};
 
 const WIKI_ID: &str = "web";
 /// The browser-only wiki at /web/: kept in IndexedDB, never in an account or
@@ -43,6 +46,14 @@ const WELCOME_TEXT: &str = "Welcome to Tiddly.\n\nThis wiki is kept in this brow
 Use Save to account to keep it safe and open it on your other devices.";
 const SITE_TITLE: &str = "$:/SiteTitle";
 const PLATFORM: &str = "web";
+/// Commands that change no note, so the graph index stays good. Any other command drops it.
+const KEEPS_NOTES: [&str; 5] = [
+    "graph_network",
+    "graph_node_detail",
+    "sync_status",
+    "tw_get_skinny_tiddlers",
+    "tw_get_tiddler",
+];
 
 pub struct WebCore {
     store: WikiStore,
@@ -55,6 +66,17 @@ pub struct WebCore {
     /// The sync bookkeeping (device id, outbox, cursor), as desktop keeps in
     /// its SQLite file. In memory for now.
     db: Connection,
+    /// The index that the Graph view reads, until a command can change a note.
+    graph: Option<Connection>,
+}
+
+/// A file as `export_files` writes it: text, or base64 when it is not UTF-8
+/// (a PDF). Text stays a plain string, as wikis saved before have it.
+#[derive(serde::Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedFile {
+    Text(String),
+    Binary { base64: String },
 }
 
 /// This browser's device keys. They live in memory; the worker saves
@@ -217,12 +239,12 @@ impl WebCore {
     }
 
     /// Reopens a wiki folder that `export_files` saved: JSON `{ "<path under
-    /// the wiki root>": "<file text>" }`.
+    /// the wiki root>": "<file text>" | { "base64": "<bytes>" } }`.
     pub fn from_files(files_json: &str) -> Result<Self, String> {
-        let files: BTreeMap<String, String> = serde_json::from_str(files_json)
+        let files: BTreeMap<String, SavedFile> = serde_json::from_str(files_json)
             .map_err(|error| format!("wiki files are not JSON: {error}"))?;
         let fs = Arc::new(MemFs::default());
-        for (relative, text) in files {
+        for (relative, file) in files {
             let relative = Path::new(&relative);
             if !relative
                 .components()
@@ -234,8 +256,13 @@ impl WebCore {
             if let Some(dir) = path.parent() {
                 fs.create_dir_all(dir).map_err(|error| error.to_string())?;
             }
-            fs.write(&path, text.as_bytes())
-                .map_err(|error| error.to_string())?;
+            let bytes = match file {
+                SavedFile::Text(text) => text.into_bytes(),
+                SavedFile::Binary { base64 } => B64
+                    .decode(base64)
+                    .map_err(|error| format!("{}: {error}", relative.display()))?,
+            };
+            fs.write(&path, &bytes).map_err(|error| error.to_string())?;
         }
         Self::open(fs)
     }
@@ -244,7 +271,7 @@ impl WebCore {
         let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), fs.clone())?;
         let db = Connection::open_in_memory().map_err(|e| e.to_string())?;
         local::init_schema(&db).map_err(|e| e.to_string())?;
-        crate::graph::init_schema(&db)?;
+        graph::init_schema(&db)?;
         crate::history::init_schema(&db)?;
         Ok(Self {
             store,
@@ -253,6 +280,7 @@ impl WebCore {
             secrets: MemSecrets::default(),
             approvals: MemSecrets::default(),
             db,
+            graph: None,
         })
     }
 
@@ -303,13 +331,18 @@ impl WebCore {
     pub fn export_files(&self) -> Result<String, String> {
         let root = Path::new(WIKI_ROOT);
         let mut files = BTreeMap::new();
-        for path in self.fs.walk_files(root, &|_| true) {
-            let text = self
-                .fs
-                .read_to_string(&path)
-                .map_err(|error| error.to_string())?;
+        let (paths, walked) = self.fs.walk_files(root, &|_| true);
+        walked.map_err(|error| error.to_string())?;
+        for path in paths {
+            let bytes = self.fs.read(&path).map_err(|error| error.to_string())?;
+            let file = String::from_utf8(bytes).map_or_else(
+                |error| SavedFile::Binary {
+                    base64: B64.encode(error.as_bytes()),
+                },
+                SavedFile::Text,
+            );
             let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
-            files.insert(relative.to_string_lossy().into_owned(), text);
+            files.insert(relative.to_string_lossy().into_owned(), file);
         }
         serde_json::to_string(&files).map_err(|error| error.to_string())
     }
@@ -359,6 +392,7 @@ impl WebCore {
 
     /// One sync round (push, then pull), as desktop's `sync_now`.
     fn sync_round(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
+        self.store.readable_for_sync()?;
         self.sync.begin_round(wiki_id)?;
         match self.round_with_cached_key(wiki_id) {
             // The key was rotated (a device or member removed): fetch it again, once.
@@ -372,7 +406,7 @@ impl WebCore {
 
     fn round_with_cached_key(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
         let (remote, crypto) = (
-            self.sync.remote()?,
+            self.sync.round_remote(wiki_id)?,
             self.sync.wiki_crypto(&self.secrets, wiki_id)?,
         );
         let wiki_root = self.wiki_root();
@@ -417,6 +451,7 @@ impl WebCore {
             "pending": pending,
             "nextRoundAt": next_round_at.map(|at| at.to_rfc3339()),
             "queuePosition": queue_position,
+            "unreadableFile": self.store.unreadable_file(),
         }))
     }
 
@@ -475,7 +510,23 @@ impl WebCore {
         Ok(())
     }
 
+    /// The index of the notes as they are now, in a database of its own: `db` is saved to
+    /// IndexedDB with each edit, and the graph can always be rebuilt from the notes.
+    fn graph_index(&mut self) -> Result<&Connection, String> {
+        if self.graph.is_none() {
+            let index = Connection::open_in_memory().map_err(|e| e.to_string())?;
+            graph::init_schema(&index)?;
+            let (notes, now) = (self.store.note_snapshot(), tw_timestamp_now());
+            graph::full_reindex(&index, &self.wiki_root(), &notes, &now, "web")?;
+            self.graph = Some(index);
+        }
+        self.graph.as_ref().ok_or_else(|| "no graph index".into())
+    }
+
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
+        if !KEEPS_NOTES.contains(&cmd) {
+            self.graph = None;
+        }
         match cmd {
             "get_shared_app_state" => to_json(self.shared_app_state()),
             "sync_set_auth" => {
@@ -553,6 +604,7 @@ impl WebCore {
                 "wikiRootPath": WIKI_ROOT,
             })),
             "tw_get_skinny_tiddlers" => to_json(self.store.get_skinny_tiddlers()),
+            "wiki_file_warnings" => to_json(self.store.file_warnings()),
             "tw_reload_wiki_store" => self.store.reload_from_disk().map(|()| Value::Null),
             "tw_get_tiddler" => {
                 let TitleArgs { title } = args(cmd, raw)?;
@@ -576,6 +628,20 @@ impl WebCore {
                 self.store.delete_tiddler(&title)?;
                 self.record_sync_change(&title, None, None);
                 Ok(Value::Null)
+            }
+            "graph_network" => {
+                let root = self.wiki_root();
+                to_json(graph::network(self.graph_index()?, &root)?)
+            }
+            "graph_node_detail" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                let (root, notes) = (self.wiki_root(), self.store.note_snapshot());
+                to_json(graph::node_detail(
+                    self.graph_index()?,
+                    &root,
+                    &title,
+                    &notes,
+                )?)
             }
             "list_plugins" => to_json(self.store.list_plugins()),
             "plugin_boot_state" => {
@@ -610,6 +676,7 @@ impl WebCore {
             current_wiki: Some(wiki.clone()),
             recent_wikis: vec![wiki],
             mobile_wikis: Vec::new(),
+            startup_error: None,
         }
     }
 }

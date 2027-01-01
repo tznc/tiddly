@@ -4,6 +4,7 @@ import App from "../../../src/App";
 import { openDesktopPath, twPutTiddler } from "../../../src/lib/api";
 import { THEME_CONFIG_TITLE } from "../../../src/themes/first-party";
 import { TestWiki } from "../../../tests/test-utils";
+import { emitEvent } from "../../../tests/setup";
 import { captureDocument } from "../capture";
 
 const cases = [
@@ -44,12 +45,12 @@ for (const { slug, mode, look } of cases) {
     const wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
     await twPutTiddler(THEME_CONFIG_TITLE, { text: slug });
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    const { iframeDoc, iframeQueries } = await wiki.open();
 
     await iframeQueries.findByText("All", { selector: "button *" });
     const wantDark = mode === "dark";
     if (iframeDoc.documentElement.classList.contains("dark") !== wantDark) {
-      await user.click(await iframeQueries.findByLabelText(wantDark ? "Switch to dark" : "Switch to light"));
+      emitEvent("toggle-theme", !wantDark);
       await waitFor(() => expect(iframeDoc.documentElement.dataset.theme).toBe(mode));
     }
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe(slug));

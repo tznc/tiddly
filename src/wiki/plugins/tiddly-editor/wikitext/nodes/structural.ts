@@ -88,3 +88,24 @@ export const Highlight = Mark.create({
     } as Partial<RawCommands>;
   },
 });
+
+/** A character that the note holds as a code, such as `&lt;`. It goes back as that code; text typed beside it does not. */
+export const Entity = Mark.create({
+  name: "entity",
+  inclusive: false,
+  addAttributes() {
+    return {
+      code: {
+        default: "",
+        parseHTML: (element) => element.getAttribute("data-entity"),
+        renderHTML: ({ code }) => ({ "data-entity": code }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "span[data-entity]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["span", HTMLAttributes, 0];
+  },
+});

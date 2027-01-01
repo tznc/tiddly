@@ -63,15 +63,16 @@ export const installNoteWindow = (tw: Tw, shell: Shell) => {
 };
 
 const keepOneNote = (wiki: Tw["wiki"], shell: Shell) => {
-  let shown: string[] = [];
+  // The first change can already hold a linked note.
+  let shown = [shell.note!];
   const isDraft = (title: string) => Boolean(wiki.getTiddler(title)?.fields["draft.of"]);
   wiki.addEventListener("change", (changes) => {
     if (!(STORY_TITLE in changes)) return;
     const story = wiki.getTiddlerList(STORY_TITLE);
-    if (shown.length > 0 && story.length === 0) return shell.closeWindow();
+    if (story.length === 0) return shell.closeWindow();
     // Edit and Done swap the note for its draft and back. A link adds a note, which gets its own window.
     const added = story.length > shown.length ? story.filter((title) => !shown.includes(title) && !isDraft(title)) : [];
-    if (shown.length === 0 || added.length === 0) {
+    if (added.length === 0) {
       shown = story;
       return;
     }

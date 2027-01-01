@@ -3,7 +3,7 @@
 // `markdownStorageFields`) accepts a conversion only when TiddlyWiki renders both versions
 // to the same HTML, so a converted note never looks different.
 import { parseWikitextToDoc } from "./parseWikitext";
-import type { WikiNodeJSON } from "./types";
+import { writeCodes, type WikiNodeJSON } from "./types";
 
 export const MARKDOWN_TYPE = "text/x-markdown";
 const WIKITEXT_TYPE = "text/vnd.tiddlywiki";
@@ -24,7 +24,7 @@ const BLOCK_TYPES = new Set([
   "horizontalRule",
   "table",
 ]);
-const MARK_TYPES = new Set(["bold", "italic", "strike", "code", "link"]);
+const MARK_TYPES = new Set(["bold", "italic", "strike", "code", "link", "entity"]);
 const URL_RE = /(?:file|https?|mailto|ftp):[^\s<>{}[\]`|"\\^]+/g;
 
 class Unsupported extends Error {}
@@ -48,12 +48,14 @@ function inline(nodes: WikiNodeJSON[] = []): string {
         if (node.attrs?.alt) throw new Unsupported();
         return `![](${String(node.attrs?.src ?? "")})`;
       }
+      if (node.type === "softBreak") return "\n";
       if (node.type !== "text") throw new Unsupported();
       const marks = node.marks ?? [];
       if (marks.some((mark) => !MARK_TYPES.has(mark.type))) throw new Unsupported();
       const raw = node.text ?? "";
       const has = (type: string) => marks.some((mark) => mark.type === type);
-      let text = has("code") ? `\`${raw}\`` : inlineText(raw);
+      const entity = marks.find((mark) => mark.type === "entity");
+      let text = has("code") ? `\`${raw}\`` : entity ? writeCodes(raw, entity) : inlineText(raw);
       if (has("strike")) text = `~~${text}~~`;
       if (has("italic")) text = `*${text}*`;
       if (has("bold")) text = `**${text}**`;
@@ -61,7 +63,8 @@ function inline(nodes: WikiNodeJSON[] = []): string {
       if (link) {
         const href = String(link.attrs?.href ?? "");
         if (/^[a-z]+:/i.test(href)) text = `[${text}](${href})`;
-        else text = `[${text}](<#${href}>)`;
+        // Markdown drops spaces at the end of an address.
+        else text = `[${text}](<#${href.replace(/\s+$/, encodeURIComponent)}>)`;
       }
       return text;
     })
@@ -69,7 +72,8 @@ function inline(nodes: WikiNodeJSON[] = []): string {
 }
 
 // A line that would otherwise start a Markdown block (heading, quote, list) is escaped.
-const escapeLineStart = (text: string): string => text.replace(/^(#|>|[-+](?=\s)|\d+[.)](?=\s))/, "\\$1");
+// The backslash of a numbered line goes after the number: one before a digit is no escape.
+const escapeLineStart = (text: string): string => text.replace(/^(\d+(?=[.)]\s)|(?=#|>|[-+]\s))/gm, "$1\\");
 
 function list(node: WikiNodeJSON, indent: string): string[] {
   // The Markdown editor cannot hold tasks and bullets in one list, or a task with no text.
@@ -95,7 +99,19 @@ function table(node: WikiNodeJSON): string {
     if (row.attrs?.rowType) throw new Unsupported();
     return row.content ?? [];
   });
-  const cellText = (cell: WikiNodeJSON) => inline(cell.content?.[0]?.content).replace(/\|/g, "\\|");
+  // A line break is `<br>` in both formats. Text already has its `|` escaped; a code span does not.
+  const cellText = (cell: WikiNodeJSON) => {
+    const lines: WikiNodeJSON[][] = [];
+    for (const paragraph of cell.content ?? []) {
+      if (paragraph.type !== "paragraph") throw new Unsupported();
+      lines.push([]);
+      for (const part of paragraph.content ?? []) {
+        if (part.type === "hardBreak") lines.push([]);
+        else lines.at(-1)!.push(part);
+      }
+    }
+    return lines.map((line) => inline(line).replace(/(?<!\\)\|/g, "\\|")).join("<br>");
+  };
   const [header, ...body] = rows;
   if (!header?.every((cell) => cell.type === "tableHeader")) throw new Unsupported();
   if (body.some((row) => row.some((cell) => cell.type !== "tableCell") || row.length !== header.length)) {
@@ -131,7 +147,8 @@ function block(node: WikiNodeJSON): string {
 
 /** Markdown for `text`, or null when the wikitext uses anything Markdown cannot express. */
 export function wikitextToMarkdown(text: string): string | null {
-  if (WIKITEXT_ONLY_RE.test(text)) return null;
+  // `<br>` is the one tag both formats read. Outside a table it stays unsupported: the parser makes it a break node.
+  if (WIKITEXT_ONLY_RE.test(text.replaceAll("<br>", ""))) return null;
   try {
     return parseWikitextToDoc(text)
       .content.map(block)
