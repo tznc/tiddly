@@ -1,7 +1,7 @@
 // The worker side of the web core: runs the wasm `WebCore` off the main thread
 // (its sync calls block on XHR) and keeps the wiki folder in IndexedDB.
 import type { WasmCore } from "./load-core";
-import type { SavedWiki } from "./wiki-storage";
+import type { Save } from "./wiki-storage";
 
 export type CoreRequest = { id: number; cmd: string; args: string };
 export type CoreResponse = {
@@ -29,8 +29,14 @@ const changedBy = (cmd: string): Part[] => {
   return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status") ? ["files", "db"] : [];
 };
 
-const read = (core: WasmCore, part: Part): SavedWiki => {
-  if (part === "files") return { files: core.exportFiles?.() };
+/** `unsaved` holds what an earlier save could not write. */
+const read = (core: WasmCore, part: Part, unsaved: Save): Save => {
+  if (part === "files") {
+    if (!core.takeChanges) return { files: core.exportFiles?.() };
+    // The core forgets what it hands over, so the changes add up until a save lands.
+    const changes = { ...unsaved.changes, ...(JSON.parse(core.takeChanges()) as Save["changes"]) };
+    return { changes, all: () => core.exportFiles!() };
+  }
   if (part === "approval") return { approval: core.exportApprovalKey?.() };
   return { db: core.exportDb?.() };
 };
@@ -71,14 +77,14 @@ const saveError = (error: unknown) =>
 
 export const serveCore = (
   loadCore: () => Promise<WasmCore>,
-  save: (saved: SavedWiki) => Promise<void>,
+  save: (saved: Save) => Promise<void>,
   moveTo: (wikiId: string) => Promise<void> = async () => {},
   loadKeys: () => Promise<string | undefined> = async () => undefined,
   remove: () => Promise<void> = async () => {},
 ) => {
   let core: Promise<WasmCore> | undefined;
   let deleted = false;
-  let unsaved: SavedWiki = {};
+  let unsaved: Save = {};
   /** Changed parts that are not in `unsaved` yet. */
   const unread = new Set<Part>();
   /** The device keys as this tab last loaded or saved them. */
@@ -153,7 +159,7 @@ export const serveCore = (
       try {
         await saveKeys(loaded);
         // Reading the wiki can fail too, so it counts as not saved.
-        for (const part of unread) unsaved = { ...unsaved, ...read(loaded, part) };
+        for (const part of unread) unsaved = { ...unsaved, ...read(loaded, part, unsaved) };
         unread.clear();
         await save(unsaved);
         unsaved = {};

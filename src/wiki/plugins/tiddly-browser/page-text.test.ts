@@ -139,6 +139,68 @@ describe("a selection becomes a reference and back", () => {
     expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
   });
 
+  const shop = (name: string) =>
+    `<h2>${name}</h2><p>Offers</p><ul><li>Blue mug 😀</li><li>Price 5</li><li>In stock</li></ul>`;
+  const footer = "<p>Ask at the desk</p>";
+
+  it("goes back over more lines until a passage in repeated blocks is the one selected", () => {
+    const index = page(shop("North") + shop("South") + shop("West") + shop("East") + footer);
+    for (const nth of [1, 2]) {
+      const range = at(index, "Price 5", nth);
+      const { place } = roundTrip(index, range);
+      const ref = parseRef(buildRef({ url: "https://e.com/", quote: place.quote }))!;
+      expect(ref.quote).toEqual(JSON.parse(JSON.stringify(place.quote)));
+      expect(locate(index, ref)?.startContainer).toBe(range.startContainer);
+      expect(place.quote.prefix!.length).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it("does not cut a character in two when it goes back over more lines", () => {
+    const after = "<p>zz</p>".repeat(120);
+    const block = (name: string) => `<p>${name}</p><p>${"😀".repeat(100)}</p><p>x</p><p>Yes</p>${after}`;
+    const index = page(block("A") + block("B") + block("C"));
+    const range = at(index, "Yes", 1);
+    const { place } = roundTrip(index, range);
+    expect(place.quote.prefix).toMatch(/^(B )?(😀)+ x$/u);
+    expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
+  });
+
+  it("goes on over the lines after a passage when those before it are all the same", () => {
+    const same = "<p>again</p>".repeat(200);
+    const index = page(`${same}<p>Yes</p>${same}<p>Yes</p><p>again</p><p>the end</p>`);
+    const range = at(index, "Yes", 1);
+    const { place } = roundTrip(index, range);
+    expect(place.quote).toEqual({ prefix: "again", start: "Yes", suffix: "again the end" });
+    expect(locate(index, { quote: place.quote })?.startContainer).toBe(range.startContainer);
+  });
+
+  it("keeps the short reference when no context up to the cap tells the passage apart", () => {
+    const index = page("<p>same row</p>".repeat(200));
+    expect(describeRange(index, at(index, "same row", 100))?.quote).toEqual({
+      prefix: "same row",
+      start: "same row",
+      suffix: "same row",
+    });
+  });
+
+  it("stays quick on 10,000 identical rows", () => {
+    const rows = "same row\n".repeat(10_000);
+    const text = `${rows}end`;
+    const ranged = (start: number): [number, number] => [start, start + 8];
+    const index = {
+      text,
+      code: [],
+      offsetOf: (_: Node, offset: number) => offset,
+    } as unknown as ReturnType<typeof indexPage>;
+    const began = performance.now();
+    for (const row of [5000, 9995]) {
+      const [start, end] = ranged(row * 9);
+      const range = { startOffset: start, endOffset: end } as Range;
+      expect(describeRange(index, range)?.quote.start).toBe("same row");
+    }
+    expect(performance.now() - began).toBeLessThan(2000);
+  });
+
   it("takes whole words, since browsers do not follow a link to a part of one", () => {
     const index = page("<p>I'm on GitHub. I lead observability.</p>");
     expect(roundTrip(index, at(index, "'m on GitHub. I lead observab"))).toMatchObject({

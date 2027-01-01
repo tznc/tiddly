@@ -41,7 +41,7 @@ To list references under every note that cites a source, turn on **List referenc
 
 Tiddly creates a reference tiddler, such as `@smith2024`, for each cited source. Open it to see the Source panel.
 
-1. Import the PDF. Name it `smith2024.pdf`, or select it in the panel's PDF list.
+1. Import the PDF. Name it `smith2024.pdf`, or choose it in the panel's PDF list and click **Link**.
 2. Click **Read beside notes** to read the PDF next to a literature note.
 3. Quotes that you annotate in the PDF, literature notes and notes that cite the source appear in the panel.
 
