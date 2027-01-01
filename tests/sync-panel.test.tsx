@@ -166,9 +166,7 @@ describe("SyncPanel", () => {
     const invite = (await screen.findByText(/olive@example.com invited you to edit/)).closest("li")!;
     await user.click(within(invite).getByRole("button", { name: "Accept" }));
     expect(a.acceptInvite).toHaveBeenCalledWith("i-1");
-    expect(
-      await screen.findByText(/Accepted. The wiki appears here once olive@example.com's app shares it/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Accepted. The wiki appears here once olive@example.com adds you/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   });
 

@@ -168,8 +168,7 @@ fn wiki_metadata_is_json_with_the_name() {
     );
 }
 
-/// A server with one wiki of this account and two accepted invites; the first
-/// invitee's identity can be swapped. Returns its URL and the bodies of
+/// A server with one wiki of this account whose replies the test sets. Returns its URL and the bodies of
 /// `add_wiki_member`.
 fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -205,9 +204,15 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
                 .iter()
                 .find(|(part, _)| request.contains(part))
                 .map_or_else(|| "[]".to_string(), |(_, reply)| reply.clone());
+            // A stale-key reply is an error, sent once.
+            let stale = reply.contains("40001");
+            if stale {
+                replies.lock().unwrap().retain(|(_, r)| *r != reply);
+            }
+            let status = if stale { "409 Conflict" } else { "200 OK" };
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
                 reply.len()
             )
             .unwrap();
@@ -217,10 +222,10 @@ fn invite_server(replies: Arc<Mutex<Vec<(String, String)>>>) -> (String, Arc<Mut
 }
 
 #[test]
-fn a_changed_safety_number_holds_back_only_that_invitee() {
+fn the_owner_adds_only_what_they_saw_after_one_retry_on_a_stale_key() {
     let dir = tempdir().unwrap();
     let secrets = FileSecretStore::new(dir.path().to_path_buf());
-    let [me, changed, other, wiki] = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
+    let [me, friend, wiki] = [1, 2, 3].map(uuid::Uuid::from_u128);
     let keys = local_keys();
     let wrap = wrap_for_device(
         &keys.device.public(),
@@ -235,15 +240,9 @@ fn a_changed_safety_number_holds_back_only_that_invitee() {
             json!([{ "identity_key": bytea(key) }]).to_string(),
         )
     };
+    let invite = |by, role| json!([{ "accepted_by": by, "role": role }]).to_string();
     let replies = Arc::new(Mutex::new(vec![
-        (
-            "wiki_invites?".into(),
-            json!([
-                { "accepted_by": changed, "role": "editor" },
-                { "accepted_by": other, "role": "viewer" },
-            ])
-            .to_string(),
-        ),
+        ("wiki_invites?".into(), invite(friend, "editor")),
         (
             "wiki_device_keys?".into(),
             json!([{ "wrapped_key": bytea(&wrap), "key_version": 1 }]).to_string(),
@@ -257,22 +256,38 @@ fn a_changed_safety_number_holds_back_only_that_invitee() {
             }])
             .to_string(),
         ),
-        identity(changed, &[1; 32]),
-        identity(other, &[2; 32]),
+        identity(friend, &[1; 32]),
     ]));
     let (url, added) = invite_server(replies.clone());
     let mut session = SyncSession::default();
     session.set_auth(Some(Auth::new(&url, "anon", &fake_token(me))));
     store_local_keys(&secrets, me, &keys).unwrap();
-    session.trusted_identity(&secrets, changed).unwrap();
-    replies.lock().unwrap()[3] = identity(changed, &[9; 32]);
+    session.trusted_identity(&secrets, friend).unwrap();
+    let shown = session.safety_number(&secrets, friend).unwrap();
+    let mut add =
+        |role: &str, shown: &str| session.add_accepted_member(&secrets, wiki, friend, role, shown);
+    for (seen, by, now) in [
+        ("viewer", friend, "editor"),
+        ("owner", friend, "owner"),
+        ("editor", wiki, "editor"),
+    ] {
+        replies.lock().unwrap()[0].1 = invite(by, now);
+        let refused = add(seen, &shown);
+        assert!(matches!(refused, Err(SyncError::Local(_))), "{refused:?}");
+    }
+    replies.lock().unwrap()[0].1 = invite(friend, "editor");
+    replies.lock().unwrap()[3] = identity(friend, &[9; 32]);
+    let (now, differs) = add("editor", &shown).unwrap().unwrap();
+    assert!(differs && now != shown);
+    assert!(added.lock().unwrap().is_empty());
+    let stale = ("rpc/add_wiki_member".into(), r#"{"code":"40001"}"#.into());
+    replies.lock().unwrap().push(stale);
 
-    let shared = session.add_accepted_members(&secrets, wiki).unwrap();
+    assert_eq!(add("editor", &now), Ok(None));
 
-    assert_eq!((shared.added, shared.changed), (1, vec![changed]));
     let added = added.lock().unwrap();
-    assert_eq!(added.len(), 1);
-    assert!(added[0].contains(&other.to_string()));
+    assert_eq!(added.len(), 2);
+    assert!(added[1].contains(&friend.to_string()));
 }
 
 #[test]
@@ -293,11 +308,14 @@ fn verifying_pins_only_the_identity_whose_number_was_shown() {
     store_local_keys(&secrets, me, &local_keys()).unwrap();
     session.trusted_identity(&secrets, friend).unwrap();
     let shown = session.safety_number(&secrets, friend).unwrap();
+    assert!(!session.safety_check(&secrets, friend).unwrap().1);
     replies.lock().unwrap()[0] = identity(&[9; 32]);
+    assert!(session.safety_check(&secrets, friend).unwrap().1);
 
     let now = session.confirm_identity(&secrets, friend, &shown).unwrap();
 
-    let now = now.expect("the key changed after its number was shown");
+    let (now, differs) = now.expect("the key changed after its number was shown");
+    assert!(differs);
     assert_ne!(now, shown);
     assert_eq!(
         session.trusted_identity(&secrets, friend),
