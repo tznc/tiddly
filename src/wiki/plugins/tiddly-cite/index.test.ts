@@ -21,8 +21,11 @@ const renderMissing = async (source: string, item: CiteItem) => {
   const cite_render = async () => ({ citations: ["(late2020?)"], bibliography: [], missing: [item.key], warning });
   vi.stubGlobal("window", Object.assign(window, { __TW_TAURI_BRIDGE__: { cite_render } }));
   vi.stubGlobal("document", window.document);
+  vi.stubGlobal("DOMParser", window.DOMParser);
+  vi.stubGlobal("Text", window.Text);
   const attributes: Record<string, string> = { source, items: JSON.stringify([item]) };
   class Widget {
+    document = window.document;
     domNodes: Node[] = [];
     wiki = { getTiddler: () => undefined, getTiddlerText: () => "" };
     computeAttributes = () => ({});

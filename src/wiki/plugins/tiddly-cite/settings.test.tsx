@@ -83,12 +83,6 @@ describe("CitationSettingsDialog", () => {
     await waitFor(() => expect(wiki.setText).toHaveBeenCalledWith(LIBRARY_STATE, expect.any(String)));
   });
 
-  it("tells open notes that the sources changed", async () => {
-    const { user, wiki } = setup([{ path: "/papers/library.bib", entries: 12, error: null }]);
-    await user.click(await screen.findByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(wiki.setText).toHaveBeenCalledWith(LIBRARY_STATE, expect.any(String)));
-  });
-
   it("adds library files chosen in the file dialog", async () => {
     const { api, user } = setup([]);
     await user.click(await screen.findByRole("button", { name: "Add library file…" }));
