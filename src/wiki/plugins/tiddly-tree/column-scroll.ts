@@ -35,15 +35,16 @@ export function cardTop(board: HTMLElement | null, title: string): number | unde
 /**
  * Scrolls every column so its card in `lineUp` is level with the selected card. The selected card's own column
  * moves only when the card is out of view. With `keepTop`, the selected card instead stays that far down, so the
- * toolbar stays under the pointer after a move.
+ * toolbar stays under the pointer after a move. `atOnce` scrolls without motion.
  */
 export function alignColumns(
   board: HTMLElement,
   lineUp: readonly (string | undefined)[],
   selectedDepth: number,
   keepTop?: number,
+  atOnce = false,
 ): void {
-  const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  const behavior = atOnce || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   // A board drawn inside a card has columns of its own.
   const columns = [...board.querySelectorAll<HTMLElement>(":scope > [data-column]")];
   const find = (column: HTMLElement, name: "card" | "group", title: string | undefined) =>

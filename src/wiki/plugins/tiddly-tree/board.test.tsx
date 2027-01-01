@@ -169,6 +169,31 @@ describe("Board: every column shows every card", () => {
     expect(dimmed).toEqual(["Root/Card 2", "Root/Card 3", "Root/Card 3a"]);
   });
 
+  it("leaves the selected card alone when Delete is pressed on a button, and Space does not scroll the page", async () => {
+    const { store, user } = setup();
+    await user.click(screen.getByText("Beta"));
+    const add = screen.getAllByRole("button", { name: "+ Add card" })[0];
+    add.focus();
+    await user.keyboard("{Delete}{Backspace}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(store.has("Root/Card 2")).toBe(true);
+    expect(fireEvent.keyDown(add, { key: " " })).toBe(true);
+    expect(fireEvent.keyDown(cardOf("Beta") as HTMLElement, { key: " " })).toBe(false);
+  });
+
+  it("scrolls at once while an arrow key is held, so the selected card stays in view", async () => {
+    const { user } = setup();
+    await user.click(screen.getByText("Alpha"));
+    const scrollTo = vi.fn();
+    Element.prototype.scrollTo = scrollTo;
+    fireEvent.keyDown(cardOf("Alpha") as HTMLElement, { key: "ArrowDown" });
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: "smooth" }));
+    fireEvent.keyDown(cardOf("Beta") as HTMLElement, { key: "ArrowDown", repeat: true });
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: "auto" }));
+    fireEvent.keyDown(cardOf("Gamma") as HTMLElement, { key: "ArrowUp" });
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: "smooth" }));
+  });
+
   it("dates a new card, and a card whose text or place changes, but not the cards around it", async () => {
     stubLayout();
     const { store, user } = setup();
