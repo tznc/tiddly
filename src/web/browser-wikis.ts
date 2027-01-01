@@ -1,7 +1,7 @@
 // The wikis this browser keeps in IndexedDB that are not in an account: the
 // unsaved wiki that opens without a ?wiki=, and each wiki made with New wiki…. localStorage
 // keeps their names; their records are under their ids (open-wiki.ts).
-import { BROWSER_WIKI_PREFIX, type Storage, storageKey, UNSAVED, wikiUrl } from "./open-wiki";
+import { BROWSER_WIKI_PREFIX, isSaved, type Storage, storageKey, UNSAVED, wikiUrl } from "./open-wiki";
 
 export type BrowserWiki = { id: string; name: string };
 type Registry = Pick<typeof localStorage, "getItem" | "setItem">;
@@ -29,9 +29,9 @@ export const browserWikis = (store: Registry): BrowserWiki[] => {
 
 /** The wikis the switcher shows while `activeId` is open. The unsaved wiki has
  * no notes, and no row, once it is saved to an account. */
-export const listedWikis = async (store: Registry, storage: Pick<Storage, "get">, activeId: string) => {
+export const listedWikis = async (store: Registry, storage: Pick<Storage, "get" | "has">, activeId: string) => {
   const [unsaved, ...others] = browserWikis(store);
-  const notes = async () => (await storage.get(storageKey(UNSAVED, "files"))) !== undefined;
+  const notes = () => isSaved(storage, storageKey(UNSAVED, "files"));
   const kept = activeId === UNSAVED || (await notes().catch(() => true));
   return kept ? [unsaved, ...others] : others;
 };

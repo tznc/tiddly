@@ -13,16 +13,13 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{Datelike, NaiveDate};
 
 use super::{
     line_breaks,
     obsidian::{set_dates, titles, write_like},
-    vfs::{created, write_atomic},
     AppResult,
 };
 use crate::TwFields;
@@ -72,11 +69,6 @@ pub(crate) fn is_attachment_extension(ext: &str) -> Option<&'static str> {
         "pdf" => Some("application/pdf"),
         _ => None,
     }
-}
-
-fn format_tw_timestamp(time: SystemTime) -> String {
-    let datetime: DateTime<Utc> = time.into();
-    datetime.format("%Y%m%d%H%M%S%3f").to_string()
 }
 
 /// The two journal date-format settings read from `logseq/config.edn`,
@@ -689,32 +681,7 @@ fn tw_tags_field_to_properties(field: &str) -> Option<String> {
 
 // ---------- Attachments (images, PDFs) ----------
 
-pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwFields> {
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let mut fields = TwFields::new();
-    fields.insert("type".to_string(), mime.to_string());
-    fields.insert("text".to_string(), STANDARD.encode(bytes));
-
-    let metadata = fs::metadata(path).ok();
-    if let Some(created) = created(path) {
-        fields.insert("created".to_string(), format_tw_timestamp(created));
-    }
-    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields.insert("modified".to_string(), format_tw_timestamp(modified));
-    }
-    Ok(fields)
-}
-
-pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let encoded = fields.get("text").cloned().unwrap_or_default();
-    let bytes = STANDARD
-        .decode(encoded.as_bytes())
-        .map_err(|error| error.to_string())?;
-    write_atomic(path, &bytes).map_err(|error| error.to_string())
-}
+pub(crate) use super::obsidian::{read_attachment_file, write_attachment_file};
 
 #[cfg(test)]
 mod tests {

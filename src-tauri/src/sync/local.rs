@@ -189,7 +189,7 @@ fn record_save_in(
             return Ok(false);
         }
         fields.retain(|name, _| !clocks.contains_key(name));
-        if clocks.contains_key("text") || text::exists(conn, wiki_root, title)? {
+        if clocks.contains_key("text") || text::text(conn, wiki_root, title, None)?.is_some() {
             new_text = None;
         }
     }
@@ -207,7 +207,17 @@ fn record_save_in(
     };
     let text = match new_text {
         Some(value) => {
-            text::local_edit(conn, wiki_root, title, value.as_deref().unwrap_or(""), hlc)?
+            let floor = store::text_floor(conn, wiki_root, title)?;
+            let new_text = value.as_deref().unwrap_or("");
+            let update = text::local_edit(conn, wiki_root, title, new_text, hlc, floor)?;
+            // An empty text cannot start a history, so it replaces a whole value as one.
+            if update.is_none()
+                && floor.is_some()
+                && text::text(conn, wiki_root, title, floor)?.is_none()
+            {
+                fields.insert("text".into(), value);
+            }
+            update
         }
         None => None,
     };

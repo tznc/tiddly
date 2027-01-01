@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SAVE_NOW_EVENT } from "../src/wiki/plugins/lib/save-now";
 import { installLeaveWiki } from "../src/wiki/template-src/leave-wiki";
@@ -30,7 +30,9 @@ afterEach(() => vi.useRealTimers());
 const start = async (put?: (title: string) => Promise<unknown>) => {
   vi.useFakeTimers();
   const puts: string[] = [];
+  let unsaved = ["from before a reload"];
   const bridge = {
+    report_unsaved: (failed: [string, string][]) => (unsaved = failed.map(([title]) => title)),
     tw_get_status: async () => ({ username: "local", space: { recipe: "default" } }),
     tw_get_skinny_tiddlers: async () => [],
     tw_get_tiddler: async () => ({}),
@@ -49,9 +51,10 @@ const start = async (put?: (title: string) => Promise<unknown>) => {
   };
   const source = readFileSync(ADAPTOR_TID, "utf8");
   const exports: any = {};
+  const tw: any = { browser: true, utils: $tw.utils, modules: $tw.modules };
   new Function("exports", "$tw", "window", "src", "eval(src);")(
     exports,
-    { browser: true, utils: $tw.utils, modules: $tw.modules },
+    tw,
     win,
     source.slice(source.indexOf("\n\n") + 2),
   );
@@ -59,13 +62,14 @@ const start = async (put?: (title: string) => Promise<unknown>) => {
   wiki.addTiddler($tw.wiki.getTiddler("$:/config/SyncFilter"));
   const adaptor = new exports.adaptorClass({ wiki });
   const syncer = new (loadSyncerOnFakeClock())({ wiki, syncadaptor: adaptor, logging: false, disableUI: true });
+  tw.syncer = syncer;
   await vi.advanceTimersByTimeAsync(100);
   const change = async (titles: string[], text = "x") => {
     for (const title of titles) wiki.addTiddler({ title, text });
     syncer.processTaskQueue();
     await vi.advanceTimersByTimeAsync(0);
   };
-  return { adaptor, bridge, change, puts, syncer, unload: () => unload[0](), wiki };
+  return { adaptor, bridge, change, puts, syncer, unload: () => unload[0](), unsaved: () => unsaved, wiki };
 };
 
 const notes = (count: number) => Array.from({ length: count }, (_, i) => `Note ${i}`);
@@ -147,6 +151,82 @@ describe("many changed notes", () => {
     expect(puts).toEqual(["A"]);
     unload();
     expect(puts).toEqual(["A", "B"]);
+  });
+});
+
+describe("saves that fail", () => {
+  const full = new Set<string>();
+  const put = async (title: string) => {
+    if (full.has(title)) throw new Error("disk full");
+  };
+  const retry = () => vi.advanceTimersByTimeAsync(12_000);
+  beforeEach(() => full.clear());
+
+  it("are reported until that note is written, not another one", async () => {
+    const { change, puts, unsaved } = await start(put);
+    full.add("B");
+    await change(["A", "B"]);
+    await retry();
+    await change(["A"], "y");
+    await retry();
+    expect(unsaved()).toEqual(["B"]);
+    full.clear();
+    await retry();
+    expect(unsaved()).toEqual([]);
+    expect(puts.at(-1)).toBe("B");
+  });
+
+  it("are reported for the list of open notes, which holds back the notes behind it", async () => {
+    const { change, puts, unsaved } = await start(put);
+    full.add("$:/StoryList");
+    await change(["$:/StoryList", "Note"]);
+    await retry();
+    expect(unsaved()).toEqual(["$:/StoryList"]);
+    expect(puts).not.toContain("Note");
+  });
+
+  it.each(["new", "saved"])("are forgotten when the %s note is deleted", async (age) => {
+    const { change, unsaved, wiki } = await start(put);
+    if (age === "saved") await change(["A"]);
+    await retry();
+    full.add("A");
+    await change(["A"], "y");
+    await retry();
+    expect(unsaved()).toEqual(["A"]);
+    wiki.deleteTiddler("A");
+    await retry();
+    expect(unsaved()).toEqual([]);
+  });
+
+  it("of a frame before this one are cleared by the new frame", async () => {
+    expect((await start()).unsaved()).toEqual([]);
+  });
+
+  it("do not stop saving when the shell cannot show them", async () => {
+    const { bridge, change, puts } = await start(put);
+    bridge.report_unsaved = () => {
+      throw new Error("no notice");
+    };
+    full.add("A");
+    await change(["A"]);
+    await retry();
+    full.clear();
+    await retry();
+    await change(["B"]);
+    await retry();
+    expect(puts.slice(-2)).toEqual(["A", "B"]);
+  });
+
+  it("include a delete that the disk refused", async () => {
+    const { bridge, change, unsaved, wiki } = await start();
+    await change(["A"]);
+    await retry();
+    bridge.tw_delete_tiddler.mockRejectedValueOnce("Permission denied");
+    wiki.deleteTiddler("A");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(unsaved()).toEqual(["A"]);
+    await retry();
+    expect(unsaved()).toEqual([]);
   });
 });
 

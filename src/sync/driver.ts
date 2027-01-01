@@ -136,8 +136,8 @@ export class SyncDriver {
         // Re-read: the round changed the pending count.
         status: await this.deps.syncStatus(),
         lastReport: report,
-        lastError: null,
-        lastSyncedAt: Date.now(),
+        lastError: report.windowClosed ? "rate_limited" : null,
+        lastSyncedAt: report.windowClosed ? this.state.lastSyncedAt : Date.now(),
       });
       if (report.pulled > 0) this.deps.onPulled();
     } catch (error) {

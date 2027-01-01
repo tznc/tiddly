@@ -27,6 +27,10 @@ const makeWiki = async (packs: string[]) => {
       });
     }
     tw.preloadTiddler(fields);
+    if (slug !== "tiddly-org") continue;
+    const react = readFileSync("src/wiki/.generated/template/tiddlers/tauri-shim-react.tid", "utf8");
+    const split = react.indexOf("\n\n");
+    tw.preloadTiddler({ ...tw.utils.parseFields(react.slice(0, split)), text: react.slice(split + 2) });
   }
   tw.boot.argv = ["--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));

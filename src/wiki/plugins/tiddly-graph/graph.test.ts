@@ -13,6 +13,7 @@ import {
   type GraphDetailLite,
   type GraphNetworkLite,
 } from "./graph";
+import { layoutGraph } from "./graph-layout";
 import { GraphPage } from "./graph-page";
 
 const drawing = vi.hoisted(() => ({ low: false }));
@@ -24,6 +25,11 @@ vi.mock("./graph-chart", async () => {
       return null;
     }),
   };
+});
+
+vi.mock("./graph-layout", async (original) => {
+  const real = await original<typeof import("./graph-layout")>();
+  return { ...real, layoutGraph: vi.fn(real.layoutGraph) };
 });
 
 type BridgeHost = Omit<Window, "__TW_TAURI_BRIDGE__"> & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
@@ -195,6 +201,37 @@ describe("GraphPage + GraphInspector", () => {
     openPage({ nodes, edges: [], stats: { nodeCount: 600, edgeCount: 0 } });
     await screen.findByText("Drawing the graph…");
     await waitFor(() => expect(screen.queryByText("Drawing the graph…")).toBeNull());
+  });
+
+  it("lays a large graph out once when the page narrows just after it opens", async () => {
+    let resize: () => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(element: Element) {
+          if (element.tagName !== "SECTION") return;
+          resize = this.callback;
+          resize();
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    let width = 1064;
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => width);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(760);
+    const nodes = Array.from({ length: 600 }, (_, i) => ({ id: `N${i}`, title: `N${i}`, degree: 0, nodeType: "note" }));
+    vi.mocked(layoutGraph).mockClear();
+    openPage({ nodes, edges: [], stats: { nodeCount: 600, edgeCount: 0 } });
+    await screen.findByText("Drawing the graph…");
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    width = 760;
+    act(() => resize());
+    await waitFor(() => expect(screen.queryByText("Drawing the graph…")).toBeNull());
+    const large = vi.mocked(layoutGraph).mock.calls.filter(([model]) => model.nodes.length > 0);
+    expect(large.map(([, aspect]) => aspect)).toEqual([1]);
+    vi.unstubAllGlobals();
   });
 
   it("offers another try when the network does not load", async () => {

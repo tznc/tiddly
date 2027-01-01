@@ -483,11 +483,51 @@ impl Searchable {
 /// Parsed index files by path, with the stamp of the file each was read
 /// from or written to, so a search does not parse the file again. Without
 /// a stamp, the index has changed and only memory holds it.
-type IndexCache = Mutex<HashMap<PathBuf, (Option<IndexStamp>, Arc<Searchable>)>>;
+#[derive(Default)]
+struct IndexCache {
+    entries: HashMap<PathBuf, (Option<IndexStamp>, Arc<Searchable>)>,
+    /// Wikis that no window has open: only an unwritten index of theirs is kept.
+    closed: HashSet<PathBuf>,
+}
 
-fn index_cache() -> &'static IndexCache {
-    static CACHE: OnceLock<IndexCache> = OnceLock::new();
+impl IndexCache {
+    /// Keeps an index that its file holds too, unless the wiki is closed.
+    fn keep(&mut self, path: PathBuf, stamp: IndexStamp, index: Arc<Searchable>) {
+        if self.closed.contains(&path) {
+            self.entries.remove(&path);
+        } else {
+            self.entries.insert(path, (Some(stamp), index));
+        }
+    }
+}
+
+fn index_cache() -> &'static Mutex<IndexCache> {
+    static CACHE: OnceLock<Mutex<IndexCache>> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
+}
+
+/// Says whether a window has the wiki at `root` open. Closing it frees its search
+/// data, or leaves that to [`flush`] when the index is not written yet.
+pub fn set_open(root: &Path, open: bool) {
+    let path = index_path(root);
+    let mut cache = index_cache().lock().unwrap_or_else(PoisonError::into_inner);
+    if open {
+        cache.closed.remove(&path);
+        return;
+    }
+    if matches!(cache.entries.get(&path), Some((Some(_), _))) {
+        let entry = cache.entries.remove(&path);
+        // Freeing a large wiki takes a while, and a wiki switch must not wait for it.
+        // Where there are no threads (wasm), a failed spawn frees it here.
+        let _ = std::thread::Builder::new().spawn(move || drop(entry));
+    }
+    cache.closed.insert(path);
+}
+
+#[cfg(test)]
+pub(crate) fn is_cached(root: &Path) -> bool {
+    let cache = index_cache().lock().unwrap();
+    cache.entries.contains_key(&index_path(root))
 }
 
 fn index_stamp(path: &Path) -> Option<IndexStamp> {
@@ -500,18 +540,18 @@ fn read_index(root: &Path) -> Result<Arc<Searchable>, String> {
     let mut cache = index_cache().lock().map_err(|error| error.to_string())?;
     // Under the lock: the writer thread replaces the file and its stamp together.
     let stamp = index_stamp(&path);
-    if let Some((cached, index)) = cache.get(&path) {
+    if let Some((cached, index)) = cache.entries.get(&path) {
         if cached.is_none() || *cached == stamp {
             return Ok(index.clone());
         }
     }
-    cache.remove(&path);
+    cache.entries.remove(&path);
     let raw = fs::read_to_string(&path).map_err(|error| error.to_string())?;
     let index = Arc::new(Searchable::new(
         serde_json::from_str(&raw).map_err(|error| error.to_string())?,
     ));
     if let Some(stamp) = stamp {
-        cache.insert(path, (Some(stamp), index.clone()));
+        cache.keep(path, stamp, index.clone());
     }
     Ok(index)
 }
@@ -521,7 +561,7 @@ fn read_index(root: &Path) -> Result<Arc<Searchable>, String> {
 fn take_index(root: &Path) -> Result<RagIndex, String> {
     let index = read_index(root)?;
     if let Ok(mut cache) = index_cache().lock() {
-        cache.remove(&index_path(root));
+        cache.entries.remove(&index_path(root));
     }
     Ok(Arc::try_unwrap(index).map_or_else(|shared| shared.index.clone(), |owned| owned.index))
 }
@@ -545,7 +585,7 @@ fn write_index(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> 
     write_file(&path, &index)?;
     let index = Arc::new(Searchable::new(index));
     if let (Some(stamp), Ok(mut cache)) = (index_stamp(&path), index_cache().lock()) {
-        cache.insert(path, (Some(stamp), index.clone()));
+        cache.keep(path, stamp, index.clone());
     }
     Ok(index)
 }
@@ -565,6 +605,7 @@ fn write_later(root: &Path, index: RagIndex) -> Result<Arc<Searchable>, String> 
     index_cache()
         .lock()
         .map_err(|error| error.to_string())?
+        .entries
         .insert(path, (None, index.clone()));
     wake_writer();
     Ok(index)
@@ -592,6 +633,7 @@ pub fn flush() {
         return;
     };
     let unwritten: Vec<_> = cache
+        .entries
         .iter()
         .filter(|(_, (stamp, _))| stamp.is_none())
         .map(|(path, (_, index))| (path.clone(), index.clone()))
@@ -610,16 +652,17 @@ pub fn flush() {
         };
         // A save during the write made this one stale: the writer comes back for the newer.
         let latest = cache
+            .entries
             .get(&path)
             .is_some_and(|(_, latest)| Arc::ptr_eq(latest, &index));
         if written.is_ok() && latest && fs::rename(&temp, &path).is_ok() {
             if let Some(stamp) = index_stamp(&path) {
-                cache.insert(path, (Some(stamp), index));
+                cache.keep(path, stamp, index.clone());
             }
         } else {
             // The wiki folder is gone. Another one at this path must not get this index.
             if latest && !path.parent().is_some_and(Path::is_dir) {
-                cache.remove(&path);
+                cache.entries.remove(&path);
             }
             let _ = fs::remove_file(&temp);
         }
@@ -944,6 +987,7 @@ mod tests {
         index_cache()
             .lock()
             .unwrap()
+            .entries
             .remove(&index_path(temp.path()));
         assert!(!index_path(temp.path()).exists());
         // A save before any search must not start an index that holds only its note.
@@ -952,6 +996,27 @@ mod tests {
         drop(no_flush);
         let found = |query| search(temp.path(), &notes, query, 5, NOW).unwrap().0.len();
         assert_eq!((found("heron"), found("egret")), (1, 0));
+    }
+
+    #[test]
+    fn closing_a_wiki_keeps_its_unwritten_index_until_it_is_written() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        reindex(root, &[note("A", "old")], NOW, "manual").unwrap();
+        let no_flush = no_flush();
+        incremental_upsert(root, "A", &fields(&[("text", "heron")]), NOW).unwrap();
+        set_open(root, false);
+        assert!(is_cached(root));
+        // A save that finishes after the wiki is closed is not lost either.
+        incremental_upsert(root, "B", &fields(&[("text", "ibis")]), NOW).unwrap();
+        assert!(is_cached(root));
+        drop(no_flush);
+        flush();
+        let raw = fs::read_to_string(index_path(root)).unwrap();
+        assert!(raw.contains("heron") && raw.contains("ibis"), "{raw}");
+        assert!(!is_cached(root));
+        assert_eq!(search(root, &[], "ibis", 5, NOW).unwrap().0.len(), 1);
+        assert!(!is_cached(root));
     }
 
     #[test]

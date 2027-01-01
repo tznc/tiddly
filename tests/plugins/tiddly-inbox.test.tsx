@@ -201,6 +201,8 @@ describe("inbox integration", () => {
     const toggle = (index: number) => lines()[index].querySelector<HTMLElement>("[aria-expanded]")!;
     const actions = within(lines()[0]).getAllByRole("button").slice(1);
     expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual(["Trash", "Snooze", "Tags", "Done"]);
+    const quiet = actions.filter((button) => button.matches(".tiddly-inbox-quiet"));
+    expect(quiet.map((button) => button.getAttribute("aria-label"))).toEqual(["Trash", "Snooze", "Tags"]);
 
     await user.click(toggle(2));
     await user.click(within(lines()[0]).getByRole("button", { name: "Done" }));
@@ -464,9 +466,9 @@ describe("inbox integration", () => {
     expect([fields("Later"), fields("Soup")]).toEqual(before.slice(-2));
     expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Soup", "$:/plugins/tiddly-inbox/ui/InboxView"]);
 
-    const notice = iframeQueries
-      .getByText(`Marked ${listed.length} notes done`)
-      .closest("[role=status]") as HTMLElement;
+    const notice = (await iframeQueries.findByText(`Marked ${listed.length} notes done`)).closest(
+      "[role=status]",
+    ) as HTMLElement;
     await user.click(within(notice).getByRole("button", { name: "Undo" }));
     await iframeQueries.findByText(`${listed.length} items in inbox`);
     expect(all.map(fields)).toEqual(before);
@@ -869,5 +871,111 @@ describe("inbox integration", () => {
     await iframeQueries.findByText("0 snoozed items");
     expect($tw.wiki.getTiddler("Seeds").getFieldStrings().tags).toBe("herbs");
     expect(iframeDoc.querySelector(".tiddly-inbox-tag-popover")).toBeNull();
+  });
+
+  const lines = (doc: Document) => Array.from(doc.querySelectorAll<HTMLElement>(".tiddly-inbox-manager li"));
+  const manyNotes = ($tw: any, count: number) => {
+    for (let i = 1; i <= count; i++) {
+      const title = `Note ${String(i).padStart(3, "0")}`;
+      const created = new $tw.Tiddler({ title, text: "x", tag: "inbox", created: `2020010100${1000000 - i}` });
+      $tw.wiki.addTiddler(created);
+    }
+  };
+  const countRedraws = (doc: Document) => {
+    const view = doc.defaultView as unknown as typeof globalThis;
+    const seen = { redraws: 0 };
+    new view.MutationObserver((records) => {
+      for (const node of records.flatMap((record) => Array.from(record.addedNodes))) {
+        if ((node as HTMLElement).classList?.contains("river-tabs")) seen.redraws++;
+      }
+    }).observe(doc.querySelector(".tiddly-inbox-manager")!, { childList: true });
+    return seen;
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+  it("draws 100 lines, and the rest with Show more", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    manyNotes($tw, 250);
+    await show();
+    await iframeQueries.findByText("250 items in inbox");
+    expect(lines(iframeDoc)).toHaveLength(100);
+
+    await user.click(iframeQueries.getByRole("button", { name: "Show more (150 left)" }));
+    expect(lines(iframeDoc)).toHaveLength(200);
+    expect(iframeDoc.activeElement).toBe(lines(iframeDoc)[100].querySelector("[aria-expanded]"));
+    await user.click(iframeQueries.getByRole("button", { name: "Show more (50 left)" }));
+    expect(lines(iframeDoc)).toHaveLength(250);
+    expect(iframeQueries.queryByRole("button", { name: /^Show more/ })).toBeNull();
+  });
+
+  it("redraws once for each click, and not for a change that does not concern it", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    manyNotes($tw, 120);
+    $tw.wiki.addTiddler({ title: "Filed", text: "a", tag: "archive" });
+    await show();
+    await iframeQueries.findByText("120 items in inbox");
+    await settle();
+    const seen = countRedraws(iframeDoc);
+    const click = async (line: number, name: string) => {
+      seen.redraws = 0;
+      await user.click(within(lines(iframeDoc)[line]).getByRole("button", { name }));
+      await settle();
+      return seen.redraws;
+    };
+
+    expect(await click(99, "Done")).toBe(1);
+    expect(lines(iframeDoc)).toHaveLength(100);
+    expect(iframeDoc.activeElement).toBe(lines(iframeDoc)[99].querySelector("[aria-expanded]"));
+    expect(lines(iframeDoc)[99].dataset.tiddlyTitle).toBe("Note 101");
+    expect(await click(0, "Snooze")).toBe(1);
+    expect(await click(0, "Trash")).toBe(1);
+
+    seen.redraws = 0;
+    $tw.wiki.addTiddler({ title: "$:/state/tab", text: "1" });
+    $tw.wiki.addTiddler({ title: "Filed", text: "b", tag: "archive" });
+    $tw.wiki.addTiddler({ title: "Draft of 'Note 003'", "draft.of": "Note 003", text: "y" });
+    await settle();
+    expect(seen.redraws).toBe(0);
+
+    $tw.wiki.addTiddler({ ...$tw.wiki.getTiddler("Note 004").fields, text: "new words" });
+    await iframeQueries.findByText("new words");
+    expect(seen.redraws).toBe(1);
+  });
+
+  it("keeps the last line drawn when a capture arrives, and marks all notes done", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    manyNotes($tw, 101);
+    await show();
+    await iframeQueries.findByText("101 items in inbox");
+    $tw.wiki.addTiddler({ title: "Capture", tag: "inbox", created: $tw.utils.stringifyDate(new Date()) });
+    await iframeQueries.findByText("Capture");
+    expect(lines(iframeDoc)).toHaveLength(101);
+    expect(lines(iframeDoc)[100].dataset.tiddlyTitle).toBe("Note 100");
+
+    await user.click(iframeQueries.getByRole("button", { name: "Mark all 102 done" }));
+    await iframeQueries.findByText(/^Inbox is empty/);
+    expect($tw.wiki.getTiddler("Note 101").fields.tag).toBe("archive");
+  });
+
+  it("moves the focus on from the last line after a capture made the list longer", async () => {
+    const { iframeDoc, iframeQueries, user, $tw, show } = await openInbox();
+    manyNotes($tw, 120);
+    await show();
+    await iframeQueries.findByText("120 items in inbox");
+    $tw.wiki.addTiddler({ title: "Capture", tag: "inbox", created: $tw.utils.stringifyDate(new Date()) });
+    await iframeQueries.findByText("Capture");
+
+    await user.click(within(lines(iframeDoc)[100]).getByRole("button", { name: "Done" }));
+    expect(lines(iframeDoc)[100].dataset.tiddlyTitle).toBe("Note 101");
+    expect(iframeDoc.activeElement).toBe(lines(iframeDoc)[100].querySelector("[aria-expanded]"));
+  });
+
+  it("lists a note when its snooze ends, with the page left open", async () => {
+    const { iframeQueries, $tw, show } = await openInbox();
+    const until = new Date(Date.now() + 2000).toISOString();
+    $tw.wiki.addTiddler({ title: "Nap", tag: "inbox", "inbox-snooze-until": until });
+    await show();
+    await iframeQueries.findByText(/^Inbox is empty/);
+    await iframeQueries.findByText("1 item in inbox", undefined, { timeout: 4000 });
   });
 });
