@@ -182,8 +182,10 @@ fn record_save_in(
     // A backfill only fills what no device has written.
     if wall_ms.is_none() {
         let clocks = store::field_clocks(conn, wiki_root, title)?;
-        // Trash entries have their own clocks inside one text.
-        if title == trash::TITLE && !clocks.is_empty() {
+        // A delete beats the oldest clock, and a text history started for
+        // nothing would keep later text from being sent. Trash entries have
+        // their own clocks inside one text.
+        if clocks.contains_key(store::TOMBSTONE) || title == trash::TITLE && !clocks.is_empty() {
             return Ok(false);
         }
         fields.retain(|name, _| !clocks.contains_key(name));

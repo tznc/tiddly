@@ -367,15 +367,30 @@ pub fn run_round(
         local.apply(&opened)?;
         report.pulled += opened.len();
         if rows.len() < limit {
-            if !report.view_only && local.needs_backfill()? {
-                if let Some(device) = first_writer(remote, crypto)? {
-                    local.pulled_all(device)?;
+            if !report.view_only {
+                // The round's writes are done, so its report must still get out.
+                if let Err(error) = repair(local, remote, crypto) {
+                    log::warn!("sync: repair failed, the next round retries: {error:?}");
                 }
             }
             return Ok(report);
         }
         limit = (limit * 2).min(batch_size);
     }
+}
+
+/// Queues what an older version left unqueued, if it may have.
+fn repair(
+    local: &mut dyn LocalSide,
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+) -> Result<(), SyncError> {
+    if local.needs_backfill()? {
+        if let Some(device) = first_writer(remote, crypto)? {
+            local.pulled_all(device)?;
+        }
+    }
+    Ok(())
 }
 
 /// The device that wrote the server's first row. `None` while there is no row

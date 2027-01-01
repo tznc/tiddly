@@ -1298,6 +1298,82 @@ mod round_tests {
         conn
     }
 
+    /// The notes a new device ends up with.
+    fn replay(
+        remote: &MemoryRemote,
+        crypto: &WikiCrypto,
+    ) -> std::collections::BTreeMap<String, TwFields> {
+        let fresh = other_device(crypto.wiki_id);
+        let mut notes = std::collections::BTreeMap::new();
+        sync_wiki(&fresh, "/phone", remote, crypto, 50, &mut |change| {
+            let current = notes.get(&change.title);
+            match local::merge_remote(&fresh, "/phone", change, current)? {
+                Merge::Write(fields) => drop(notes.insert(change.title.clone(), fields)),
+                Merge::Delete => drop(notes.remove(&change.title)),
+                Merge::Unchanged => {}
+            }
+            Ok(())
+        })
+        .unwrap();
+        notes
+    }
+
+    #[test]
+    fn a_repair_skips_a_deleted_title_and_its_next_save_sends_the_text() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let conn = old_link(&core, &root, crypto.wiki_id);
+        let queued = crate::app_core::btree_map([("title", "Queued"), ("text", "q")]);
+        local::record_save(&conn, &root, "Queued", None, &queued, 5).unwrap();
+        local::record_delete(&conn, &root, "Gone", &TwFields::new(), 6).unwrap();
+        sync_wiki(&conn, &root, &remote, &crypto, 50, &mut |_| Ok(())).unwrap();
+        let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+        let fields = crate::app_core::btree_map([("text", "stale")]);
+        store.save_tiddler("Gone", fields).unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+
+        let old = crate::app_core::btree_map([("title", "Gone"), ("text", "stale")]);
+        let new = crate::app_core::btree_map([("title", "Gone"), ("text", "again")]);
+        local::record_save(&conn, &root, "Gone", Some(&old), &new, 7).unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(replay(&remote, &crypto)["Gone"]["text"], "again");
+    }
+
+    #[test]
+    fn a_repair_queues_nothing_for_a_folder_already_queued_in_full() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let conn = old_link(&core, &root, crypto.wiki_id);
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        for (title, fields) in super::every_tiddler(store) {
+            local::record_save(&conn, &root, &title, None, &fields, 5).unwrap();
+        }
+        sync_wiki(&conn, &root, &remote, &crypto, 50, &mut |_| Ok(())).unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert!(!local::needs_backfill(&conn, &root).unwrap());
+        assert_eq!(store::outbox_len(&conn, &root).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_failed_repair_keeps_the_round_report_and_runs_again() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let conn = old_link(&core, &root, crypto.wiki_id);
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "Theirs", "theirs");
+        conn.execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON sync_backfilled
+             BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
+        )
+        .unwrap();
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pulled, 1);
+
+        conn.execute_batch("DROP TRIGGER full").unwrap();
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert!(!local::needs_backfill(&conn, &root).unwrap());
+    }
+
     #[test]
     fn a_folder_joined_by_an_old_version_uploads_nothing_of_its_own() {
         let (_temp, mut core, root, crypto) = setup();
@@ -1356,18 +1432,7 @@ mod round_tests {
         let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
         assert_eq!(report.pushed, 0);
 
-        let fresh = other_device(crypto.wiki_id);
-        let mut notes = std::collections::BTreeMap::new();
-        sync_wiki(&fresh, "/phone", &remote, &crypto, 50, &mut |change| {
-            let current = notes.get(&change.title);
-            match local::merge_remote(&fresh, "/phone", change, current)? {
-                Merge::Write(fields) => drop(notes.insert(change.title.clone(), fields)),
-                Merge::Delete => drop(notes.remove(&change.title)),
-                Merge::Unchanged => {}
-            }
-            Ok(())
-        })
-        .unwrap();
+        let notes = replay(&remote, &crypto);
         assert!(!notes.contains_key("Gone"));
         assert_eq!(notes["Newer"]["text"], "from phone");
         assert_eq!(notes["Missed"]["text"], "stale");

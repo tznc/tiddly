@@ -20,7 +20,7 @@ use super::{text, trash};
 
 pub type StoreResult<T> = Result<T, String>;
 
-const TOMBSTONE: &str = "";
+pub const TOMBSTONE: &str = "";
 /// Clock of the last whole-value `text` write (binary tiddlers). A text
 /// CRDT update older than it is dropped: merging it would overwrite the
 /// newer whole value with the old text history.
