@@ -138,6 +138,19 @@ fn rebuilt_front_matter_reads_back() {
 }
 
 #[test]
+fn a_tag_that_ends_in_a_bracket_stays_one_tag() {
+    for (marker, file) in [(".obsidian", "Note.md"), ("logseq", "pages/Note.md")] {
+        let (dir, mut store, _path) = open(marker, file, "Body.");
+        let mut fields = store.get_tiddler("Note").unwrap();
+        fields.insert("tags".to_string(), "[[plan [2026]]] garden".to_string());
+        store.save_tiddler("Note", fields).unwrap();
+        let store = WikiStore::new(dir.path().to_path_buf()).unwrap();
+        let read = store.get_tiddler("Note").unwrap();
+        assert_eq!(read["tags"], "[[plan [2026]]] garden");
+    }
+}
+
+#[test]
 fn a_body_stays_a_body() {
     assert_eq!(vault("---\na: 1\n---\nBody.", remove("a")), "Body.");
     for text in ["Note:: x", "\nIndented."] {

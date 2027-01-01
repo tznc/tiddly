@@ -1,4 +1,4 @@
-import { parseTwList, stringifyTwList } from "../shared-tags";
+import { bracketProblem, parseTwList, stringifyTwList } from "../shared-tags";
 import { ARCHIVE_LABEL, INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
 import { treeOf } from "../lib/tree-family";
 import { isProtectedTitle } from "../shared-utils";
@@ -39,6 +39,12 @@ export function stringifyTags(tags: string[]): string {
 }
 
 const isUserTag = (tag: string): boolean => !tag.startsWith("$:/") && tag !== INBOX_LABEL;
+
+/** Why the tag picker cannot create `name`. */
+export function tagProblem(name: string): string | undefined {
+  if (name.startsWith("$:/")) return "Names that start with “$:/” belong to the app.";
+  return bracketProblem(name);
+}
 
 /** Tags that an older "Save tags" wrote to `tag`, which holds the Inbox state. */
 function strayTags(fields: Record<string, unknown>): string[] {

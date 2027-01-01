@@ -76,6 +76,7 @@ import {
   pickedTags,
   savePickedTags,
   stringifyTags,
+  tagProblem,
   tagsToList,
   whenLabel,
 } from "./inbox-core";
@@ -210,10 +211,11 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
           options,
           value: selected,
           onValueChange: (next: string[]) => {
-            selected = next.filter((tag) => !tag.startsWith("$:/"));
+            selected = next;
             draw();
           },
           creatable: true,
+          createProblem: tagProblem,
           label: "Tags",
           placeholder: "Search tags...",
           createLabel: "Create tag",

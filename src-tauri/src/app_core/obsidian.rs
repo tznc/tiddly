@@ -515,7 +515,13 @@ pub(crate) fn parse_tw_tags_field(field: &str) -> Vec<String> {
             break;
         }
         if let Some(after_open) = rest.strip_prefix("[[") {
-            if let Some(end) = after_open.find("]]") {
+            // As in TiddlyWiki, only `]]` before a space or the end closes a tag, so `x [y]` can be one.
+            let closes = |at: usize| {
+                let next = after_open[at + 2..].chars().next();
+                next.is_none_or(char::is_whitespace)
+            };
+            let mut ends = (0..after_open.len()).filter(|&at| after_open[at..].starts_with("]]"));
+            if let Some(end) = ends.find(|&at| closes(at)) {
                 let tag = after_open[..end].trim();
                 if !tag.is_empty() {
                     tags.push(tag.to_string());
