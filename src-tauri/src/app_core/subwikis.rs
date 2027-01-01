@@ -3,19 +3,20 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
+    detect_format,
     exports::{
         drawing_scenes, export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme,
         ExportWikiSpec,
     },
     make_record_id, read_wiki_info_value, slugify, tw_timestamp_now, write_wiki_info_value,
-    AppCore, AppResult, PlatformMode, StdFs, WikiStore,
+    AppCore, AppResult, Fs, PlatformMode, StdFs, WikiFormat, WikiStore, TIDDLERS_DIR,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -84,6 +85,134 @@ fn write_subwikis_for_main_root(main_root: &Path, subwikis: &[SubwikiRecord]) ->
     write_wiki_info_value(&StdFs, main_root, &info)
 }
 
+/// Whether both paths name one folder, also through a link or on a case-insensitive disk.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |path: &Path| fs::metadata(path).map(|meta| (meta.dev(), meta.ino()));
+        matches!((id(a), id(b)), (Ok(a), Ok(b)) if a == b)
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+    }
+}
+
+/// Whether `path` is `dir` or lies inside it. Names that differ only in case count as equal.
+fn within(path: &Path, dir: &Path) -> bool {
+    let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    lower(path).starts_with(lower(dir)) || path.ancestors().any(|a| same_folder(a, dir))
+}
+
+/// Why the path `rel` alone rules it out as a subwiki folder, whatever the folder holds.
+fn path_problem(main: &Path, rel: &str) -> Option<String> {
+    let parts: Vec<Component> = Path::new(rel).components().collect();
+    if parts.is_empty() {
+        return Some("The main wiki folder itself cannot be a subwiki".to_string());
+    }
+    if !parts
+        .iter()
+        .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Some("Subwiki folder must be under the current main wiki root".to_string());
+    }
+    let mut dir = main.to_path_buf();
+    for part in &parts {
+        dir.push(part);
+        if fs::symlink_metadata(&dir).is_ok_and(|meta| meta.is_symlink()) {
+            return Some("A subwiki folder cannot be a symbolic link or be inside one".to_string());
+        }
+    }
+    let mut reserved = vec![
+        TIDDLERS_DIR,
+        "conflicts",
+        "plugins",
+        "themes",
+        "languages",
+        "files",
+        "exports",
+        ".tiddly/tiddlers",
+    ];
+    if detect_format(main) == WikiFormat::LogseqGraph {
+        reserved.extend([
+            "logseq",
+            "pages",
+            "journals",
+            "assets",
+            "whiteboards",
+            "draws",
+        ]);
+    }
+    if parts.iter().any(|part| hidden(part.as_os_str()))
+        || reserved.iter().any(|name| {
+            let reserved = main.join(name);
+            // A link can put the notes deeper than their name says.
+            let reserved = fs::canonicalize(&reserved).unwrap_or(reserved);
+            within(&dir, &reserved) || within(&reserved, &dir)
+        })
+    {
+        return Some(format!(
+            "The folder \"{rel}\" holds the main wiki's own files. Choose another folder."
+        ));
+    }
+    None
+}
+
+fn hidden(name: &std::ffi::OsStr) -> bool {
+    name.to_string_lossy().starts_with('.')
+}
+
+/// Why what the folder `rel` holds rules it out as a subwiki folder.
+fn content_problem(main: &Path, rel: &str) -> Option<String> {
+    let dir = main.join(rel);
+    // Every folder of a vault is a folder of notes. Only what a subwiki makes may be in it.
+    if detect_format(main) == WikiFormat::ObsidianVault && dir.exists() {
+        let info = dir.join("tiddlywiki.info");
+        let is_wiki = info.is_file();
+        let keep = |path: &Path| {
+            // The system makes these files in any folder it shows.
+            let system = ["Thumbs.db", "desktop.ini"]
+                .iter()
+                .any(|name| path.file_name() == Some(name.as_ref()));
+            let own = is_wiki
+                && (path == info
+                    || path == dir.join(TIDDLERS_DIR)
+                    || path == dir.join("conflicts")
+                    || path == dir.join("exports")
+                    || system);
+            !own && !path.file_name().is_some_and(hidden)
+        };
+        let (files, walked) = StdFs.walk_files(&dir, &keep);
+        if walked.is_err() || !files.is_empty() {
+            return Some(format!(
+                "The folder \"{rel}\" holds notes or files of the main wiki. Choose an empty folder."
+            ));
+        }
+    }
+    None
+}
+
+/// Why `rel` must not be the folder of the subwiki `id`. A subwiki with such a folder
+/// is only taken off the list: its files stay.
+fn folder_problem(main: &Path, rel: &str, id: &str, subwikis: &[SubwikiRecord]) -> Option<String> {
+    if let Some(problem) = path_problem(main, rel).or_else(|| content_problem(main, rel)) {
+        return Some(problem);
+    }
+    let dir = main.join(rel);
+    let other = subwikis.iter().find(|entry| {
+        let other = main.join(&entry.path);
+        entry.id != id
+            // An entry with a bad path is ignored: it must not block the good ones.
+            && path_problem(main, &entry.path).is_none()
+            && (within(&dir, &other) || within(&other, &dir))
+    })?;
+    Some(format!(
+        "The folder \"{rel}\" overlaps the folder of the subwiki \"{}\"",
+        other.name
+    ))
+}
+
 impl AppCore {
     fn current_main_root_for_window(&self, webview_label: &str) -> AppResult<PathBuf> {
         let key = self.wiki_window_key(webview_label);
@@ -136,6 +265,9 @@ impl AppCore {
         let mut subwikis = read_subwikis_for_main_root(&main_root)?;
         if subwikis.iter().any(|s| s.path == rel_string) {
             return Err("This folder is already configured as a subwiki".to_string());
+        }
+        if let Some(problem) = folder_problem(&canonical_main, &rel_string, "", &subwikis) {
+            return Err(problem);
         }
         let now = tw_timestamp_now();
         let created = SubwikiRecord {
@@ -227,6 +359,14 @@ impl AppCore {
         let previous_rel = subwikis[index].path.clone();
         let path_changed = previous_rel != target_rel;
         if path_changed {
+            if let Some(problem) = folder_problem(&canonical_main, &target_rel, id, &subwikis) {
+                return Err(problem);
+            }
+            if let Some(problem) = folder_problem(&canonical_main, &previous_rel, id, &subwikis) {
+                return Err(format!(
+                    "Cannot move this subwiki: delete it to take it off the list, and its files stay. {problem}"
+                ));
+            }
             let previous_abs = canonical_main.join(&previous_rel);
             if target_abs.exists() {
                 return Err("Subwiki target folder already exists".to_string());
@@ -280,16 +420,16 @@ impl AppCore {
         let Some(index) = subwikis.iter().position(|entry| entry.id == id) else {
             return Err(format!("Subwiki not found: {id}"));
         };
+        // Checked again: a wiki can hold an entry that `add` now refuses.
+        let problem = folder_problem(&canonical_main, &subwikis[index].path, id, &subwikis);
         let deleted = subwikis.remove(index);
         write_subwikis_for_main_root(&main_root, &subwikis)?;
 
         let sub_root = canonical_main.join(&deleted.path);
-        if sub_root.exists() {
-            let canonical_sub = fs::canonicalize(&sub_root).map_err(|error| error.to_string())?;
-            if !canonical_sub.starts_with(&canonical_main) {
-                return Err("Subwiki path escapes main wiki root".to_string());
-            }
-            fs::remove_dir_all(&canonical_sub).map_err(|error| error.to_string())?;
+        if let Some(problem) = problem {
+            eprintln!("[tiddly] subwiki removed from the list, files kept: {problem}");
+        } else if sub_root.exists() {
+            fs::remove_dir_all(&sub_root).map_err(|error| error.to_string())?;
         }
 
         let active_id = self.window_active_subwiki.get(&window).cloned();
@@ -510,5 +650,207 @@ impl AppCore {
             });
         }
         Ok(targets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app_core::DEFAULT_DESKTOP_WINDOW_LABEL as LABEL;
+
+    fn open(files: &[&str]) -> (tempfile::TempDir, AppCore, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("main");
+        for file in files {
+            let file = root.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "text").unwrap();
+        }
+        let data = temp.path().join("data");
+        let mut core = AppCore::new(data, PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(root.clone()).unwrap();
+        (temp, core, root)
+    }
+
+    fn add(core: &mut AppCore, root: &Path, rel: &str) -> AppResult<SubwikiRecord> {
+        core.subwiki_add_for_window(LABEL, root.join(rel), "Sub")
+    }
+
+    fn entry(id: &str, path: &str) -> SubwikiRecord {
+        SubwikiRecord {
+            id: id.to_string(),
+            name: id.to_string(),
+            path: path.to_string(),
+            created_at: String::new(),
+            last_opened_at: String::new(),
+        }
+    }
+
+    const VAULT: &[&str] = &[".obsidian/app.json", "Projects/Plan.md", "Art/a.png"];
+    const GRAPH: &[&str] = &["logseq/config.edn", "pages/Plan.md"];
+
+    #[test]
+    fn add_refuses_the_main_wikis_folders() {
+        let native: &[&str] = &[
+            "",
+            "tiddlers",
+            "Tiddlers",
+            "tiddlers/a",
+            ".tiddly",
+            "x/.git",
+            "conflicts",
+            "plugins/a",
+            "exports",
+        ];
+        let cases = [
+            (&[][..], native),
+            (VAULT, &["Projects", "Art", "exports"][..]),
+            (
+                GRAPH,
+                &[
+                    "pages",
+                    "journals/a",
+                    "assets",
+                    "logseq",
+                    "whiteboards",
+                    "draws",
+                    "exports",
+                ][..],
+            ),
+        ];
+        for (files, refused) in cases {
+            let (_temp, mut core, root) = open(files);
+            for rel in refused {
+                assert!(add(&mut core, &root, rel).is_err(), "accepted {rel:?}");
+            }
+            add(&mut core, &root, "Fresh").unwrap();
+        }
+    }
+
+    #[test]
+    fn add_refuses_overlapping_subwikis() {
+        let (_temp, mut core, root) = open(&[]);
+        add(&mut core, &root, "a/b").unwrap();
+        for rel in ["a", "a/b/c", "a/B"] {
+            let error = add(&mut core, &root, rel).unwrap_err();
+            assert!(error.contains("overlaps"), "{rel}: {error}");
+        }
+        add(&mut core, &root, "a/d").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn add_refuses_a_folder_the_notes_link_into() {
+        let (_temp, mut core, root) = open(&[]);
+        fs::rename(root.join("tiddlers"), root.join("store")).unwrap();
+        std::os::unix::fs::symlink(root.join("store"), root.join("tiddlers")).unwrap();
+        assert!(add(&mut core, &root, "store").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_holds_the_linked_notes_is_kept() {
+        for (files, notes) in [(&[][..], "tiddlers"), (GRAPH, ".tiddly/tiddlers")] {
+            let (_temp, mut core, root) = open(files);
+            fs::create_dir(root.join("store")).unwrap();
+            fs::rename(root.join(notes), root.join("store/tiddlers")).unwrap();
+            std::os::unix::fs::symlink(root.join("store/tiddlers"), root.join(notes)).unwrap();
+            assert!(add(&mut core, &root, "store").is_err(), "{notes}");
+            write_subwikis_for_main_root(&root, &[entry("bad", "store")]).unwrap();
+            core.subwiki_delete_for_window(LABEL, "bad").unwrap();
+            assert!(root.join(notes).exists(), "deleted {notes}");
+        }
+    }
+
+    #[test]
+    fn configure_refuses_bad_targets_and_moving_bad_entries() {
+        let (_temp, mut core, root) = open(&[]);
+        let good = add(&mut core, &root, "good").unwrap();
+        for rel in ["tiddlers/a", "plugins"] {
+            let moved = core.subwiki_configure_for_window(LABEL, &good.id, "Sub", rel.into());
+            assert!(moved.is_err(), "accepted {rel}");
+        }
+        write_subwikis_for_main_root(&root, &[entry("bad", "tiddlers")]).unwrap();
+        let moved = core.subwiki_configure_for_window(LABEL, "bad", "Sub", "away".into());
+        assert!(moved.is_err());
+        assert!(root.join("tiddlers/GettingStarted.tid").exists());
+    }
+
+    #[test]
+    fn delete_of_a_bad_entry_keeps_the_files() {
+        let cases: [(&[&str], &str, &str); 7] = [
+            (&[], "", "tiddlers/GettingStarted.tid"),
+            (&[], "tiddlers", "tiddlers/GettingStarted.tid"),
+            (&[], "a/../tiddlers", "tiddlers/GettingStarted.tid"),
+            (&[], "..", "tiddlywiki.info"),
+            (VAULT, "", "Projects/Plan.md"),
+            (VAULT, "Projects", "Projects/Plan.md"),
+            (GRAPH, "pages", "pages/Plan.md"),
+        ];
+        for (files, path, kept) in cases {
+            let (_temp, mut core, root) = open(files);
+            fs::create_dir_all(root.join("a")).unwrap();
+            write_subwikis_for_main_root(&root, &[entry("bad", path)]).unwrap();
+            core.subwiki_delete_for_window(LABEL, "bad").unwrap();
+            assert!(root.join(kept).exists(), "{path:?} deleted {kept}");
+            assert!(read_subwikis_for_main_root(&root).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn delete_keeps_overlapping_files_but_a_bad_entry_blocks_nothing() {
+        let (_temp, mut core, root) = open(&["a/b/Keep.txt", "c/Gone.txt"]);
+        let entries = [
+            entry("a", "a"),
+            entry("b", "a/b"),
+            entry("c", "c"),
+            entry("root", ""),
+        ];
+        write_subwikis_for_main_root(&root, &entries).unwrap();
+        core.subwiki_delete_for_window(LABEL, "a").unwrap();
+        assert!(root.join("a/b/Keep.txt").exists());
+        core.subwiki_delete_for_window(LABEL, "c").unwrap();
+        assert!(!root.join("c").exists());
+    }
+
+    #[test]
+    fn configure_renames_a_vault_subwiki_that_holds_files() {
+        let (_temp, mut core, root) = open(VAULT);
+        let sub = add(&mut core, &root, "Fresh").unwrap();
+        fs::write(root.join("Fresh/a.png"), "text").unwrap();
+        let path = root.join("Fresh");
+        core.subwiki_configure_for_window(LABEL, &sub.id, "New", path)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_vault_subwiki_with_exports_and_system_files_moves_and_deletes() {
+        let (_temp, mut core, root) = open(VAULT);
+        let sub = add(&mut core, &root, "Fresh").unwrap();
+        fs::create_dir(root.join("Fresh/exports")).unwrap();
+        for file in ["exports/Note.pdf", "Thumbs.db", "desktop.ini", ".DS_Store"] {
+            fs::write(root.join("Fresh").join(file), "text").unwrap();
+        }
+        core.subwiki_configure_for_window(LABEL, &sub.id, "Sub", "Moved".into())
+            .unwrap();
+        core.subwiki_delete_for_window(LABEL, &sub.id).unwrap();
+        assert!(!root.join("Moved").exists());
+    }
+
+    #[test]
+    fn add_refuses_a_folder_in_a_vault_subwiki_that_holds_files() {
+        let (_temp, mut core, root) = open(VAULT);
+        add(&mut core, &root, "Fresh").unwrap();
+        fs::write(root.join("Fresh/a.png"), "text").unwrap();
+        let error = add(&mut core, &root, "Fresh/inner").unwrap_err();
+        assert!(error.contains("overlaps"), "{error}");
+    }
+
+    #[test]
+    fn delete_of_a_vault_subwiki_removes_its_own_folder() {
+        let (_temp, mut core, root) = open(VAULT);
+        let sub = add(&mut core, &root, "Fresh").unwrap();
+        core.subwiki_delete_for_window(LABEL, &sub.id).unwrap();
+        assert!(!root.join("Fresh").exists());
     }
 }
