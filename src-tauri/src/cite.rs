@@ -53,7 +53,7 @@ pub(crate) fn read_library(text: &str, format: BibFormat) -> AppResult<(Vec<Valu
         _ => {
             let text = match format {
                 BibFormat::Ris => Cow::Owned(add_ris_ids(text)),
-                _ => keep_case_beside_maths(text),
+                _ => Cow::Borrowed(text),
             };
             match parse(&text, format) {
                 Ok(items) => (items, 0),
@@ -136,74 +136,6 @@ fn add_ris_ids(text: &str) -> String {
         }
     }
     out
-}
-
-/// Braces a capitalized word that touches maths, as in `$^{14}$C` or `$10^{-3}$\,K`, so that the
-/// BibTeX reader's sentence casing leaves a unit or an element symbol as it is. Escapes the dollars
-/// of prices, such as `US$5 to US$10`, so that they are not read as maths. A URL, DOI or file path
-/// is not text, so it stays as it is.
-fn keep_case_beside_maths(text: &str) -> Cow<'_, str> {
-    static MATHS: OnceLock<Regex> = OnceLock::new();
-    let word = "[A-Za-z]*[A-Z][A-Za-z]*";
-    let maths = MATHS.get_or_init(|| {
-        let value = r#"(?:\{(?:[^{}]|\{[^{}]*\})*\}|"[^"]*")"#;
-        // The first branch steps over URL, DOI and file values, the second over TeX commands
-        // and `\$`.
-        Regex::new(&format!(
-            r"(?i:\b(?:url|doi|file)\s*=\s*|\\url){value}|\\(?:[A-Za-z]+|.)|({word})?(\$(?:\\.|[^$\\\n])+\$)((?:\\[,;:! ]|~)?)({word})?"
-        ))
-        .expect("a valid pattern")
-    });
-    let (mut out, mut copied, mut from) = (String::new(), 0, 0);
-    while let Some(found) = maths.captures_at(text, from) {
-        let all = found.get(0).expect("group 0 is the match");
-        from = all.end();
-        let Some(math) = found.get(2) else {
-            continue;
-        };
-        // As in Pandoc, no space before the closing dollar and no digit after it. An amount with
-        // two words after it is a price too. TeX such as `$\sim$10` is maths all the same.
-        let body = &math.as_str()[1..math.len() - 1];
-        let worded = || {
-            let words = body.split_whitespace().skip(1);
-            let word = |word: &&str| word.len() > 1 && word.chars().all(char::is_alphabetic);
-            words.filter(word).count() > 1
-        };
-        let price = !body.contains(['\\', '^', '_'])
-            && (body.ends_with(char::is_whitespace)
-                || text[math.end()..].starts_with(|c: char| c.is_ascii_digit())
-                || (body.starts_with(|c: char| c.is_ascii_digit()) && worded()));
-        if price {
-            let second = math.end() - 1;
-            out.push_str(&text[copied..math.start()]);
-            out.push_str(r"\$");
-            copied = math.start() + 1;
-            // The second dollar can open maths of its own. Left alone, it would empty the field.
-            let opens = maths
-                .captures_at(text, second)
-                .and_then(|next| next.get(2))
-                .is_some_and(|next| next.start() == second);
-            if !opens {
-                out.push_str(&text[copied..second]);
-                out.push_str(r"\$");
-                copied = math.end();
-            }
-            from = copied.max(second);
-            continue;
-        }
-        let braced = |group| match found.get(group) {
-            Some(word) => format!("{{{}}}", word.as_str()),
-            None => String::new(),
-        };
-        out.push_str(&text[copied..all.start()]);
-        out.push_str(&(braced(1) + math.as_str() + &found[3] + &braced(4)));
-        copied = all.end();
-    }
-    if copied == 0 {
-        return Cow::Borrowed(text);
-    }
-    out.push_str(&text[copied..]);
-    Cow::Owned(out)
 }
 
 /// CSL-JSON, keyed by the citation key where an item names one (Zotero's own `id` is a URI).
@@ -377,7 +309,7 @@ impl<'a> Macros<'a> {
 
 /// Parses bibliography text as a whole.
 fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
-    use weavon::ast::{walk::walk_inlines_mut, Block, Inline, Meta, MetaValue, Pandoc};
+    use weavon::ast::{Meta, MetaValue, Pandoc};
     use weavon::citeproc::{csljson, filter::BibFormat as WeavonFormat};
     use weavon::{Context, ConversionLimits, Writer, WriterOptions};
 
@@ -386,7 +318,7 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     context.set_conversion_limits(ConversionLimits::restricted());
     let failed = |error: weavon::Error| format!("Could not read the bibliography: {error}");
 
-    let mut doc = match format {
+    let doc = match format {
         BibFormat::CslJson => {
             csljson::read_document_unpadded(text, context.limits.max_nesting_depth)
                 .map_err(failed)?
@@ -410,46 +342,16 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
         }
     };
 
-    // CSL has no maths, so write it as Unicode where Weavon can, and as TeX where it cannot.
-    let Some(weavon::Writer::Text(plain)) = weavon::formats::writer("plain") else {
-        return Err("Weavon has no plain text writer".into());
-    };
-    let mut dates = HashMap::new();
-    if let Some(references) = doc.meta.0.get_mut("references") {
-        walk_inlines_mut(references, |inline| {
-            let Inline::Math(_, tex) = inline else {
-                return;
-            };
-            *tex = tex.replace(r"^\circ", "°").replace(r"^{\circ}", "°").into();
-            let math = Pandoc {
-                meta: Meta::default(),
-                blocks: vec![Block::Plain(vec![inline.clone()])],
-            };
-            if let Ok(text) = plain.write(&math, &WriterOptions::default(), &mut context) {
-                let text = text.trim();
-                // `^(` and `_(` are Weavon's stand-ins for a missing superscript or subscript.
-                if !(text.starts_with('$') || text.contains("^(") || text.contains("_(")) {
-                    // A title-case style must not turn x or α into X or Α. Weavon's writer drops
-                    // a `nocase` span, so write the CSL markup for it as text.
-                    *inline = Inline::Str(if text.contains(char::is_lowercase) {
-                        format!(r#"<span class="nocase">{text}</span>"#).into()
-                    } else {
-                        text.into()
-                    });
-                }
-            }
-        });
-        if let MetaValue::MetaList(references) = references {
-            for reference in references {
-                let MetaValue::MetaMap(map) = reference else {
-                    continue;
-                };
-                if let (Some(MetaValue::MetaString(id)), Some(MetaValue::MetaString(date))) =
-                    (map.get("id"), map.get("issued"))
-                {
-                    dates.insert(id.to_string(), date.to_string());
-                }
-            }
+    let mut dates = Vec::new();
+    if let Some(MetaValue::MetaList(references)) = doc.meta.0.get("references") {
+        for reference in references {
+            dates.push(match reference {
+                MetaValue::MetaMap(map) => match map.get("issued") {
+                    Some(MetaValue::MetaString(date)) => Some(date.to_string()),
+                    _ => None,
+                },
+                _ => None,
+            });
         }
     }
 
@@ -464,26 +366,30 @@ fn parse(text: &str, format: BibFormat) -> AppResult<Vec<Value>> {
     }
     let mut items: Vec<Value> = serde_json::from_str(&json)
         .map_err(|error| format!("Weavon wrote invalid CSL-JSON: {error}"))?;
-    for item in &mut items {
-        keep_date_text(item, &dates, format);
+    // By place and not by key: two entries can have the same key.
+    if items.len() == dates.len() {
+        for (item, date) in items.iter_mut().zip(&dates) {
+            if let Some(date) = date {
+                keep_date_text(item, date, format);
+            }
+        }
     }
     Ok(items)
 }
 
 /// Weavon writes a date that is not a number, such as `in press` or `Spring 2018`, with no parts.
 /// Puts the text back as a literal date, which every style prints. Reads the numbers of a RIS date.
-fn keep_date_text(item: &mut Value, dates: &HashMap<String, String>, format: BibFormat) {
-    let Some(date) = item["id"].as_str().and_then(|id| dates.get(id)) else {
-        return;
-    };
+fn keep_date_text(item: &mut Value, date: &str, format: BibFormat) {
     if let (BibFormat::Ris, Some(parts)) = (format, ris_date_parts(date)) {
         item["issued"] = json!({ "date-parts": [parts] });
     } else if item["issued"]["date-parts"][0].is_null() {
         // `{\noopsort{a}}1973` sorts as `a` and prints 1973. Other TeX is not printed.
         static HIDDEN: OnceLock<Regex> = OnceLock::new();
-        let hidden = HIDDEN
-            .get_or_init(|| Regex::new(r"\\noopsort\{[^{}]*\}|[{}]").expect("a valid pattern"));
+        let hidden = HIDDEN.get_or_init(|| {
+            Regex::new(r"(?i)\\(?:noopsort|sortnoop)\s*\{[^{}]*\}|[{}]").expect("a valid pattern")
+        });
         let date = hidden.replace_all(date, "");
+        let date = date.trim();
         if let Ok(year) = date.parse::<u32>() {
             item["issued"] = json!({ "date-parts": [[year]] });
         } else if !date.is_empty() && !date.contains('\\') {
@@ -1124,40 +1030,6 @@ mod tests {
     }
 
     #[test]
-    fn maths_in_a_title_is_unicode_and_keeps_its_capitals() {
-        let bib = "@article{m, author={Ada, B.}, year={2021}, journal={Test Physics},\n\
-                   title={$\\alpha$-decay of $^{14}$C at $10^{-3}$\\,K costs \\$5 in C$_{60}$ for $x^2+y^2$}}";
-        let items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
-        let title = items[0]["title"].as_str().unwrap();
-        let title = title
-            .replace(r#"<span class="nocase">"#, "")
-            .replace("</span>", "");
-        for part in ["α-decay", "¹⁴C", "10⁻³", "K costs $5", "C₆₀"] {
-            assert!(title.contains(part), "{part}: {title}");
-        }
-        for style in BUNDLED_STYLES {
-            let out = render(&[vec![cite("m")]], &items, Some(style.text)).unwrap();
-            let html = &out.bibliography[0].html;
-            // No title case inside maths.
-            assert!(
-                html.contains("x²") && html.contains("y²"),
-                "{}: {html}",
-                style.id
-            );
-            assert!(
-                out.bibliography[0].html.contains("¹⁴C"),
-                "{}: {html}",
-                style.id
-            );
-            assert!(
-                out.bibliography[0].html.contains('α'),
-                "{}: {html}",
-                style.id
-            );
-        }
-    }
-
-    #[test]
     fn ris_records_that_differ_in_one_field_have_keys_of_their_own() {
         for tag in ["UR", "PB", "ET", "EP"] {
             let record = |value| format!("TY  - ELEC\nTI  - Home\n{tag}  - {value}\nER  - \n");
@@ -1166,53 +1038,6 @@ mod tests {
             assert_ne!(id(one.clone()), id(two.clone()), "{tag}");
             assert_eq!(id(two.clone() + &one), id(two), "{tag}");
         }
-    }
-
-    fn bib_title(title: &str) -> String {
-        let bib = format!("@book{{k, title={{{title}}}, author={{Fir, L.}}, year={{2000}}}}");
-        let items = parse_library(&bib, BibFormat::BibLaTeX).unwrap();
-        let title = items[0]["title"].as_str().unwrap_or_default();
-        title
-            .replace(r#"<span class="nocase">"#, "")
-            .replace("</span>", "")
-    }
-
-    #[test]
-    fn maths_without_a_unicode_form_stays_tex_and_a_degree_is_a_sign() {
-        for tex in [r"$T_\mathrm{c}$", r"$H_\infty$", r"$M_\odot$"] {
-            let title = bib_title(&format!("At {tex}"));
-            assert!(title.contains(tex), "{title}");
-        }
-        for (tex, shown) in [
-            (r"100$^\circ$C", "100°C"),
-            (r"100$^{\circ}$C", "100°C"),
-            (r"$90^\circ$", "90°"),
-        ] {
-            assert!(bib_title(tex).contains(shown), "{}", bib_title(tex));
-        }
-    }
-
-    #[test]
-    fn dollars_of_prices_are_not_maths() {
-        for title in [
-            "From US$5 to US$10",
-            "From $5 to $10",
-            "From $5 and up to US$ each",
-        ] {
-            assert_eq!(bib_title(title), title);
-        }
-        // A dollar that is left over does not empty the title, also after a third price or maths.
-        let three = "From US$5, US$10 or US$20";
-        assert_eq!(bib_title(three), three);
-        assert_eq!(
-            bib_title("Over $x^2$ and $5 to $10"),
-            "Over x² and $5 to $10"
-        );
-        assert_eq!(bib_title("Of $5 mm$ and $10$ km"), "Of 5mm and 10 km");
-        let mixed = bib_title("At $5 and $x^2$");
-        assert_eq!(mixed, "At $5 and x²");
-        // TeX commands mark real maths, also before a digit.
-        assert_eq!(bib_title(r"Of $\sim$10 km"), "Of ∼10 km");
     }
 
     #[test]
@@ -1229,17 +1054,15 @@ mod tests {
     }
 
     #[test]
-    fn url_doi_and_file_values_are_left_as_they_are() {
-        let value = "https://e.org/A$b$C";
-        let bib = format!(
-            "@online{{u, title={{T}}, url={{{value}}}, DOI = \"{value}\", file={{{{A}}$b$C.pdf}},\n\
-             howpublished={{\\url{{{value}}}}}, note={{$x$C}}}}"
-        );
-        let kept = bib.replace("$x$C", "$x${C}");
-        assert_eq!(keep_case_beside_maths(&bib), kept);
-        let items = parse_library(&bib, BibFormat::BibLaTeX).unwrap();
-        assert_eq!(items[0]["URL"], value);
-        assert_eq!(items[0]["DOI"], value);
+    fn a_repeated_key_does_not_change_the_date_of_the_first_entry() {
+        let bib = r"@book{k, title={A}} @book{k, title={B}, year={\noopsort{a} 1973}}
+            @book{k, title={C}, year={{\SortNoop{a}}1999}}";
+        let items = parse_library(bib, BibFormat::BibLaTeX).unwrap();
+        let years = items
+            .iter()
+            .map(|item| item["issued"]["date-parts"][0][0].clone());
+        let expected = [Value::Null, json!(1973), json!(1999)];
+        assert_eq!(years.collect::<Vec<_>>(), expected);
     }
 
     #[test]

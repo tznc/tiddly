@@ -44,7 +44,7 @@ A RIS record without an `ID` line gets a key such as `Smith_2024_3f9a2c`. The la
 
 RIS records without an `ID` now get a generated key, so a citation written with the older `author_year` key must be picked again.
 
-A date that is not a number, such as `year={in press}` or `Spring 2018`, prints as you wrote it. A RIS date such as `2024/03/12/` is read as year, month and day. Maths in a BibTeX title shows as Unicode where possible, such as ¹⁴C. Fractions and roots stay as TeX.
+A date that is not a number, such as `year={in press}` or `Spring 2018`, prints as you wrote it. A RIS date such as `2024/03/12/` is read as year, month and day.
 
 When Zotero is closed, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. The source list belongs to each wiki.
 
