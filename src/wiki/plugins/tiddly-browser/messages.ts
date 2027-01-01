@@ -19,7 +19,8 @@ export type FromPage = { url: string } & (
   | { type: "ready" }
   /** The place a link named is not on the page. */
   | { type: "missing" }
-  | { type: "selection"; place: Place | null }
+  /** `isUnquotable`: text is selected that has no place. */
+  | { type: "selection"; place: Place | null; isUnquotable?: boolean }
   | { type: "asset"; asset: Asset }
   /** `asset` is the picture in a box that holds no text. */
   | { type: "clip"; rect: ClipRect; place: Place | null; asset?: string }
@@ -76,12 +77,12 @@ export const parsePageMessage = (text: string, at: string): FromPage | null => {
   if (!isObject(message) || !isText(message.url) || !pageUrl(message.url)) return null;
   // A page can change its own path without loading, never its site.
   if (!pageUrl(at) || new URL(message.url).origin !== new URL(at).origin) return null;
-  const { url, type, place, asset, rect } = message;
+  const { url, type, place, asset, rect, isUnquotable } = message;
   if (type === "ready" || type === "missing") return { type, url };
   if (type === "asset" && isAsset(asset)) return { type, url, asset };
   const words = place === null ? null : readPlace(place);
   if (place !== null && !words) return null;
-  if (type === "selection") return { type, url, place: words };
+  if (type === "selection") return { type, url, place: words, ...(isUnquotable === true && { isUnquotable }) };
   if (type !== "clip" || !isRect(rect)) return null;
   if (asset === undefined) return { type, url, rect, place: words };
   return isText(asset) && pageUrl(asset) ? { type, url, rect, place: words, asset } : null;

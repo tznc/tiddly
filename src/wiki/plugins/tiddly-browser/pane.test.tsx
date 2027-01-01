@@ -244,6 +244,14 @@ describe("notes", () => {
     expect(screen.getByRole("combobox", { name: "Add to note" })).toHaveProperty("value", "A page");
   });
 
+  it("says when the selected text cannot be quoted, until other text is selected", () => {
+    openPage();
+    say({ type: "selection", place: null, isUnquotable: true });
+    expect(screen.getByRole("status").textContent).toBe("This text cannot be quoted.");
+    say({ type: "selection", place: PLACE });
+    expect(screen.getByRole("status").textContent).toBe("Select text on the page to quote it.");
+  });
+
   it("quotes code as a code block", async () => {
     openPage();
     say({ type: "selection", place: { ...PLACE, blocks: [{ text: "  two words", isCode: true }] } });

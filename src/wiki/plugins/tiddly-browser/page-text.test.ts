@@ -43,6 +43,12 @@ describe("indexPage", () => {
     expect(page(`${menu}<p>a</p>`).text).toBe("open\na");
   });
 
+  it("reads an SVG page, one line for each text element", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><text>Jan</text><text>Feb <tspan>cold</tspan></text></svg>`;
+    const { documentElement } = new DOMParser().parseFromString(svg, "image/svg+xml");
+    expect(indexPage(documentElement).text).toBe("Jan\nFeb cold");
+  });
+
   it("is empty for an empty page", () => {
     const index = page("");
     expect(index.text).toBe("");

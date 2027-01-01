@@ -44,12 +44,18 @@ export const startPageScript = (post: (text: string) => void): ((message: ToPage
   const send = (message: Sent<FromPage>) => post(encoded(message));
   /** The words go once: the pane makes `text` from `blocks`. */
   const sendSelection = (place: Place | null) => {
-    const text = encoded({ type: "selection", place: place?.blocks ? { ...place, text: undefined } : place });
+    // Such as text in a web component, which is not part of the page's own text.
+    const isUnquotable = (!place && String(document.getSelection() ?? "").trim() !== "") || undefined;
+    const text = encoded({
+      type: "selection",
+      place: place?.blocks ? { ...place, text: undefined } : place,
+      isUnquotable,
+    });
     // A message over the limit is dropped, and the pane would go on offering the selection before this one.
     const isDropped = new TextEncoder().encode(text).length > MAX_MESSAGE_BYTES;
-    post(isDropped ? encoded({ type: "selection", place: null }) : text);
+    post(isDropped ? encoded({ type: "selection", place: null, isUnquotable: true }) : text);
   };
-  const page = () => (index ??= indexPage(document.body));
+  const page = () => (index ??= indexPage(document.body ?? document.documentElement));
 
   const sheet = new CSSStyleSheet();
   const styleMarks = (extra = "") => sheet.replaceSync(MARK_CSS + extra);

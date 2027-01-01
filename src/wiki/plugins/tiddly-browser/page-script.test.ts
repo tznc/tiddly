@@ -275,7 +275,23 @@ it("sends the words of a long code selection once, so it stays under the limit",
 
 it("says that nothing is selected when the selection is too long to send, counted in bytes", () => {
   expect(selectCode("short")).toMatchObject({ place: { quote: { start: "short" } } });
-  expect(selectCode("€€€€ ".repeat(30_000))).toMatchObject({ place: null });
+  expect(selectCode("€€€€ ".repeat(30_000))).toMatchObject({ place: null, isUnquotable: true });
+});
+
+it("says when the selected text is in a part of the page that it cannot read", () => {
+  document.body.innerHTML = "<my-card></my-card><p>plain</p>";
+  const root = document.querySelector("my-card")!.attachShadow({ mode: "open" });
+  root.innerHTML = "<p>inside</p>";
+  const own = document.getSelection()!;
+  vi.spyOn(document, "getSelection").mockReturnValue(
+    Object.assign(Object.create(null), { isCollapsed: true, rangeCount: 1, toString: () => "inside" }),
+  );
+  document.dispatchEvent(new Event("selectionchange"));
+  vi.advanceTimersByTime(300);
+  expect(last("selection")).toMatchObject({ place: null, isUnquotable: true });
+  vi.mocked(document.getSelection).mockReturnValue(own);
+  select(document.querySelector("p")!);
+  expect(last("selection")).not.toHaveProperty("isUnquotable");
 });
 
 it("sends a clip of a long passage with its quote and without the words", async () => {

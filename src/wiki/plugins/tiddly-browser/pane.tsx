@@ -113,6 +113,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   /** The tool the user chose and has no result from yet. A page can post a result that nobody asked for. */
   const asked = useRef<PageMode>("read");
   const [selection, setSelection] = useState<Place | null>(null);
+  const [isUnquotable, setIsUnquotable] = useState(false);
   const [asset, setAsset] = useState<Asset | null>(null);
   const [choice, setChoice] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -214,6 +215,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
       setUrl(message.url);
       setStatus("");
       setSelection(null);
+      setIsUnquotable(false);
       // A link to it would name the new page, which may not show it.
       setAsset(null);
       stopTool();
@@ -225,6 +227,8 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
     if (message.type === "missing") setStatus("The page changed: the linked place is not on it any more.");
     if (message.type === "selection") {
       setSelection(message.place);
+      setIsUnquotable(Boolean(message.isUnquotable));
+      if (message.isUnquotable) setStatus("");
       if (message.place) setAsset(null);
     }
     if (message.type === "asset" && asked.current === "pick") {
@@ -268,6 +272,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
           setTitle("");
           setStatus("");
           setSelection(null);
+          setIsUnquotable(false);
           setAsset(null);
         }
       }),
@@ -278,6 +283,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
   const marks = JSON.stringify(notesCiting(url).flatMap(({ refs }) => refs));
   useEffect(() => send({ type: "marks", refs: JSON.parse(marks) }), [send, marks, wikiVersion]);
 
+  const hint = isUnquotable && mode === "read" ? "This text cannot be quoted." : HINTS[mode];
   const quoteRef = () => buildRef({ url, quote: selection?.quote });
   const addQuote = () =>
     added(
@@ -443,7 +449,7 @@ export const BrowserPane = ({ bridge, script, state, wikiVersion, onOpenNote }: 
           </NativeSelect>
         </div>
         <p role="status" className="m-0 truncate text-xs text-muted-foreground">
-          {status || (isOpen ? (isBusy ? "Loading..." : HINTS[mode]) : "")}
+          {status || (isOpen ? (isBusy ? "Loading..." : hint) : "")}
         </p>
       </footer>
       {noteHandle}
