@@ -420,7 +420,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings("plugins")}
           onReviewCards={
-            disabledPlugins?.includes("$:/plugins/tiddly-srs")
+            disabledPlugins?.includes("$:/plugins/tiddly-app-srs")
               ? undefined
               : () =>
                   iframeRef.current?.contentWindow?.postMessage(

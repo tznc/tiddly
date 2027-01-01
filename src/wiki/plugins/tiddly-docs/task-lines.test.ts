@@ -52,7 +52,7 @@ describe("task fields in an export", () => {
     expect(
       sources({
         Note: { type: "text/x-markdown", text: "Body", todo: "TODO" },
-        "$:/config/Plugins/Disabled/$:/plugins/tiddly-org": { text: "yes" },
+        "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org": { text: "yes" },
       }),
     ).toEqual(["Body"]);
   });

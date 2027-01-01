@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadDeadlineWarnings } from "../tiddly-org/agenda-wiki";
 import NoteEditor, { noteExtensions } from "./Editor";
 
-const DISABLED = "$:/config/Plugins/Disabled/$:/plugins/tiddly-org";
+const DISABLED = "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org";
 const stubOrg = (on: boolean) =>
   vi.stubGlobal("$tw", {
     wikiRules: {},

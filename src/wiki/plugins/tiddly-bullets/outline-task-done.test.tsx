@@ -79,6 +79,6 @@ it("leaves the task state alone when only the fold changes", () => {
 });
 
 it("leaves the task state alone while Org is off", () => {
-  tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
+  tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org", text: "yes" });
   expect(toggle({ todo: "TODO" })).toMatchObject({ todo: "TODO", "outline-done": "yes" });
 });

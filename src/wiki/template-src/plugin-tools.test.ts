@@ -24,7 +24,7 @@ const fakeWiki = (
 };
 
 const inbox = {
-  title: "$:/plugins/tiddly-inbox",
+  title: "$:/plugins/tiddly-app-inbox",
   type: "application/json",
   "plugin-type": "plugin",
   name: "Inbox",
@@ -55,16 +55,16 @@ describe("plugin tools", () => {
     [
       inbox,
       pending,
-      { title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-graph", text: "yes" },
+      { title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-graph", text: "yes" },
       { title: "Note", text: "hi" },
     ],
-    { "$:/plugins/tiddly-inbox": inboxInfo },
+    { "$:/plugins/tiddly-app-inbox": inboxInfo },
   );
 
   it("lists plugin packs with status and whether they carry JavaScript", () => {
     expect(listPlugins(wiki, { pending: ["$:/plugins/user/habits"] }, {})).toEqual([
       {
-        title: "$:/plugins/tiddly-inbox",
+        title: "$:/plugins/tiddly-app-inbox",
         name: "Inbox",
         description: "Inbox, snooze and daily journal.",
         version: null,
@@ -86,22 +86,25 @@ describe("plugin tools", () => {
 
   it("filters the list by a query", () => {
     expect(listPlugins(wiki, { pending: [] }, { query: "snooze" }).map((plugin) => plugin.title)).toEqual([
-      "$:/plugins/tiddly-inbox",
+      "$:/plugins/tiddly-app-inbox",
     ]);
   });
 
   it("reads inner tiddlers by type and cuts long text unless asked for by title", () => {
-    const css = readPlugin(wiki, { plugin: "$:/plugins/tiddly-inbox", type: "text/css" });
+    const css = readPlugin(wiki, { plugin: "$:/plugins/tiddly-app-inbox", type: "text/css" });
     expect(css.tiddlers).toEqual([
       { title: "$:/plugins/tiddly-inbox/styles.css", type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
     ]);
 
-    const all = readPlugin(wiki, { plugin: "$:/plugins/tiddly-inbox" });
+    const all = readPlugin(wiki, { plugin: "$:/plugins/tiddly-app-inbox" });
     const js = all.tiddlers.find((tiddler) => tiddler.title.endsWith("inbox.js"));
     expect(js?.text.length).toBeLessThan(21000);
     expect(js?.text).toMatch(/cut at 20000 of 30000 characters/);
 
-    const asked = readPlugin(wiki, { plugin: "$:/plugins/tiddly-inbox", titles: ["$:/plugins/tiddly-inbox/inbox.js"] });
+    const asked = readPlugin(wiki, {
+      plugin: "$:/plugins/tiddly-app-inbox",
+      titles: ["$:/plugins/tiddly-inbox/inbox.js"],
+    });
     expect(asked.tiddlers[0].text).toHaveLength(30000);
   });
 
@@ -138,7 +141,7 @@ describe("plugin tools", () => {
 
   it("keeps history and revert to user plugins", async () => {
     await expect(
-      runPluginTool(wiki, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/tiddly-inbox", versionId: 1 }),
+      runPluginTool(wiki, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/tiddly-app-inbox", versionId: 1 }),
     ).rejects.toThrow("Only user plugins");
   });
 

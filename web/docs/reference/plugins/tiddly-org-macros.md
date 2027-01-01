@@ -8,7 +8,7 @@ sidebar_label: "Org macros"
 
 Expand Org-style triple-brace expressions in the context of the current tiddler.
 
-**Plugin**  `$:/plugins/tiddly-org-macros`
+**Plugin**  `$:/plugins/tiddly-app-org-macros`
 
 **Bundled library** · The library supplies definitions. Expansion also depends on the Org-mode parser and widgets. Test local definitions separately.
 

@@ -50,7 +50,7 @@ const org = moduleTiddler("../tiddly-org/index.ts", "$:/plugins/tiddly-org/org.j
 const markDone = async (note: Fields, { orgOn = true, undo = false } = {}) => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw;
   const pack = {
-    title: "$:/plugins/tiddly-org",
+    title: "$:/plugins/tiddly-app-org",
     type: "application/json",
     "plugin-type": "plugin",
     text: JSON.stringify({ tiddlers: { [org.title]: org } }),

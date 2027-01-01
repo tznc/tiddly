@@ -8,7 +8,7 @@ sidebar_label: "Calendar"
 
 Add calendar tabs and query event tiddlers by their calendar fields.
 
-**Plugin**  `$:/plugins/tiddly-calendar`
+**Plugin**  `$:/plugins/tiddly-app-calendar`
 
 **Documented anchor** · Without Calendar, its tabs disappear. Keep a standalone link to your report for readers without the view.
 

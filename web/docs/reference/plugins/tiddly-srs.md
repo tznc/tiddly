@@ -8,7 +8,7 @@ sidebar_label: "Flashcards"
 
 Create review cards from inline pairs, definition lists, cloze deletions or whole notes.
 
-**Plugin**  `$:/plugins/tiddly-srs`
+**Plugin**  `$:/plugins/tiddly-app-srs`
 
 **Current build** · Removing the review UI leaves card source text and identity markers. Keep them intact during a temporary migration.
 

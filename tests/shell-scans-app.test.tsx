@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
-const RELEASE = { search: `?disabledPlugins=${encodeURIComponent('["$:/plugins/tiddly-srs"]')}` };
+const RELEASE = { search: `?disabledPlugins=${encodeURIComponent('["$:/plugins/tiddly-app-srs"]')}` };
 
 type Tw = {
   utils: { nextTick(callback: () => void): void };

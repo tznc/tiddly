@@ -8,7 +8,7 @@ sidebar_label: "Web browser"
 
 Open web pages beside your notes. Quote, link or clip them, with links back to the exact place on the page.
 
-**Plugin**  `$:/plugins/tiddly-browser`
+**Plugin**  `$:/plugins/tiddly-app-browser`
 
 **Preview feature** · Off by default. Turn on **Web browser** in **Settings → Plugins**, then open **Web browser** in the sidebar.
 

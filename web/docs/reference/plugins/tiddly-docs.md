@@ -8,7 +8,7 @@ sidebar_label: "Documents"
 
 Assemble sections from transclusions and expose document preview and export controls.
 
-**Plugin**  `$:/plugins/tiddly-docs`
+**Plugin**  `$:/plugins/tiddly-app-docs`
 
 **Host service** · Without conversion services, core transclusions can still assemble a reading view. Check mixed formats separately.
 

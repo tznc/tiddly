@@ -397,7 +397,7 @@ describe("bundler: built wiki html includes tiddly-editor runtime assets", () =>
   });
 
   it("contains the editor plugin tiddler, widget module, and edit template override", () => {
-    expect(html).toContain('"title":"$:/plugins/tiddly-editor"');
+    expect(html).toContain('"title":"$:/plugins/tiddly-app-editor"');
     expect(html).toContain('\\"$:/plugins/tiddly-editor/widgets\\":{');
     expect(html).toContain('"module-type":"widget"');
     expect(html).toContain('"title":"$:/core/ui/EditTemplate/body"');
@@ -726,7 +726,7 @@ describe("bundler: tiddly-excalidraw editor library", () => {
   let fields: Record<string, string> = {};
   beforeAll(async () => {
     body = await readGeneratedModuleFromLooseTidOrPack(title);
-    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw").catch(() => "");
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-app-excalidraw").catch(() => "");
     fields = pack ? (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title] : {};
   });
 
@@ -762,7 +762,7 @@ describe("bundler: tiddly-excalidraw parser and templates", () => {
   const type = "application/vnd.excalidraw+json";
   let tiddlers: Record<string, Record<string, string>> = {};
   beforeAll(async () => {
-    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw");
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-app-excalidraw");
     tiddlers = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers;
   });
 
@@ -889,7 +889,7 @@ describe("bundler: tiddly-ui kit library", () => {
   let fields: Record<string, string> = {};
   beforeAll(async () => {
     body = await readGeneratedModuleFromLooseTidOrPack(title);
-    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-ui");
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-app-ui");
     fields = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title];
   });
 

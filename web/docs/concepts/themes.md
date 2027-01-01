@@ -49,7 +49,7 @@ A theme plugin can contain stylesheets, styles, layouts and any other tiddlers a
 
 ### The app layout
 
-The header, the sidebar and the command menu come from the plugin `$:/plugins/tiddly-layout`, not from a theme. They show under every theme.
+The header, the sidebar and the command menu come from the plugin `$:/plugins/tiddly-app-layout`, not from a theme. They show under every theme.
 
 To start from an existing look, name that theme in the `dependents` field. TiddlyWiki then loads it under yours, and your stylesheets change its look.
 

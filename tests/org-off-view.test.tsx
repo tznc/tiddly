@@ -15,7 +15,7 @@ type Tw = {
 };
 
 const SOURCE = "#+TITLE: Plan\n* TODO Heading\n  indented   <$button>Run</$button> <b>bold</b> {{Other}} [[Other]]\n";
-const OFF = `?disabledPlugins=${encodeURIComponent('["$:/plugins/tiddly-org"]')}`;
+const OFF = `?disabledPlugins=${encodeURIComponent('["$:/plugins/tiddly-app-org"]')}`;
 const CALLOUT = "Org-mode is off, so this note shows as plain text.";
 
 describe("Org notes with Org-mode off", () => {

@@ -24,7 +24,7 @@ describe("Task line under a note's title", () => {
     wiki = new TestWiki();
     const { iframeBody, iframeWin } = await wiki.open();
     const tw = (iframeWin as unknown as { $tw: Tw }).$tw;
-    tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
+    tw.wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org", text: "yes" });
     tw.wiki.addTiddler({ title: "Ship it", text: "Send it", todo: "TODO", deadline: "2026-12-26" });
     tw.wiki.addTiddler({ title: "$:/StoryList", list: "[[Ship it]]" });
     const note = await waitFor(

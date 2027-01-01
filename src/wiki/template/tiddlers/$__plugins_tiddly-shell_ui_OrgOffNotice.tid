@@ -3,7 +3,7 @@ tags: $:/tags/ViewTemplate
 list-before: $:/core/ui/ViewTemplate/body
 
 \whitespace trim
-<%if [<currentTiddler>type[text/x-org]!is[system]!is[draft]] :filter[[$:/config/Plugins/Disabled/$:/plugins/tiddly-org]get[text]trim[]match[yes]] :filter[[$:/config/tiddly-org/off-callout]!field:text[hide]] %>
+<%if [<currentTiddler>type[text/x-org]!is[system]!is[draft]] :filter[[$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org]get[text]trim[]match[yes]] :filter[[$:/config/tiddly-org/off-callout]!field:text[hide]] %>
 <$reveal tag="div" type="nomatch" stateTitle=<<folded-state>> text="hide" retain="yes">
 <$tiddly-org-off-notice/>
 </$reveal>

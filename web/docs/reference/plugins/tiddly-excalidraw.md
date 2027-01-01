@@ -8,7 +8,7 @@ sidebar_label: "Excalidraw"
 
 Embed an Excalidraw scene as an SVG preview with an editor.
 
-**Plugin**  `$:/plugins/tiddly-excalidraw`
+**Plugin**  `$:/plugins/tiddly-app-excalidraw`
 
 **Current build** · Without the drawing parser and editor, retain the original scene and supply an SVG preview separately.
 

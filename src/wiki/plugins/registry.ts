@@ -1,6 +1,6 @@
 /**
  * First-party plugins shipped in the wiki build. The build folds each one into a JSON
- * plugin pack titled `$:/plugins/<slug>` so TiddlyWiki can disable it, and the Settings
+ * plugin pack (titled by `pluginTitle`) so TiddlyWiki can disable it, and the Settings
  * dialog lists them. Pure data: imported by both the Vite plugin (Node) and the React shell.
  */
 export interface FirstPartyPlugin {
@@ -63,4 +63,9 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-zettelkasten", name: "Zettelkasten", description: "Zettelkasten notes and views." },
 ];
 
-export const pluginTitle = (slug: string): string => `$:/plugins/${slug}`;
+/**
+ * The pack `tiddly-graph` is titled `$:/plugins/tiddly-app-graph`, in the namespace that no other
+ * plugin can use. The tiddlers inside it keep `$:/plugins/tiddly-graph/…`, because saved wikis and
+ * users' plugins refer to them.
+ */
+export const pluginTitle = (slug: string): string => `$:/plugins/${slug.replace(/^tiddly-/, "tiddly-app-")}`;

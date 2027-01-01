@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
-/* Collab widgets render nothing when $:/plugins/tiddly-collab is in the shell's disabled list. */
+/* Collab widgets render nothing when $:/plugins/tiddly-app-collab is in the shell's disabled list. */
 describe("collab feature preview", () => {
   let wiki: TestWiki | undefined;
 
@@ -24,7 +24,7 @@ describe("collab feature preview", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeQueries, iframeBody } = await wiki.open({
-      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-collab"]))}`,
+      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-collab"]))}`,
     });
     await iframeQueries.findByText("All", { selector: "button *" });
     expect(iframeQueries.queryByRole("button", { name: "Share" })).toBeNull();

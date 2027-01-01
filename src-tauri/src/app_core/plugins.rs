@@ -45,22 +45,35 @@ pub(crate) fn refuse_reserved(title: &str, fields: &TwFields) -> AppResult<()> {
     Ok(())
 }
 
-/// Built-in plugins that were renamed, as `(current title, former title)`. The former title is
-/// the one saved in `$:/config/Plugins/Disabled/`, so a wiki shared with an older version of the
-/// app has one switch for both versions.
-const RENAMED: [(&str, &str); 1] = [("$:/plugins/tiddly-dashboard", "$:/plugins/tiddly-home")];
+const BUILT_IN_PREFIX: &str = "$:/plugins/tiddly-app-";
+const FORMER_PREFIX: &str = "$:/plugins/tiddly-";
+const DASHBOARD: &str = "$:/plugins/tiddly-app-dashboard";
+/// The Dashboards plugin had this title before `$:/plugins/tiddly-dashboard`.
+const FORMER_DASHBOARD: &str = "$:/plugins/tiddly-home";
 
-/// The config tiddlers that turn a plugin off. The first is the one to write.
+/// The config tiddlers that turn a plugin off. The first is the one to write: for a built-in
+/// plugin it has the former title, so a wiki shared with an older version of the app has one
+/// switch for both versions.
 pub(crate) fn disabled_config_titles(plugin_title: &str) -> Vec<String> {
-    let former = RENAMED
-        .iter()
-        .find(|(current, _)| *current == plugin_title)
-        .map(|(_, former)| *former);
-    former
+    let dashboard = (plugin_title == DASHBOARD).then(|| FORMER_DASHBOARD.to_string());
+    let former = plugin_title
+        .strip_prefix(BUILT_IN_PREFIX)
+        .map(|slug| format!("{FORMER_PREFIX}{slug}"));
+    dashboard
         .into_iter()
-        .chain([plugin_title])
+        .chain(former)
+        .chain([plugin_title.to_string()])
         .map(|title| format!("{DISABLED_PREFIX}{title}"))
         .collect()
+}
+
+/// The title a built-in plugin has now, from the one in its config tiddler.
+fn current_title(title: &str) -> String {
+    match title.strip_prefix(FORMER_PREFIX) {
+        _ if title == FORMER_DASHBOARD => DASHBOARD.to_string(),
+        Some(slug) if !title.starts_with(BUILT_IN_PREFIX) => format!("{BUILT_IN_PREFIX}{slug}"),
+        _ => title.to_string(),
+    }
 }
 
 /// A plugin tiddler installed in the wiki folder (not one baked into the app build).
@@ -89,11 +102,12 @@ impl WikiStore {
             let fields = &stored.fields;
             if let Some(plugin) = title.strip_prefix(DISABLED_PREFIX) {
                 if fields.get("text").map(|text| text.trim()) == Some("yes") {
-                    let current = RENAMED
-                        .iter()
-                        .find(|(_, former)| *former == plugin)
-                        .map_or(plugin, |(current, _)| *current)
-                        .to_string();
+                    // An installed plugin may have a built-in plugin's former title.
+                    let current = if self.tiddlers.contains_key(plugin) {
+                        plugin.to_string()
+                    } else {
+                        current_title(plugin)
+                    };
                     if !list.disabled.contains(&current) {
                         list.disabled.push(current);
                     }
@@ -253,7 +267,7 @@ mod tests {
         let mut store = store_in(&temp);
 
         store
-            .set_plugin_disabled("$:/plugins/tiddly-graph", true)
+            .set_plugin_disabled("$:/plugins/tiddly-app-graph", true)
             .expect("disable");
 
         let config = store
@@ -262,7 +276,7 @@ mod tests {
         assert_eq!(config.get("text").map(String::as_str), Some("yes"));
         assert_eq!(
             store.list_plugins().disabled,
-            vec!["$:/plugins/tiddly-graph".to_string()]
+            vec!["$:/plugins/tiddly-app-graph".to_string()]
         );
     }
 
@@ -271,11 +285,11 @@ mod tests {
         let temp = tempdir().expect("temp dir");
         let mut store = store_in(&temp);
         store
-            .set_plugin_disabled("$:/plugins/tiddly-graph", true)
+            .set_plugin_disabled("$:/plugins/tiddly-app-graph", true)
             .expect("disable");
 
         store
-            .set_plugin_disabled("$:/plugins/tiddly-graph", false)
+            .set_plugin_disabled("$:/plugins/tiddly-app-graph", false)
             .expect("enable");
 
         assert!(store
@@ -286,25 +300,48 @@ mod tests {
 
     #[test]
     fn a_renamed_plugin_keeps_its_former_switch() {
-        const CURRENT: &str = "$:/plugins/tiddly-dashboard";
-        const FORMER_SWITCH: &str = "$:/config/Plugins/Disabled/$:/plugins/tiddly-home";
+        for (current, former) in [
+            (
+                "$:/plugins/tiddly-app-graph",
+                vec!["$:/plugins/tiddly-graph"],
+            ),
+            (
+                "$:/plugins/tiddly-app-dashboard",
+                vec!["$:/plugins/tiddly-home", "$:/plugins/tiddly-dashboard"],
+            ),
+        ] {
+            let temp = tempdir().expect("temp dir");
+            let mut store = store_in(&temp);
+
+            store.set_plugin_disabled(current, true).expect("disable");
+            assert!(store
+                .get_tiddler(&format!("{DISABLED_PREFIX}{}", former[0]))
+                .is_ok());
+
+            // An older version, or TiddlyWiki's own control panel, writes the other titles.
+            for title in former.iter().chain([&current]) {
+                let yes = TwFields::from([("text".to_string(), "yes".to_string())]);
+                store
+                    .save_tiddler(&format!("{DISABLED_PREFIX}{title}"), yes)
+                    .expect("save");
+                assert_eq!(store.list_plugins().disabled, vec![current.to_string()]);
+            }
+
+            store.set_plugin_disabled(current, false).expect("enable");
+            assert!(store.list_plugins().disabled.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_installed_plugin_with_a_former_title_keeps_its_own_switch() {
+        const INSTALLED: &str = "$:/plugins/tiddly-acme";
         let temp = tempdir().expect("temp dir");
         let mut store = store_in(&temp);
-
-        store.set_plugin_disabled(CURRENT, true).expect("disable");
-        assert!(store.get_tiddler(FORMER_SWITCH).is_ok());
-        assert_eq!(store.list_plugins().disabled, vec![CURRENT.to_string()]);
-
-        // TiddlyWiki's own control panel writes the current title.
-        let mut yes = TwFields::new();
-        yes.insert("text".to_string(), "yes".to_string());
         store
-            .save_tiddler(&format!("{DISABLED_PREFIX}{CURRENT}"), yes)
+            .save_tiddler(INSTALLED, plugin_fields("Acme"))
             .expect("save");
-        assert_eq!(store.list_plugins().disabled, vec![CURRENT.to_string()]);
-
-        store.set_plugin_disabled(CURRENT, false).expect("enable");
-        assert!(store.list_plugins().disabled.is_empty());
+        store.set_plugin_disabled(INSTALLED, true).expect("disable");
+        assert_eq!(store.list_plugins().disabled, vec![INSTALLED.to_string()]);
     }
 
     #[test]

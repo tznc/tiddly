@@ -27,7 +27,7 @@ const templateTiddler = (file: string): Record<string, string> => {
 };
 
 const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
-  const pack = "$:/plugins/tiddly-org";
+  const pack = "$:/plugins/tiddly-app-org";
   const tiddlers = Object.fromEntries(
     ["$__plugins_tiddly-org_EditTemplateBody.tid"].map((file) => {
       const fields = templateTiddler(file);

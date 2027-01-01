@@ -8,7 +8,7 @@ sidebar_label: "AI Agents"
 
 Extend the agent board with a header or a column that queries task tiddlers.
 
-**Plugin**  `$:/plugins/tiddly-ai`
+**Plugin**  `$:/plugins/tiddly-app-ai`
 
 **Documented anchors** · The board view needs both this plugin and [Boards](./tiddly-board.md). With either one off, tagged contributions have no board placement. A core filter can still list task notes.
 

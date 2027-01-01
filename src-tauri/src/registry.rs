@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn only_user_plugins_can_be_published() {
         let mut fields = user_pack();
-        fields.insert("title".into(), "$:/plugins/tiddly-inbox".into());
+        fields.insert("title".into(), "$:/plugins/tiddly-app-inbox".into());
         assert!(to_registry_pack(&fields).is_err());
     }
 

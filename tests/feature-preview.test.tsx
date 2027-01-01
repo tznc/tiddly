@@ -73,6 +73,6 @@ describe("preview plugins in Settings > Plugins", () => {
 
     await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
     expect(localStorage.getItem("tiddly.featurePreview.cite")).toBe("false");
-    await waitFor(() => expect(iframeDisabledPlugins()).toContain("$:/plugins/tiddly-cite"));
+    await waitFor(() => expect(iframeDisabledPlugins()).toContain("$:/plugins/tiddly-app-cite"));
   }, 30000);
 });

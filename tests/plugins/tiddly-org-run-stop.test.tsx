@@ -31,7 +31,7 @@ describe("stopping a running code block", () => {
     ["a rendered block", "stopped-in-view", "text/x-markdown", true],
   ])("from %s leaves the old results", async (_, marker, type, editorOff) => {
     await babelSettingsSet(true);
-    await setPluginDisabled("$:/plugins/tiddly-editor", editorOff);
+    await setPluginDisabled("$:/plugins/tiddly-app-editor", editorOff);
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();

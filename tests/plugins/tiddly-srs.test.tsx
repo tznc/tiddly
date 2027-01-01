@@ -115,7 +115,7 @@ describe("flashcard review", () => {
   it("keeps the words of cloze deletions while Flashcards is off", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const off = encodeURIComponent('["$:/plugins/tiddly-srs"]');
+    const off = encodeURIComponent('["$:/plugins/tiddly-app-srs"]');
     const { iframeWin } = await wiki.open({ search: `?disabledPlugins=${off}` });
     const tw = (iframeWin as unknown as { $tw: { wiki: { renderText(...args: string[]): string } } }).$tw;
 

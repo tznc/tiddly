@@ -1,8 +1,10 @@
 /**
  * Folds each first-party plugin's tiddlers into one TiddlyWiki JSON plugin pack titled
- * `$:/plugins/<slug>`. TiddlyWiki can only disable a plugin pack (via
+ * by `pluginTitle`. TiddlyWiki can only disable a plugin pack (via
  * `$:/config/Plugins/Disabled/<title>`), not loose module tiddlers.
  */
+
+import { pluginTitle } from "../wiki/plugins/registry";
 
 export type Fields = Record<string, string>;
 
@@ -42,7 +44,7 @@ export const foldIntoPluginPacks = (files: Map<string, string>, plugins: Packabl
   const parsed = [...files].map(([fileName, raw]) => ({ fileName, fields: parseTid(raw) }));
 
   for (const plugin of plugins) {
-    const packTitle = `$:/plugins/${plugin.slug}`;
+    const packTitle = pluginTitle(plugin.slug);
     const prefixes = [plugin.slug, plugin.formerSlug].flatMap((slug) => (slug ? [`$:/plugins/${slug}/`] : []));
     let header: Fields = {
       title: packTitle,

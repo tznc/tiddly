@@ -8,7 +8,7 @@ sidebar_label: "All tiddlers"
 
 Use the All view to browse notes or reproduce its initial selection in a custom list.
 
-**Plugin**  `$:/plugins/tiddly-all`
+**Plugin**  `$:/plugins/tiddly-app-all`
 
 **Current build** · Without the manager, use the live-title filter below. It cannot discover titles known only to the syncer.
 

@@ -8,7 +8,7 @@ sidebar_label: "Bullets"
 
 Read a nested outline as a collection of tiddlers, one per bullet.
 
-**Plugin**  `$:/plugins/tiddly-bullets`
+**Plugin**  `$:/plugins/tiddly-app-bullets`
 
 **Current build** · The underlying notes and child lists remain usable without the outline widget. Read them in list order.
 

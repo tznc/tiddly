@@ -19,7 +19,7 @@ it("edits a column's description in the note editor", async () => {
   wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
   const tw = (iframeWin as unknown as { $tw: any }).$tw;
-  tw.wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-board");
+  tw.wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-app-board");
   tw.wiki.addTiddler({ title: "Plan", tags: "$:/tags/Board", text: TEXT });
   tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Plan"] });
   const text = () => tw.wiki.getTiddlerText("Plan");

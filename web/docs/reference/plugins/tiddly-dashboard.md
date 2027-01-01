@@ -8,7 +8,7 @@ sidebar_label: "Dashboards"
 
 Add a card to the Home grid with a tagged tiddler. The grid includes both ordinary and shadow tiddlers.
 
-**Plugin**  `$:/plugins/tiddly-dashboard`
+**Plugin**  `$:/plugins/tiddly-app-dashboard`
 
 **Documented card tag** · The grid needs the Dashboards plugin. Transclude the card body in an ordinary tiddler to test its content independently.
 

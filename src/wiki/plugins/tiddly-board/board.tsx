@@ -86,7 +86,7 @@ interface UndoStep {
 }
 
 const UNDO_MAX = 50;
-const TRASH_OFF = "$:/config/Plugins/Disabled/$:/plugins/tiddly-trash";
+const TRASH_OFF = "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-trash";
 /** Undo steps by board. Kept here because the view is built again each time the board opens. */
 const undoSteps = new Map<string, UndoStep[]>();
 

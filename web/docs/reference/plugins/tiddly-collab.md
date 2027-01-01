@@ -8,7 +8,7 @@ sidebar_label: "Collaboration"
 
 Display sharing and presence controls in builds with a connected collaboration service.
 
-**Module namespace**  `$:/plugins/tiddly-collab`
+**Module namespace**  `$:/plugins/tiddly-app-collab`
 
 **Host service** · Use a connected sharing session. The presence widgets cannot provide membership checks in a standalone wiki.
 

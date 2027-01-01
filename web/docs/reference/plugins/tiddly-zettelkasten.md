@@ -8,7 +8,7 @@ sidebar_label: "Zettelkasten"
 
 Create linked notes, advance their stage and navigate to a random zettel.
 
-**Plugin**  `$:/plugins/tiddly-zettelkasten`
+**Plugin**  `$:/plugins/tiddly-app-zettelkasten`
 
 **Current build** · Without the manager, use `[tag[Zettel]] [has[zettel-id]]` to find existing notes.
 

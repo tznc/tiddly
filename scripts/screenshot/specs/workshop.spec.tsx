@@ -11,7 +11,7 @@ it.concurrent(
       expect(await qa.page.getByRole("button", { name: "Workflows view" }).isVisible()).toBe(true);
       expect(await qa.page.getByRole("button", { name: "Workshop view" }).count()).toBe(0);
     },
-    { tiddlers: [{ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-workshop", text: "yes" }] },
+    { tiddlers: [{ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-workshop", text: "yes" }] },
   ),
 );
 
@@ -34,6 +34,19 @@ it.concurrent(
     },
     { tiddlers: [{ title: "Secret diary", tags: "Book" }] },
   ),
+);
+
+it.concurrent(
+  "says why a name kept for the built-in plugins cannot be used",
+  withWorkshop(async (qa) => {
+    await qa.page.getByLabel("New plugin").fill("Tiddly App Graph");
+    await qa.page.getByRole("button", { name: "Create plugin" }).click();
+    await qa.page.getByRole("alert").getByText("reserved").waitFor();
+    await qa.shot("workshop-reserved-name", [
+      "The name 'Tiddly App Graph' is still in the field, and no editor opened.",
+      "A red message under the field says that names starting with 'tiddly-app-' are reserved.",
+    ]);
+  }),
 );
 
 it.concurrent(

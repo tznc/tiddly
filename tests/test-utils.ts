@@ -315,4 +315,4 @@ export namespace Verifier {
 }
 
 /** For `wiki.open()`: opens the wiki with the Trash plugin off, so that notes have Delete. */
-export const WITHOUT_TRASH = { search: `?disabledPlugins=${encodeURIComponent('["$:/plugins/tiddly-trash"]')}` };
+export const WITHOUT_TRASH = { search: `?disabledPlugins=${encodeURIComponent('["$:/plugins/tiddly-app-trash"]')}` };

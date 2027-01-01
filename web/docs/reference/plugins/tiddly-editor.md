@@ -8,7 +8,7 @@ sidebar_label: "Editor"
 
 Embed a title or body editor and control how wikitext reaches disk.
 
-**Plugin**  `$:/plugins/tiddly-editor`
+**Plugin**  `$:/plugins/tiddly-app-editor`
 
 **Current build** · The rich editor and its save transform ship together. Use a backed-up source file to inspect content if the editor is unavailable.
 

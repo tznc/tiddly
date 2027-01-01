@@ -148,7 +148,7 @@ pub struct PluginList {
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginRead {
-    /// Plugin title, e.g. "$:/plugins/tiddly-inbox" or "$:/plugins/user/habits".
+    /// Plugin title, e.g. "$:/plugins/tiddly-app-inbox" or "$:/plugins/user/habits".
     pub plugin: String,
     /// Only these inner tiddler titles.
     pub titles: Option<Vec<String>>,
@@ -673,7 +673,7 @@ mod tests {
         let result = call_with_channel(
             Some((channel.url().to_string(), token)),
             PLUGIN_READ,
-            json!({"plugin": "$:/plugins/tiddly-inbox", "type": "text/css"}),
+            json!({"plugin": "$:/plugins/tiddly-app-inbox", "type": "text/css"}),
         )
         .await;
         assert_ne!(result.is_error, Some(true));

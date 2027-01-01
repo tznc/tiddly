@@ -1,5 +1,5 @@
 {
-  "title": "$:/plugins/tiddly-editor",
+  "title": "$:/plugins/tiddly-app-editor",
   "name": "tiddly-editor",
   "description": "Tiptap-based rich editor and title editor widgets",
   "author": "you",

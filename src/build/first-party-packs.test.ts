@@ -44,7 +44,7 @@ describe("foldIntoPluginPacks", () => {
     const pack = parseTid(write[0].content);
     expect(write[0].fileName).toBe("tiddly-graph.plugin.tid");
     expect(pack).toMatchObject({
-      title: "$:/plugins/tiddly-graph",
+      title: "$:/plugins/tiddly-app-graph",
       name: "Graph",
       description: "Graph view",
       "plugin-type": "plugin",
@@ -64,9 +64,11 @@ describe("foldIntoPluginPacks", () => {
   });
 
   it("merges loose tiddlers into a pack that already exists", () => {
-    const existing = `title: $:/plugins/tiddly-graph\nplugin-type: plugin\ntype: application/json\n\n${JSON.stringify({
-      tiddlers: { "$:/plugins/tiddly-graph/styles": { title: "$:/plugins/tiddly-graph/styles", text: "css" } },
-    })}`;
+    const existing = `title: $:/plugins/tiddly-app-graph\nplugin-type: plugin\ntype: application/json\n\n${JSON.stringify(
+      {
+        tiddlers: { "$:/plugins/tiddly-graph/styles": { title: "$:/plugins/tiddly-graph/styles", text: "css" } },
+      },
+    )}`;
     const files = new Map([
       ["tiddly-graph-pack.tid", existing],
       ["tiddly-graph.tid", "title: $:/plugins/tiddly-graph/graph.js\n\ncode"],

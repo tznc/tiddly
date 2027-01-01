@@ -82,28 +82,28 @@ describe("feature flags", () => {
 
   it("passes collab to the iframe as a disabled title, read by the collab widgets", () => {
     setFeatureEnabled("collab", false);
-    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-collab"]);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-app-collab"]);
   });
 
   it("disables the canvas plugin while the canvas preview is off", () => {
     setFeatureEnabled("canvas", false);
-    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-canvas"]);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-app-canvas"]);
   });
 
   it("disables the flashcards plugin while the srs preview is off", () => {
     setFeatureEnabled("srs", false);
-    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-srs"]);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-app-srs"]);
   });
 
   it("keeps the workflows plugin off in release builds until the user turns it on", () => {
-    expect(previewDisabledPlugins(release)).toContain("$:/plugins/tiddly-workflows");
+    expect(previewDisabledPlugins(release)).toContain("$:/plugins/tiddly-app-workflows");
     setFeatureEnabled("workflows", true);
-    expect(previewDisabledPlugins(release)).not.toContain("$:/plugins/tiddly-workflows");
+    expect(previewDisabledPlugins(release)).not.toContain("$:/plugins/tiddly-app-workflows");
   });
 
   it("disables the plugins of previews that are off", () => {
     setFeatureEnabled("ai", false);
     setFeatureEnabled("cite", false);
-    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-ai", "$:/plugins/tiddly-cite"]);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-app-ai", "$:/plugins/tiddly-app-cite"]);
   });
 });

@@ -8,7 +8,7 @@ sidebar_label: "Command palette"
 
 Inspect the current-tiddler command contract used by built-in plugins.
 
-**Plugin**  `$:/plugins/tiddly-cmdk`
+**Plugin**  `$:/plugins/tiddly-app-cmdk`
 
 **Internal registration** · A missing palette cannot invoke commands. Provide a separate button for essential actions.
 

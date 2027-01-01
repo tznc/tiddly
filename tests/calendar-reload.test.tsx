@@ -86,9 +86,9 @@ describe("when the Calendar page reads the wiki again", () => {
     await hides("reminder", /Report/);
     wiki.deleteTiddler("$:/config/tiddly-org/todo-keywords");
     await shows("reminder", /Report/);
-    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-org", text: "yes" });
+    wiki.addTiddler({ title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org", text: "yes" });
     await hides("reminder", /Report/);
-    wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-org");
+    wiki.deleteTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-app-org");
     await shows("reminder", /Report/);
     wiki.renameTiddler("Report", "Essay");
     await shows("reminder", /Essay/);

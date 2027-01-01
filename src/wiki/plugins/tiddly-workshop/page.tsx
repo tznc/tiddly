@@ -195,7 +195,7 @@ export const wikiStore = (
     }
     return read;
   };
-  const hasKit = () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-ui")?.fields.text !== "yes";
+  const hasKit = () => wiki.getTiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-app-ui")?.fields.text !== "yes";
   const foreign = ({ slug }: Draft) => foreignName(packFields(wiki, slug));
   /** The widget stays registered until a restart, which must not come before the deletion is saved. */
   const restart = async () => {

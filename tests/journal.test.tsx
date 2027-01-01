@@ -157,7 +157,7 @@ describe("journal", () => {
 
   it("leaves the sidebar when the plugin is off", async () => {
     const { iframeQueries } = await openWiki({
-      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-journal"]))}`,
+      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-app-journal"]))}`,
     });
     await iframeQueries.findByText("Inbox", { selector: "button *" });
     expect(iframeQueries.queryByText("Journal", { selector: "button *" })).toBeNull();

@@ -8,7 +8,7 @@ sidebar_label: "Graph"
 
 Display links between tiddlers using the app’s graph service.
 
-**Plugin**  `$:/plugins/tiddly-graph`
+**Plugin**  `$:/plugins/tiddly-app-graph`
 
 **Host service** · Use the backlink list below when the graph service is unavailable.
 

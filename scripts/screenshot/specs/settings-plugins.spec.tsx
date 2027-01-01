@@ -28,7 +28,7 @@ it("captures turning a plugin off from the Settings dialog", async () => {
 
   await shellUser.click(graph);
   await waitFor(() => expect(graph.getAttribute("aria-checked")).toBe("false"));
-  expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-graph"]);
+  expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-app-graph"]);
   await captureDocument(document, {
     name: "settings-plugins-02-graph-off",
     expectations: ["The Graph switch is off while every other optional plugin switch stays on."],

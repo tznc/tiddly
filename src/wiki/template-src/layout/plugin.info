@@ -1,5 +1,5 @@
 {
-  "title": "$:/plugins/tiddly-layout",
+  "title": "$:/plugins/tiddly-app-layout",
   "name": "tiddly-layout",
   "description": "The Tiddly app layout and the styles its parts need, under any theme",
   "author": "tiddly",
