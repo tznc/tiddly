@@ -21,6 +21,8 @@ use crate::{graph, history, ics, rag, workflows};
 
 mod anki_html;
 mod apkg;
+#[cfg(test)]
+mod attachment_tests;
 mod duplicates;
 mod excalidraw;
 mod exports;
@@ -2156,7 +2158,10 @@ impl WikiStore {
                 .map_err(|error| error.to_string())?;
         }
         let meta = meta_path(&stored.path);
-        let has_sidecar = is_pdf_path(&stored.path)
+        let extension = stored.path.extension().and_then(|ext| ext.to_str());
+        let is_attachment = extension.and_then(obsidian::is_attachment_extension);
+        let has_sidecar = (self.format != WikiFormat::Native && is_attachment.is_some())
+            || is_pdf_path(&stored.path)
             || excalidraw::is_excalidraw_path(&stored.path)
             || (self.format == WikiFormat::Native && markdown::is_markdown_path(&stored.path));
         if has_sidecar && self.fs.exists(&meta) {
