@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { STYLE_TAG, TIDDLY_THEME } from "../src/themes/contract";
 
 const GENERATED_TIDDLERS = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers");
@@ -646,6 +646,26 @@ describe("bundler: tiddly-cite reference sync", () => {
     (startup.startup as () => void)();
     expect(listeners).toEqual(["change"]);
   });
+
+  it("tells open notes to format again when the window regains focus", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/startup.js");
+    const startup: { startup?: () => void } = {};
+    const added: { title: string }[] = [];
+    const wiki = {
+      addEventListener() {},
+      addTiddler: (fields: { title: string }) => added.push(fields),
+      filterTiddlers: () => [],
+    };
+    const Tiddler = function (fields: object) {
+      return fields;
+    };
+    let onMessage: (event: object) => void = () => {};
+    const win = { addEventListener: (_type: string, listener: typeof onMessage) => (onMessage = listener), parent: {} };
+    new Function("exports", "$tw", "window", source)(startup, { browser: true, wiki, Tiddler }, win);
+    startup.startup!();
+    onMessage({ source: win.parent, data: { type: "tiddly:window-focused" } });
+    expect(added.map((fields) => fields.title)).toEqual(["$:/temp/tiddly-cite/library"]);
+  });
 });
 
 describe("bundler: tiddly-org babel", () => {
@@ -851,7 +871,7 @@ describe("bundler: tiddly-cite text from a library", () => {
     widget.render(parent, null);
     await new Promise((resolve) => setTimeout(resolve));
     delete win.__TW_TAURI_BRIDGE__;
-    return parent;
+    return Object.assign(parent, { widget: widget as unknown as { refresh(changed: object): boolean } });
   };
   const bibliography = "$:/plugins/tiddly-cite/bibliography.js";
 
@@ -871,6 +891,57 @@ describe("bundler: tiddly-cite text from a library", () => {
     const attributes = { items: JSON.stringify([{ key: "lee" }]) };
     const citation = await render("$:/plugins/tiddly-cite/cite.js", "tiddly-cite", attributes, bridge);
     expect(citation.querySelector(".tiddly-cite")?.innerHTML).toBe(clean);
+  });
+
+  it.each([
+    ["reference list", bibliography, "tiddly-bibliography", ".tiddly-bibliography"],
+    ["citation", "$:/plugins/tiddly-cite/cite.js", "tiddly-cite", ".tiddly-cite"],
+  ])("formats a shown %s again in place when the sources change", async (_, module, name, selector) => {
+    let text = "before";
+    const bridge = {
+      cite_render: async () => ({
+        citations: [text],
+        bibliography: [{ key: "lee", html: text }],
+        missing: [],
+        warning: null,
+      }),
+    };
+    const attributes = { items: JSON.stringify([{ key: "lee" }]) };
+    const shown = await render(module, name, attributes, bridge);
+    const element = shown.querySelector(selector)!;
+    expect(element.textContent).toBe("before");
+    text = "after";
+    const win = window as unknown as { __TW_TAURI_BRIDGE__?: unknown };
+    win.__TW_TAURI_BRIDGE__ = bridge;
+    shown.widget.refresh({ "$:/temp/tiddly-cite/library": true });
+    delete win.__TW_TAURI_BRIDGE__;
+    expect(element.textContent).toBe("before");
+    await vi.waitFor(() => expect(element.textContent).toBe("after"));
+    expect(shown.querySelector(selector)).toBe(element);
+  });
+
+  it("keeps the newest citation when an older reply arrives last", async () => {
+    const replies: ((text: string) => void)[] = [];
+    const bridge = {
+      cite_render: () =>
+        new Promise((resolve) =>
+          replies.push((text) => resolve({ citations: [text], bibliography: [], missing: [], warning: null })),
+        ),
+    };
+    const attributes = { items: JSON.stringify([{ key: "lee" }]) };
+    const shown = await render("$:/plugins/tiddly-cite/cite.js", "tiddly-cite", attributes, bridge);
+    const win = window as unknown as { __TW_TAURI_BRIDGE__?: unknown };
+    win.__TW_TAURI_BRIDGE__ = bridge;
+    for (const count of [2, 3]) {
+      shown.widget.refresh({ "$:/temp/tiddly-cite/library": true });
+      await vi.waitFor(() => expect(replies).toHaveLength(count));
+    }
+    delete win.__TW_TAURI_BRIDGE__;
+    replies[2]("new");
+    await vi.waitFor(() => expect(shown.querySelector(".tiddly-cite")?.textContent).toBe("new"));
+    replies[1]("old");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(shown.querySelector(".tiddly-cite")?.textContent).toBe("new");
   });
 });
 

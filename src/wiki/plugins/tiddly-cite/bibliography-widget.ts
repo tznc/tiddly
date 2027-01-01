@@ -10,7 +10,7 @@ import { bibliographyGroups, cachedEntries } from "./bibliography";
 import { savedReferences } from "./references";
 import { citeBridge } from "./bridge";
 import { safeCiteHtml } from "./safe-html";
-import { STYLE_CONFIG } from "./config";
+import { LIBRARY_STATE, STYLE_CONFIG } from "./config";
 
 declare const $tw: { browser: boolean };
 declare const require: TwRequire;
@@ -107,6 +107,7 @@ class BibliographyWidget extends BaseWidget {
       changedAttributes.filter ||
       changedAttributes.entry ||
       changedTiddlers[STYLE_CONFIG] ||
+      changedTiddlers[LIBRARY_STATE] ||
       this.titles.some((title) => changedTiddlers[title])
     ) {
       this.update();

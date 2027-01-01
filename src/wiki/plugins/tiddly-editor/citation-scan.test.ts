@@ -23,7 +23,11 @@ const long = (middle = "") =>
 
 const make = (content: string) => {
   editor = new TiptapEditor({
-    extensions: [StarterKit, createCitationChipsExtension({ render: vi.fn(), delayMs: 100000 }), EmbedChips],
+    extensions: [
+      StarterKit,
+      createCitationChipsExtension({ render: () => new Promise(() => undefined), delayMs: 100000 }),
+      EmbedChips,
+    ],
     content,
   });
   return editor;

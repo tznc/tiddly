@@ -2,6 +2,7 @@ import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { LIBRARY_STATE } from "../tiddly-cite/config";
 import { createCitationExtension } from "./citation-picker";
 
 type Source = { id: string; title: string };
@@ -12,6 +13,7 @@ const editors: TiptapEditor[] = [];
 afterEach(() => {
   for (const editor of editors.splice(0)) editor.destroy();
   delete host.__TW_TAURI_BRIDGE__;
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
 
@@ -115,6 +117,11 @@ describe("the library behind the citation menu", () => {
 
   it("is read again after Zotero is turned on from the menu", async () => {
     const api = bridge();
+    const addTiddler = vi.fn();
+    const Tiddler = function (fields: object) {
+      return fields;
+    };
+    vi.stubGlobal("$tw", { wiki: { addTiddler }, Tiddler });
     const editor = await make();
     await type(editor, "[@m");
     const enable = Array.from(document.querySelectorAll("button")).find((row) =>
@@ -125,6 +132,7 @@ describe("the library behind the citation menu", () => {
     await type(editor, "e");
     expect(rows()).toContain("Pick in Zotero…");
     expect(api.cite_library).toHaveBeenCalledTimes(2);
+    expect(addTiddler).toHaveBeenCalledWith({ title: LIBRARY_STATE, text: expect.any(String) });
   });
 
   it("is kept apart for two editors", async () => {

@@ -22,6 +22,9 @@ beforeAll(async () => {
   const globals = { $tw: tw, window, document, Node, KeyboardEvent, MutationObserver, getComputedStyle };
   Object.assign(globalThis, globals);
   Object.defineProperty(globalThis, "navigator", { value: navigator, configurable: true });
+  const isShadow = tw.wiki.isShadowTiddler;
+  tw.wiki.isShadowTiddler = (title: string) =>
+    title === "$:/plugins/tiddly-cite/cite.js" || isShadow.call(tw.wiki, title);
 });
 
 let editor: Editor;
