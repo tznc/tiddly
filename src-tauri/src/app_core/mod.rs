@@ -60,7 +60,7 @@ mod vfs;
 pub(crate) use vfs::{Fs as VfsFs, MemFs};
 use vfs::{Fs, StdFs};
 
-pub(crate) use excalidraw::indexable_text;
+pub(crate) use excalidraw::{indexable_text, EXCALIDRAW_TYPE};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
