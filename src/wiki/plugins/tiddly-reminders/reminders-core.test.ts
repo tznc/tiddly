@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  activeSnooze,
   computeDueDate,
   countActiveReminders,
   editReminder,
@@ -228,6 +229,22 @@ describe("reminders-core: snoozeReminder", () => {
     const done = markReminderDone(snoozed, new Date("2030-01-01T10:00:00.000Z"));
     expect(done.snoozedUntil).toBeUndefined();
     expect(computeDueDate(done, new Date()).getDay()).toBe(1);
+  });
+
+  const tickInOlderVersion = (reminder: ReminderV1, now: string) => ({ ...reminder, lastCompletedAt: now });
+
+  it("ends the snooze when an older app version ticks before the snoozed time", () => {
+    const ticked = tickInOlderVersion(snoozed, "2029-12-31T10:00:00.000Z");
+    expect(activeSnooze(ticked)).toBeUndefined();
+
+    const again = snoozeReminder(ticked, "2030-01-08T09:00:00.000Z");
+    expect(activeSnooze(again)).toBe("2030-01-08T09:00:00.000Z");
+    expect(activeSnooze(tickInOlderVersion(again, "2030-01-07T10:00:00.000Z"))).toBeUndefined();
+  });
+
+  it("keeps a snooze set by an app version that stores only its time", () => {
+    const ticked = tickInOlderVersion(snoozed, "2029-12-31T10:00:00.000Z");
+    expect(activeSnooze({ ...ticked, snoozedUntil: "2030-01-08T09:00:00.000Z" })).toBe("2030-01-08T09:00:00.000Z");
   });
 
   it("keeps the snooze on a text edit and drops it on a new schedule", () => {
