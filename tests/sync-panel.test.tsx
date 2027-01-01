@@ -157,10 +157,24 @@ describe("SyncPanel", () => {
     a.listInvites = vi
       .fn()
       .mockResolvedValueOnce([
-        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", invitedBy: "u-olive", accepted: false },
+        {
+          id: "i-1",
+          wikiId: "w9",
+          role: "editor",
+          invitedByEmail: "olive@example.com",
+          invitedBy: "u-olive",
+          accepted: false,
+        },
       ])
       .mockResolvedValue([
-        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", invitedBy: "u-olive", accepted: true },
+        {
+          id: "i-1",
+          wikiId: "w9",
+          role: "editor",
+          invitedByEmail: "olive@example.com",
+          invitedBy: "u-olive",
+          accepted: true,
+        },
       ]);
     const { user } = renderPanel(withStatus({}), a);
 
