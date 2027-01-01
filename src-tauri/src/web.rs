@@ -31,7 +31,10 @@ use crate::sync::engine::{run_round, SyncReport};
 use crate::sync::local;
 use crate::sync::session::{stored_identities, Auth, SecretStore, SyncSession};
 use crate::sync::store as sync_store;
-use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
+use crate::{
+    disabled_config_titles, graph, tw_timestamp_now, SharedAppState, TwFields, WikiSummary,
+    DEFAULT_RECIPE,
+};
 
 const WIKI_ID: &str = "web";
 /// The browser-only wiki at /web/: kept in IndexedDB, never in an account or
@@ -43,6 +46,14 @@ const WELCOME_TEXT: &str = "Welcome to Tiddly.\n\nThis wiki is kept in this brow
 Use Save to account to keep it safe and open it on your other devices.";
 const SITE_TITLE: &str = "$:/SiteTitle";
 const PLATFORM: &str = "web";
+/// Commands that change no note, so the graph index stays good. Any other command drops it.
+const KEEPS_NOTES: [&str; 5] = [
+    "graph_network",
+    "graph_node_detail",
+    "sync_status",
+    "tw_get_skinny_tiddlers",
+    "tw_get_tiddler",
+];
 
 pub struct WebCore {
     store: WikiStore,
@@ -55,6 +66,8 @@ pub struct WebCore {
     /// The sync bookkeeping (device id, outbox, cursor), as desktop keeps in
     /// its SQLite file. In memory for now.
     db: Connection,
+    /// The index that the Graph view reads, until a command can change a note.
+    graph: Option<Connection>,
 }
 
 /// A file as `export_files` writes it: text, or base64 when it is not UTF-8
@@ -258,7 +271,7 @@ impl WebCore {
         let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), fs.clone())?;
         let db = Connection::open_in_memory().map_err(|e| e.to_string())?;
         local::init_schema(&db).map_err(|e| e.to_string())?;
-        crate::graph::init_schema(&db)?;
+        graph::init_schema(&db)?;
         crate::history::init_schema(&db)?;
         Ok(Self {
             store,
@@ -267,6 +280,7 @@ impl WebCore {
             secrets: MemSecrets::default(),
             approvals: MemSecrets::default(),
             db,
+            graph: None,
         })
     }
 
@@ -496,7 +510,23 @@ impl WebCore {
         Ok(())
     }
 
+    /// The index of the notes as they are now, in a database of its own: `db` is saved to
+    /// IndexedDB with each edit, and the graph can always be rebuilt from the notes.
+    fn graph_index(&mut self) -> Result<&Connection, String> {
+        if self.graph.is_none() {
+            let index = Connection::open_in_memory().map_err(|e| e.to_string())?;
+            graph::init_schema(&index)?;
+            let (notes, now) = (self.store.note_snapshot(), tw_timestamp_now());
+            graph::full_reindex(&index, &self.wiki_root(), &notes, &now, "web")?;
+            self.graph = Some(index);
+        }
+        self.graph.as_ref().ok_or_else(|| "no graph index".into())
+    }
+
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
+        if !KEEPS_NOTES.contains(&cmd) {
+            self.graph = None;
+        }
         match cmd {
             "get_shared_app_state" => to_json(self.shared_app_state()),
             "sync_set_auth" => {
@@ -598,6 +628,20 @@ impl WebCore {
                 self.store.delete_tiddler(&title)?;
                 self.record_sync_change(&title, None, None);
                 Ok(Value::Null)
+            }
+            "graph_network" => {
+                let root = self.wiki_root();
+                to_json(graph::network(self.graph_index()?, &root)?)
+            }
+            "graph_node_detail" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                let (root, notes) = (self.wiki_root(), self.store.note_snapshot());
+                to_json(graph::node_detail(
+                    self.graph_index()?,
+                    &root,
+                    &title,
+                    &notes,
+                )?)
             }
             "list_plugins" => to_json(self.store.list_plugins()),
             "plugin_boot_state" => {
