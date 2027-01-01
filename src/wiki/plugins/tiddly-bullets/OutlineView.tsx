@@ -506,6 +506,8 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
   const [tree, setTree] = useState<BulletTree>(() => loadTree(rootTitle));
   const treeRef = useRef(tree);
   treeRef.current = tree;
+  const drawnTreeRef = useRef(tree);
+  drawnTreeRef.current = tree;
   const focusRequestRef = useRef<FocusRequest | null>(null);
   const inputsRef = useRef<Map<string, HTMLInputElement>>(new Map());
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -628,6 +630,10 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
     (id: string, draft: string, commit: () => string | undefined, event: KeyboardEvent<HTMLInputElement>) => {
       const input = event.currentTarget;
       const index = rows.findIndex((row) => row.id === id);
+      // For a key that may change nothing: its request would wait, and take the focus from another line later.
+      const keepFocus = (line: string) => {
+        if (treeRef.current !== drawnTreeRef.current) focusRequestRef.current = { id: line };
+      };
 
       // Modifier-key combos are checked before their plain-key counterparts below --
       // `event.key === "Enter"` alone would otherwise match Ctrl/Cmd+Enter too.
@@ -671,7 +677,7 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
         } else {
           applyMutation((t) => indentNode(t, committedId));
         }
-        focusRequestRef.current = { id: committedId };
+        keepFocus(committedId);
         return;
       }
 
@@ -723,14 +729,14 @@ export function OutlineView({ rootTitle, autoFocus, onExit }: OutlineViewProps):
       if (event.altKey && event.key === "ArrowUp") {
         event.preventDefault();
         applyMutation((t) => moveNodeUp(t, id));
-        focusRequestRef.current = { id };
+        keepFocus(id);
         return;
       }
 
       if (event.altKey && event.key === "ArrowDown") {
         event.preventDefault();
         applyMutation((t) => moveNodeDown(t, id));
-        focusRequestRef.current = { id };
+        keepFocus(id);
         return;
       }
     },
