@@ -66,6 +66,17 @@ enum SavedFile {
     Binary { base64: String },
 }
 
+impl From<Vec<u8>> for SavedFile {
+    fn from(bytes: Vec<u8>) -> Self {
+        String::from_utf8(bytes).map_or_else(
+            |error| Self::Binary {
+                base64: B64.encode(error.as_bytes()),
+            },
+            Self::Text,
+        )
+    }
+}
+
 /// This browser's device keys. They live in memory; the worker saves
 /// `export_secrets` to IndexedDB, unencrypted, like the desktop's file store.
 #[derive(Default)]
@@ -226,12 +237,15 @@ impl WebCore {
     }
 
     /// Reopens a wiki folder that `export_files` saved: JSON `{ "<path under
-    /// the wiki root>": "<file text>" | { "base64": "<bytes>" } }`.
+    /// the wiki root>": "<file text>" | { "base64": "<bytes>" } }`. The web app
+    /// appends later changes to that JSON: the last entry of a path counts, and
+    /// `null` removes the file.
     pub fn from_files(files_json: &str) -> Result<Self, String> {
-        let files: BTreeMap<String, SavedFile> = serde_json::from_str(files_json)
+        let files: BTreeMap<String, Option<SavedFile>> = serde_json::from_str(files_json)
             .map_err(|error| format!("wiki files are not JSON: {error}"))?;
         let fs = Arc::new(MemFs::default());
         for (relative, file) in files {
+            let Some(file) = file else { continue };
             let relative = Path::new(&relative);
             if !relative
                 .components()
@@ -251,6 +265,8 @@ impl WebCore {
             };
             fs.write(&path, &bytes).map_err(|error| error.to_string())?;
         }
+        // These are saved already; what opening the wiki writes is not.
+        fs.take_changed();
         Self::open(fs)
     }
 
@@ -321,15 +337,27 @@ impl WebCore {
         walked.map_err(|error| error.to_string())?;
         for path in paths {
             let bytes = self.fs.read(&path).map_err(|error| error.to_string())?;
-            let file = String::from_utf8(bytes).map_or_else(
-                |error| SavedFile::Binary {
-                    base64: B64.encode(error.as_bytes()),
-                },
-                SavedFile::Text,
-            );
+            let file = SavedFile::from(bytes);
             let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
             files.insert(relative.to_string_lossy().into_owned(), file);
         }
+        serde_json::to_string(&files).map_err(|error| error.to_string())
+    }
+
+    /// The files that changed since the last call, as `export_files` gives
+    /// them, with `null` for one that is gone.
+    pub fn take_changes(&self) -> Result<String, String> {
+        let root = Path::new(WIKI_ROOT);
+        let files: BTreeMap<String, Option<SavedFile>> = self
+            .fs
+            .take_changed()
+            .iter()
+            .filter_map(|path| {
+                let relative = path.strip_prefix(root).ok()?.to_string_lossy();
+                let file = self.fs.read(path).ok().map(SavedFile::from);
+                Some((relative.into_owned(), file))
+            })
+            .collect();
         serde_json::to_string(&files).map_err(|error| error.to_string())
     }
 
@@ -666,6 +694,12 @@ mod bindings {
         #[wasm_bindgen(js_name = exportFiles)]
         pub fn export_files(&self) -> Result<String, JsError> {
             self.0.export_files().map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.takeChanges()`: the files changed since the last call.
+        #[wasm_bindgen(js_name = takeChanges)]
+        pub fn take_changes(&self) -> Result<String, JsError> {
+            self.0.take_changes().map_err(|error| JsError::new(&error))
         }
 
         /// `core.exportDb()`: the sync database, for IndexedDB.
