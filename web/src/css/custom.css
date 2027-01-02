@@ -139,6 +139,11 @@ mark {
   font-weight: var(--weight-strong);
 }
 
+.sign-in-icon {
+  margin-right: 8px;
+  vertical-align: -3px;
+}
+
 /* Sign-in options are buttons among the menu's links. */
 button.dropdown__link,
 button.menu__link {

@@ -1,9 +1,9 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { LogInIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
-import { GoogleIcon } from "../components/google-icon";
 import { type AccountWiki, accountWikis } from "../web/open-wiki";
 import { signInWithGoogle, signOut } from "./account";
 import { supabase } from "./auth";
@@ -78,7 +78,7 @@ const Account = ({ client, onLeave }: { client: SupabaseClient; onLeave: () => v
               : "Sign in to open the wikis you keep in your account."}
           </p>
           <Button className="max-sm:min-h-11" disabled={busy} onClick={signIn}>
-            <GoogleIcon />
+            <LogInIcon />
             Continue with Google
           </Button>
         </div>
