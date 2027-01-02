@@ -57,7 +57,7 @@ it("captures sign-in", async () => {
     name: "sync-panel-01-signed-out",
     expectations: [
       "A panel titled 'Sync' slides in from the right over a dimmed page.",
-      "It shows a 'Sign in' step reading 'Sign in with your Google account to sync.' and a 'Continue with Google' button with the Google icon on white.",
+      "It shows a 'Sign in' step reading 'Sign in with your Google account to sync.' and a 'Continue with Google' button with the Google icon on a disc.",
     ],
   });
   await user.click(screen.getByRole("button", { name: "Continue with Google" }));
