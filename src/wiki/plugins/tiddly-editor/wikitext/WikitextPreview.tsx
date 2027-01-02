@@ -24,7 +24,7 @@ declare const $tw: {
 };
 
 /** The TiddlyWiki widget that draws the React tree the previews are in. */
-export const PreviewHost = createContext<Pick<TwWidget, "dispatchEvent" | "getVariable"> | null>(null);
+export const PreviewHost = createContext<Host>(null);
 
 interface WikitextPreviewProps {
   text: string;
@@ -39,6 +39,60 @@ interface WikitextPreviewProps {
   reading?: boolean;
 }
 
+type Host = Pick<TwWidget, "dispatchEvent" | "getVariable"> | null;
+
+interface DrawOptions extends Pick<WikitextPreviewProps, "type" | "inline" | "title"> {
+  host: Host;
+}
+
+/** Draws `text` in `container` as live wikitext. Returns what removes it. */
+export function drawWikitext(
+  container: HTMLElement,
+  text: string,
+  { type = "text/vnd.tiddlywiki", inline = false, title, host }: DrawOptions,
+): () => void {
+  container.innerHTML = "";
+  const stopDrawing = drawLikeEditor(container);
+  let widgetNode: ReturnType<typeof $tw.wiki.makeWidget> | undefined;
+
+  try {
+    const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
+    // Import global procedures and macros, as the page template does, so calls such as
+    // <<bibliography>> or <<tag>> work here too.
+    parser.tree = [
+      {
+        type: "importvariables",
+        attributes: { filter: { type: "indirect", textReference: "$:/core/config/GlobalImportFilter" } },
+        children: parser.tree,
+      },
+    ];
+    widgetNode = $tw.wiki.makeWidget(parser, {
+      document,
+      parentWidget: $tw.rootWidget,
+      variables: title === undefined ? undefined : { currentTiddler: title },
+    });
+    // Messages only travel up, and the story's navigator is above the host but below the root
+    // widget. The root stays the parent, so the note's variables do not reach the preview.
+    if (host) {
+      widgetNode.dispatchEvent = (event) => {
+        event.navigateFromTitle ??= host.getVariable("storyTiddler");
+        event.tiddlerTitle ??= host.getVariable("currentTiddler");
+        return host.dispatchEvent(event);
+      };
+    }
+    widgetNode.render(container, null);
+  } catch (error) {
+    // A broken block's wikitext shouldn't take down the whole editor.
+    // eslint-disable-next-line no-console
+    console.error("WikitextPreview render error", error);
+  }
+
+  return () => {
+    stopDrawing();
+    widgetNode?.destroy();
+  };
+}
+
 export function WikitextPreview({
   text,
   type = "text/vnd.tiddlywiki",
@@ -49,61 +103,15 @@ export function WikitextPreview({
 }: WikitextPreviewProps) {
   const host = useContext(PreviewHost);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(
-    null,
-  );
 
   useEffect(() => {
     if (reading) lockReading(containerRef.current!);
   }, [reading]);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    widgetRef.current?.destroy();
-    container.innerHTML = "";
-    const stopDrawing = drawLikeEditor(container);
-
-    try {
-      const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
-      // Import global procedures and macros, as the page template does, so calls such as
-      // <<bibliography>> or <<tag>> work here too.
-      parser.tree = [
-        {
-          type: "importvariables",
-          attributes: { filter: { type: "indirect", textReference: "$:/core/config/GlobalImportFilter" } },
-          children: parser.tree,
-        },
-      ];
-      const widgetNode = $tw.wiki.makeWidget(parser, {
-        document,
-        parentWidget: $tw.rootWidget,
-        variables: title === undefined ? undefined : { currentTiddler: title },
-      });
-      // Messages only travel up, and the story's navigator is above the host but below the root
-      // widget. The root stays the parent, so the note's variables do not reach the preview.
-      if (host) {
-        widgetNode.dispatchEvent = (event) => {
-          event.navigateFromTitle ??= host.getVariable("storyTiddler");
-          event.tiddlerTitle ??= host.getVariable("currentTiddler");
-          return host.dispatchEvent(event);
-        };
-      }
-      widgetNode.render(container, null);
-      widgetRef.current = widgetNode;
-    } catch (error) {
-      // A broken block's wikitext shouldn't take down the whole editor.
-      // eslint-disable-next-line no-console
-      console.error("WikitextPreview render error", error);
-    }
-
-    return () => {
-      stopDrawing();
-      widgetRef.current?.destroy();
-      widgetRef.current = null;
-    };
-  }, [text, type, inline, title, host]);
+  useEffect(
+    () => drawWikitext(containerRef.current!, text, { type, inline, title, host }),
+    [text, type, inline, title, host],
+  );
 
   // Not editable: a press on a link in editable text puts the cursor in it, which opens the block.
   return (

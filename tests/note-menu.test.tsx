@@ -71,7 +71,7 @@ describe("the More menu of a note", () => {
     const { user, groups, names, focused } = await openMenu();
     await waitFor(() =>
       expect(groups()).toEqual([
-        ["new here", "Clone this tiddler", "Edit this tiddler", "Copy"],
+        ["new here", "Clone this tiddler", "Edit this tiddler", "Edit source", "Copy"],
         ["Export", "Preview", "Version history"],
         ["Mark done", "Snooze note", "Remind me about this", "Convert to Zettel"],
         ["Details", "new journal here", "close others", "close", "fold other tiddlers", "fold tiddler"],

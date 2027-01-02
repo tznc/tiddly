@@ -5,6 +5,7 @@ plugins/tiddly-ai/ui/ButtonAiActions: hide
 plugins/tiddly-canvas/ui/ButtonLocate: hide
 plugins/tiddly-docs/ui/ButtonExport: hide
 plugins/tiddly-docs/ui/ButtonPreview: hide
+plugins/tiddly-editor/ui/ButtonEditSource: hide
 plugins/tiddly-history/ui/ButtonHistory: hide
 plugins/tiddly-inbox/ui/ButtonMarkDone: hide
 plugins/tiddly-inbox/ui/ButtonSnooze: hide

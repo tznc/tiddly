@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import { closeHistory, undo } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -45,12 +45,14 @@ import {
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { createTypedLinks } from "./typed-links";
+import { TypedMacros } from "./typed-macros";
 import { openInsertedBlock } from "./wikitext/useBlockFocus";
 import { LinkPopover, noteClickEvents } from "./link-popover";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { shiftIndent } from "./wikitext/nodes/indent";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
+import { PreviewHost } from "./wikitext/WikitextPreview";
 import { serializeDocToWikitext, parseWiki } from "./wikitext/serializeWikitext";
 import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { NOTE_STYLES } from "../lib/text-styles";
@@ -58,6 +60,7 @@ import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { EmbedChips } from "./embed-chips";
+import { createMacroChips } from "./macro-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { SrsMarker } from "./srs-marker";
@@ -629,6 +632,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean, source =
         SelectedDividers,
         createMissingLinks(false),
         createTypedLinks(false),
+        TypedMacros,
         ListNesting,
         TextOrder,
         CellLines,
@@ -759,6 +763,7 @@ export default function Editor(props: EditorProps) {
   const { tiddlerTitle, tiddler, note, readonly = false, onSave, onOpenNote } = props;
   const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
+  const host = useContext(PreviewHost);
   const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
   // The text the note holds, and the text the editor last saved or is about to save.
   const stored = useRef(opened.text);
@@ -798,7 +803,10 @@ export default function Editor(props: EditorProps) {
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
-    extensions: noteExtensions(tiddlerTitle, markdown, opened.text),
+    extensions: [
+      ...noteExtensions(tiddlerTitle, markdown, opened.text),
+      ...(markdown ? [] : [createMacroChips(tiddlerTitle, host)]),
+    ],
     content: opened.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);

@@ -3,6 +3,9 @@ import { TRASH_STORE_TITLE } from "./tiddly-trash/trash-core";
 /** Holds the title of the note that New note opened, until its title takes the cursor. */
 export const NAME_NOTE_TITLE = "$:/temp/tiddly-editor/name-note";
 
+/** Names the note that Edit source, in its More menu, opens as plain text. */
+export const EDIT_SOURCE_TITLE = "$:/temp/tiddly-editor/edit-source";
+
 /** Names the note whose "Add tag" field takes the cursor when the note is next drawn. */
 export const TAG_NOTE_TITLE = "$:/temp/tiddly-editor/tag-note";
 

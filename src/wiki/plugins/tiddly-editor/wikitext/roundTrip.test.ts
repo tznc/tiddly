@@ -65,10 +65,8 @@ describe("readsTheSame", () => {
 
 describe("readRichNote", () => {
   it.each([
-    ["a macro in a sentence", "Total <<sum 1 2>> today"],
-    ["a macro in a heading", "! Notes for <<now YYYY>>"],
-    ["a macro around marked words", "See <<ref \"''Dune'' p. 3\">> there"],
-    ["two macros on one line", "<<tag one>> and <<tag two>>"],
+    ["a macro over two lines", "Total <<sum\n1 2>> today"],
+    ["a macro as the attribute of a widget", "Go <$link to=<<x>>>there</$link>"],
     ["a transclusion in a list", "* {{Note!!status}}\n* other"],
     ["two transclusions on one line", "{{One}} and {{Two}}"],
     ["a filter", "{{{ [tag[x]] }}}"],
@@ -77,7 +75,6 @@ describe("readRichNote", () => {
     ["an [ext[]] link", "Go to [ext[the site|https://example.com]]"],
     ["an image with a size", "[img width=32 [x.png]]"],
     ["a formula of the maths plugin", "Euler: $$e^{i\\pi}+1=0$$"],
-    ["a macro inside bold words", "''it's <<x>>''"],
     ["a condition", "<% if [tag[x]] %>yes<% endif %>"],
     ["a white space rule", "\\whitespace trim\n\nText"],
   ])("refuses %s, which would show as source", (_label, text) => {
@@ -92,6 +89,12 @@ describe("readRichNote", () => {
   });
 
   it.each([
+    ["a macro in a sentence", "Total <<sum 1 2>> today"],
+    ["a macro in a heading", "! Notes for <<now YYYY>>"],
+    ["a macro around marked words", "See <<ref \"''Dune'' p. 3\">> there"],
+    ["two macros on one line", "<<tag one>> and <<tag two>>"],
+    ["a macro inside bold words", "''it's <<x>>''"],
+    ["a macro in a list and a table", "* <<x>>\n\n|a <<y>>|b|"],
     ["words that only look like syntax", "Use <name> -- 2 < 3 && 5 > 4 {x} [y] CamelCase ~NotALink $5 & co"],
     ["source in code", "Write `<<now>>` or:\n\n```\n{{Note}} <$list/>\n```"],
     ["other alphabets", "日本語のノート。 Привет, мир"],
