@@ -81,11 +81,18 @@ const READABLE_RULES = new Set(
 const isPlaceholder = ({ rule, type, tag = "" }: ParseNode): boolean =>
   rule === "html" && type === "element" && String(document.createElement(tag)) === "[object HTMLUnknownElement]";
 
-const isSource = (node: ParseNode): boolean =>
-  (node.rule !== undefined && !READABLE_RULES.has(String(node.rule)) && !isPlaceholder(node)) ||
-  (node.children ?? []).some(isSource);
+/** A macro call in a line of text, which the editor draws (macro-chips.ts). It cannot draw one over two lines. */
+export const isMacroCall = (node: ParseNode, source: string): boolean =>
+  node.rule === "macrocallinline" && !source.slice(Number(node.start), Number(node.end)).includes("\n");
 
-/** True when the rich editor would show the source of a macro, widget, transclusion or plugin rule in `node`. */
+const isSource = (node: ParseNode, source: string): boolean =>
+  (node.rule !== undefined &&
+    !READABLE_RULES.has(String(node.rule)) &&
+    !isPlaceholder(node) &&
+    !isMacroCall(node, source)) ||
+  (node.children ?? []).some((child) => isSource(child, source));
+
+/** True when the rich editor would show the source of a widget, transclusion or plugin rule in `node`. */
 export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => ParseNode[], inCell = false): boolean {
   // A widget block draws its own content.
   if (node.type === "widgetBlock" || node.type === "codeBlock") return false;
@@ -94,10 +101,11 @@ export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => P
   const cell = inCell || node.type === "tableCell" || node.type === "tableHeader";
   if (text.length === 0) return content.some((child) => showsSource(child, parseInline, cell));
   // In a table cell an embed is drawn with its note's name, not as its source.
-  const source = cell ? serializeInline(text).replace(EMBED_RE, "") : serializeInline(text);
+  const typed = serializeInline(text, "\n");
+  const source = cell ? typed.replace(EMBED_RE, "") : typed;
   // Letters, digits and plain punctuation need no parser.
   if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
   const nodes = parseInline(source);
   // A pragma, such as \whitespace, reads as nothing.
-  return nodes.length === 0 || nodes.some(isSource);
+  return nodes.length === 0 || nodes.some((parsed) => isSource(parsed, source));
 }

@@ -15,7 +15,7 @@ import { TitleEditor } from "./title-editor";
 import { PreviewHost } from "./wikitext/WikitextPreview";
 import { DRAWN_STYLES } from "../lib/text-styles";
 import type { TwRequire } from "../lib/tw-widget";
-import { NAME_NOTE_TITLE } from "../shared-utils";
+import { EDIT_SOURCE_TITLE, NAME_NOTE_TITLE } from "../shared-utils";
 import { orgEnabled } from "../tiddly-org/enabled";
 import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
 
@@ -289,6 +289,15 @@ class TiddlyEditorWidget extends BaseWidget {
     return false;
   };
 
+  /** True when Edit source in the note's menu asks for this note. */
+  editSource(): boolean {
+    if ($tw.wiki.getTiddlerText(EDIT_SOURCE_TITLE) !== this.title) return false;
+    if (this.getAttribute("readonly") === "yes") return false;
+    $tw.wiki.deleteTiddler(EDIT_SOURCE_TITLE);
+    if (!this.sourceOpen) this.onSourceButton({ param: "open" });
+    return true;
+  }
+
   onSourceKey = (event: KeyboardEvent) => {
     // An input method takes Escape to drop what it is composing.
     // WebKit reports the Escape that ends a composition with keyCode 229.
@@ -303,6 +312,7 @@ class TiddlyEditorWidget extends BaseWidget {
   refresh(changedTiddlers: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
     this.editorText = this.sourceField()?.value ?? this.editorText;
+    if (changedTiddlers[EDIT_SOURCE_TITLE] && this.editSource()) return true;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
     const changedOutside = changedTiddlers[this.title] && this.noteText() !== this.editorText;

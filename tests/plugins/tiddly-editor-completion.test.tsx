@@ -41,7 +41,7 @@ describe("completion of the code in a note", () => {
   };
 
   it("completes the plain source of a note", async () => {
-    const { find, user, rows, saved } = await openNote("Source", "A ''<<now>>'' b.");
+    const { find, user, rows, saved } = await openNote("Source", "A <kbd>b</kbd> c.");
     await user.click(await find(".tiddly-source-button"));
     const source = await find<HTMLTextAreaElement>("textarea");
     await user.clear(source);

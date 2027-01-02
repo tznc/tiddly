@@ -26,7 +26,7 @@ description: {{$:/language/Buttons/More/Hint}}
 <$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft" retain="yes">
 	<div class="tc-drop-down tiddly-note-menu" role="menu" aria-label={{$:/language/Buttons/More/Hint}}>
 		<$let tv-config-toolbar-icons="yes" tv-config-toolbar-text="yes" tv-config-toolbar-class="tc-btn-invisible">
-			<$let make="$:/core/ui/Buttons/new-here $:/core/ui/Buttons/clone $:/core/ui/Buttons/edit $:/plugins/tiddly-shell/ui/ButtonCopy"
+			<$let make="$:/core/ui/Buttons/new-here $:/core/ui/Buttons/clone $:/core/ui/Buttons/edit $:/plugins/tiddly-editor/ui/ButtonEditSource $:/plugins/tiddly-shell/ui/ButtonCopy"
 				output="$:/plugins/tiddly-docs/ui/ButtonExport $:/plugins/tiddly-docs/ui/ButtonPreview $:/plugins/tiddly-history/ui/ButtonHistory"
 				track="$:/plugins/tiddly-inbox/ui/ButtonMarkDone $:/plugins/tiddly-inbox/ui/ButtonSnooze $:/plugins/tiddly-reminders/ui/ButtonRemind $:/plugins/tiddly-zettelkasten/ui/ButtonAddToZettelkasten"
 				view="$:/plugins/tiddly-shell/ui/ButtonDetails $:/core/ui/Buttons/new-journal-here $:/core/ui/Buttons/close-others $:/core/ui/Buttons/close $:/core/ui/Buttons/fold-others $:/core/ui/Buttons/fold"

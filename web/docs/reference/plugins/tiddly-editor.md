@@ -21,7 +21,13 @@ Embed a title or body editor and control how wikitext reaches disk.
 
 ## Plain source
 
-Before it opens a note, the editor writes the note back in memory and compares how TiddlyWiki reads both versions. If they differ, or if the editor would show the source of a macro, widget, transclusion or plugin rule inside a sentence, TiddlyWiki draws the note instead, with an **Edit** button. **Edit** opens the plain source, which saves exactly what you type. **Done** shows the note again. A note with tasks and such syntax stays in the editor, where you can tick them.
+Before it opens a note, the editor writes the note back in memory and compares how TiddlyWiki reads both versions. If they differ, or if the editor would show the source of a widget, transclusion or plugin rule inside a sentence, TiddlyWiki draws the note instead, with an **Edit code** button, which opens the plain source and saves exactly what you type. **Done** shows the note again. A note with tasks and such syntax stays in the editor, where you can tick them.
+
+**Edit source** in the note's **More actions** menu opens the plain source of any wikitext or Markdown note.
+
+## Macros
+
+In a wikitext note, the editor draws a macro such as `<<version>>` in place of its source. Click it to edit the source; it is drawn again when the cursor leaves. A macro that draws nothing shows its source. Enter after a macro on a line of its own makes it a Macro Call block.
 
 ## Code completion
 

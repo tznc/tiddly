@@ -355,7 +355,7 @@ function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSO
   return { nodes: buildSiblingsAtDepth(items, 0), nextIdx: j - 1 };
 }
 
-function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
+export function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("<<") || trimmed.startsWith("<<<") || !trimmed.endsWith(">>")) return null;
   const inner = trimmed.slice(2, -2).trim();
   if (!inner || inner.includes(">>")) return null;

@@ -1,0 +1,14 @@
+title: $:/plugins/tiddly-editor/ui/ButtonEditSource
+tags: $:/tags/ViewToolbar
+list-after: $:/core/ui/Buttons/edit
+caption: Edit source
+description: Edit the plain text of this note
+
+\whitespace trim
+<%if [<currentTiddler>is[tiddler]!is[system]!field:editor.readonly[yes]!field:tiddly-editor-skip[yes]] :filter[get[type]else[text/vnd.tiddlywiki]regexp[^text/(vnd\.tiddlywiki|x-markdown)$]] %>
+<$button tooltip="Edit the plain text of this note" aria-label="Edit source" class=<<tv-config-toolbar-class>>>
+	<$action-setfield $tiddler="$:/temp/tiddly-editor/edit-source" text=<<currentTiddler>>/>
+	{{$:/plugins/tiddly-editor/images/source}}
+	<span class="tc-btn-text">Edit source</span>
+</$button>
+<%endif%>
