@@ -1,4 +1,3 @@
-import { LogInIcon } from "lucide-react";
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import {
@@ -12,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "../components/alert-dialog";
 import { Button } from "../components/button";
+import { GoogleIcon } from "../components/google-icon";
 import { Input } from "../components/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../components/sheet";
 import type { CollabMyInvite, LinkedDevice, SyncStatus } from "../lib/api";
@@ -212,7 +212,7 @@ const SignIn = ({ busy, run, actions, web }: StepProps & { web?: WebWiki }) => {
       }
     >
       <Button disabled={busy} onClick={start}>
-        <LogInIcon />
+        <GoogleIcon />
         Continue with Google
       </Button>
     </Step>

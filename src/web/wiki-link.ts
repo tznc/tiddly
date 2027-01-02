@@ -1,5 +1,5 @@
 // Opens the wiki that the page's address names, or says why it cannot.
-import { LogInIcon } from "lucide-react";
+import { GoogleIcon } from "../components/google-icon";
 import { type OAuthClient, startGoogleSignIn } from "../sync/oauth";
 import { browserWikiName } from "./browser-wikis";
 import {
@@ -72,7 +72,7 @@ export const openWikiLink = (
         text: "This wiki is kept in a Tiddly account. Sign in with the account that has it.",
         action: {
           label: "Continue with Google",
-          icon: LogInIcon,
+          icon: GoogleIcon,
           run: () =>
             client ? startGoogleSignIn(client, async (url) => go(url), window.location.href) : seeWikis.run(),
         },

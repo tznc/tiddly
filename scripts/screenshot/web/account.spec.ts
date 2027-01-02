@@ -34,7 +34,7 @@ test("account: signed out", async ({ page }, info) => {
   await capture(page, {
     name: `account-01-signed-out-${info.project.name}`,
     expectations: [
-      "An Account heading over one card titled Sign in, with a primary Continue with Google button with a sign-in icon.",
+      "An Account heading over one card titled Sign in, with a primary Continue with Google button with a one-colour Google G.",
     ],
   });
 });

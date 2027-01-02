@@ -141,7 +141,7 @@ test("navigation: Sign in offers Google and returns to the dashboard", async ({ 
   await capture(page, {
     name: `navigation-04-sign-in-${info.project.name}`,
     expectations: [
-      "Sign in is open in the navigation and lists Continue with Google beside a sign-in icon, legible and unclipped.",
+      "Sign in is open in the navigation and lists Continue with Google beside a one-colour Google G, legible and unclipped.",
     ],
   });
   await google.click();
