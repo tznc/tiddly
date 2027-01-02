@@ -19,6 +19,7 @@ describe("a dashboard's title", () => {
         addTiddler(fields: Record<string, string>): void;
         getTiddlerList(title: string): string[];
         tiddlerExists(title: string): boolean;
+        getTiddlerText(title: string): string;
       };
     };
   };
@@ -219,5 +220,27 @@ describe("a dashboard's title", () => {
     expect(field.ownerDocument.activeElement === field).toBe(true);
     await user.keyboard("Films{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Films"]));
+  });
+
+  it("keeps tiles, embeds and canvas cards on a dashboard that is renamed", async () => {
+    const session = await openReading();
+    const { iframeWin, retype, user } = session;
+    const canvas = { tags: "$:/tags/Canvas", type: "application/json" };
+    addTiddler(iframeWin, {
+      title: "Other",
+      ...DASHBOARD_FIELDS,
+      text: dashboardText('<$tile links="Reading Dune"/>'),
+    });
+    addTiddler(iframeWin, { title: "Embeds", text: "{{Reading}} [[Reading]] Reading" });
+    addTiddler(iframeWin, { title: "Md", type: "text/x-markdown", text: "![[Reading]]\n\n{{Reading}}\n" });
+    addTiddler(iframeWin, { title: "Map", ...canvas, text: JSON.stringify({ Reading: "0,0" }) });
+    await retype("My shelf");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(titleExists(iframeWin, "My shelf")).toBe(true));
+    const text = (title: string) => twWiki(iframeWin).getTiddlerText(title);
+    expect(text("Other")).toBe(dashboardText('<$tile links="[[My shelf]] Dune"/>'));
+    expect(text("Embeds")).toBe("{{My shelf}} [[My shelf]] Reading");
+    expect(text("Md")).toBe("![[My shelf]]\n\n{{My shelf}}\n");
+    expect(Object.keys(JSON.parse(text("Map")))).toEqual(["My shelf"]);
   });
 });

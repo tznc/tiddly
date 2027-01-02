@@ -31,6 +31,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { __iconNode as chevronRightIcon } from "lucide-react/dist/esm/icons/chevron-right.js";
 import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
+import { followRename } from "../lib/follow-rename";
 import { lucideSvg } from "../lib/lucide-dom";
 import { notePreview } from "../lib/snippet";
 import { keepFocus, tileButton, tileGroup, tileText } from "../lib/tile-dom";
@@ -639,6 +640,8 @@ HomeGridWidget.prototype.renderHeader = function (
       if (!wiki.tiddlerExists(page) || next === page) return null;
       const problem = renameDashboard(wiki, page, name);
       if (problem) return problem;
+      // Canvas cards and links, and the Trash, do not follow through the relinkers.
+      followRename(page, next);
       if (keepFocus) arriving = { page: next, name: "focus" };
       if (session?.page === page) session.page = next;
       // The click that ended the typing can have opened something else.

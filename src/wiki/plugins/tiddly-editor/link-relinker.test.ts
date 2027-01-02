@@ -3,6 +3,8 @@ import path from "node:path";
 import { buildSync } from "esbuild";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { parseTwList } from "../shared-tags";
+import { readTiles } from "../tiddly-dashboard/dashboard-core";
 import { relink, relinkText, type RelinkWiki } from "./link-relinker";
 
 interface Tw {
@@ -376,5 +378,57 @@ describe("drawing links to a renamed note", () => {
     for (const text of ['{"elements":[{"link":"#Old"}', '{"link":"#Old"}', '{"elements":[null]}', json("#Other")]) {
       expect(drawing(text)).toBe(text);
     }
+  });
+});
+
+/** @vitest-environment node (boots real TiddlyWiki) */
+describe("dashboard tiles that name a renamed note", () => {
+  const board = (...tiles: string[]) => ["<$tiddly-dashboard>", ...tiles, "</$tiddly-dashboard>"].join("\n");
+  const rename = (to: string, text: string, title = "Board", type = "text/vnd.tiddlywiki") => {
+    tw.wiki.addTiddler({ title, text, type });
+    relink(tw.wiki, "Old", to);
+    return tw.wiki.getTiddlerText(title);
+  };
+
+  it("point at the new title", () => {
+    const tiles = ['<$tile note="Old" title="Old"/>', "<$tile show='Old' size=\"wide\"/>"];
+    const links = '<$tile links="[[Old]] Older [[Old news]] https://example.com/Old"/>';
+    expect(rename("New", board(...tiles, links, '<$tile note="Older"/>'))).toBe(
+      board(
+        '<$tile note="New" title="Old"/>',
+        '<$tile show="New" size="wide"/>',
+        '<$tile links="New Older [[Old news]] https://example.com/Old"/>',
+        '<$tile note="Older"/>',
+      ),
+    );
+  });
+
+  it.each(["My reading list", 'The "best" ones', "Tom's", `The "best" of Tom's lists`, "Plans [2026]"])(
+    "keep the title %s whole",
+    (to) => {
+      const text = String(rename(to, board('<$tile note="Old"/>', '<$tile links="Old"/>')));
+      const [note, links] = readTiles(tw.wiki.parseText("text/vnd.tiddlywiki", text).tree);
+      expect(note?.note).toBe(to);
+      expect(parseTwList(links?.links)).toEqual([to]);
+    },
+  );
+
+  it("keep a title that their attribute cannot hold", () => {
+    const quotes = board('<$tile note="Old"/>');
+    expect(rename(`Tom's "best"`, quotes)).toBe(quotes);
+    tw.wiki.addTiddler({ title: "Links", text: board('<$tile links="Old"/>') });
+    relink(tw.wiki, "Old", "A [[b]] c");
+    expect(tw.wiki.getTiddlerText("Links")).toBe(board('<$tile links="Old"/>'));
+  });
+
+  it("are rewritten on a customised Home, and in no other system tiddler or code sample", () => {
+    const home = "$:/plugins/tiddly-home/ui/HomeView";
+    expect(rename("New", board('<$tile note="Old"/>'), home)).toBe(board('<$tile note="New"/>'));
+    const text = board('<$tile note="Old"/>');
+    expect(rename("New", text, "$:/plugins/x/board")).toBe(text);
+    const prose = '`<$tile note="Old"/>` Old <$tile note={{!!Old}}/>';
+    expect(rename("New", prose, "Prose")).toBe(prose);
+    const markdownNote = '```\n<$tile note="Old"/>\n```\n';
+    expect(rename("New", markdownNote, "Md", "text/x-markdown")).toBe(markdownNote);
   });
 });
