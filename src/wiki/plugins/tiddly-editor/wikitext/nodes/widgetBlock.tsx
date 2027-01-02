@@ -38,12 +38,14 @@ function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewPro
       <div className="mb-1.5 flex items-center gap-2 font-mono text-sm">
         <span className="text-muted-foreground">{"<$"}</span>
         <input
+          data-complete="<$|>"
           value={tag}
           onChange={(event) => updateAttributes({ tag: event.target.value })}
           placeholder="widget"
           className="w-24 bg-transparent text-foreground outline-none"
         />
         <input
+          data-complete={`<$${tag} |>`}
           value={attrsSource}
           onChange={(event) => updateAttributes({ attrsSource: event.target.value })}
           placeholder="attributes"

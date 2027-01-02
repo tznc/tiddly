@@ -6,7 +6,7 @@ import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote } from "./Editor";
 import { offerCompletion } from "./completion-menu";
-import { readNames } from "./completion-names";
+import { readNames, type Scope } from "./completion-names";
 import { drawLikeEditor } from "./drawn";
 import { addressFor, targetTitle } from "./note-links";
 import { lockReading, READING_CLASSES } from "./reading";
@@ -180,6 +180,7 @@ class TiddlyEditorWidget extends BaseWidget {
   editorText = "";
   // The type the editor was built for: Markdown and wikitext notes need different editors.
   type: unknown;
+  declare variables: Scope["variables"];
   stopCompletion: (() => void) | undefined;
   /** True while the user types in the note's plain source. */
   sourceOpen = false;
@@ -209,7 +210,7 @@ class TiddlyEditorWidget extends BaseWidget {
       lockReading(container);
     }
 
-    if (!readonly) this.stopCompletion = offerCompletion(container, readNames);
+    if (!readonly) this.stopCompletion = offerCompletion(container, () => readNames(this));
 
     const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
     if (!note) {

@@ -40,6 +40,37 @@ describe("completion of the code in a note", () => {
     return { find, user, rows, saved };
   };
 
+  it("offers the wiki's own macros, the note's, and their parameters in a macro block", async () => {
+    const { find, user, rows, saved } = await openNote("Call", "\\procedure greet(who) Hi\n\n<<now>>\n\nEnd.");
+    await user.click(await find('[data-block="macroCallBlock"]'));
+    const name = await find<HTMLInputElement>('input[placeholder="macro name"]');
+    await user.clear(name);
+    await user.type(name, "gre");
+    expect(rows()).toEqual(["greet"]);
+    await user.clear(name);
+    await user.type(name, "toc-sel");
+    expect(rows()[0]).toBe("toc-selective-expandable");
+    await user.keyboard("{Enter}");
+    await user.click(await find('input[placeholder="args"]'));
+    await user.keyboard("ta{Enter}Books");
+    await waitFor(() => expect(saved()).toContain('<<toc-selective-expandable tag:"Books">>'));
+  });
+
+  it("offers the attributes of a widget, and filter operators in its filter", async () => {
+    const { find, user, rows, saved } = await openNote("Widget", "Text.");
+    const editor = await find(".ProseMirror");
+    (editor as unknown as { editor: { commands: { focus(at: string): void } } }).editor.commands.focus("end");
+    await waitFor(() => expect(editor.ownerDocument.activeElement === editor).toBe(true));
+    await user.keyboard("{Enter}/widget{Enter}");
+    const attributes = await find<HTMLInputElement>('input[placeholder="attributes"]');
+    await user.clear(attributes);
+    await user.click(attributes);
+    await user.keyboard("fil{Enter}[[taggi{Enter}");
+    expect(rows()).toContain("Widget");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(saved()).toContain('<$list filter="[tagging[]">'));
+  });
+
   it("completes the plain source of a note", async () => {
     const { find, user, rows, saved } = await openNote("Source", "A ''<<now>>'' b.");
     await user.click(await find(".tiddly-source-button"));

@@ -52,12 +52,14 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension 
     >
       <span className="text-muted-foreground">{"<<"}</span>
       <input
+        data-complete="<<|>>"
         value={name}
         onChange={(event) => updateAttributes({ name: event.target.value })}
         placeholder="macro name"
         className="w-28 bg-transparent text-foreground outline-none"
       />
       <input
+        data-complete={`<<${name} |>>`}
         value={argsSource}
         onChange={(event) => updateAttributes({ argsSource: event.target.value })}
         placeholder="args"

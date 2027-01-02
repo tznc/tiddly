@@ -6,8 +6,11 @@ import type { Names } from "./completion-core";
 import { offerCompletion } from "./completion-menu";
 
 const names: Names = {
+  calls: () => [{ name: "toc", params: ["tag"] }],
   widgets: () => ["list"],
   attributes: () => ["filter"],
+  operators: () => ["tag"],
+  titles: () => ["Books"],
 };
 
 describe("the completion menu", () => {
@@ -75,11 +78,20 @@ describe("the completion menu", () => {
   });
 
   it("reads the source around a field of one name", async () => {
-    const input = field('<input data-complete="<$|>">');
-    await user.keyboard("li{Enter}");
-    expect(input.value).toBe("list");
+    const input = field('<input data-complete="<<|>>">');
+    await user.keyboard("to{Enter}");
+    expect(input.value).toBe("toc");
     await user.keyboard("{Enter}");
     expect(heard).toHaveBeenCalledWith("Enter");
+  });
+
+  it("goes on from a filter operator to the notes", async () => {
+    const input = field(`<input data-complete='<$list |>'>`);
+    await user.keyboard("fil{Enter}[[ta{Enter}");
+    expect(input.value).toBe('filter="[tag[]"');
+    expect(rows()).toEqual(["Books"]);
+    await user.keyboard("{Enter}");
+    expect(input.value).toBe('filter="[tag[Books]"');
   });
 
   it("leaves other fields and read-only ones alone, and goes when the field does", async () => {
