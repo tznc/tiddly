@@ -1,7 +1,9 @@
 import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
 import DefaultNavbarItem from "@theme/NavbarItem/DefaultNavbarItem";
 import DropdownNavbarItem, { type Props as DropdownProps } from "@theme/NavbarItem/DropdownNavbarItem";
+import { Icon } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
+import { GOOGLE_ICON } from "../../../../src/lib/google-icon";
 import { SESSION_EVENT, hasStoredSession } from "@site/src/lib/session";
 
 const DASHBOARD = "/dashboard/";
@@ -58,6 +60,7 @@ export const SignInOption = ({
   return (
     <li className={mobile ? "menu__list-item" : undefined}>
       <button type="button" className={mobile ? "menu__link" : "dropdown__link"} onClick={() => void signIn()}>
+        <Icon iconNode={GOOGLE_ICON} className="sign-in-icon" size={16} />
         {label}
       </button>
     </li>

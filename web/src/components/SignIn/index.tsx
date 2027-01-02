@@ -1,5 +1,7 @@
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { Icon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { GOOGLE_ICON } from "../../../../src/lib/google-icon";
 import styles from "@site/src/pages/account.module.css";
 
 /** The Supabase session: undefined while loading, null when signed out. */
@@ -27,6 +29,7 @@ export const SignIn = ({ client }: { client: SupabaseClient }): ReactNode => {
       <h2>Sign in</h2>
       <p>Sign in with the account you use for Tiddly Sync.</p>
       <button type="button" className="button button--primary" onClick={() => void signIn()}>
+        <Icon iconNode={GOOGLE_ICON} className="sign-in-icon" size={16} />
         Continue with Google
       </button>
       {error ? <p className={styles.error}>{error}</p> : null}

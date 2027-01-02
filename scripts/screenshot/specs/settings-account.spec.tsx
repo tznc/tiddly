@@ -59,7 +59,7 @@ it("captures the Settings Account tab signed out and signed in", async () => {
     name: "settings-account-01-signed-out",
     expectations: [
       "Account, with a person icon, is the first tab in the left rail and is selected.",
-      "The pane says to sign in to open the wikis in your account, above a Continue with Google button.",
+      "The pane says to sign in to open the wikis in your account, above a Continue with Google button with a one-colour Google G.",
     ],
   });
 
