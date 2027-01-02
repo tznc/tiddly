@@ -70,7 +70,7 @@ it("captures the Settings Account tab signed out and signed in", async () => {
         name: "settings-account-02-signed-in",
         expectations: [
           "ada@example.com is shown under Signed in as, with a Sign out button on the right.",
-          "Cloud wikis lists Garden with an Open now badge and Recipes with an Open button.",
+          "Cloud wikis lists Garden with an Opened badge in the secondary color and Recipes with an Open button.",
         ],
       });
       return open;

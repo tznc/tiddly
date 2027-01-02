@@ -136,7 +136,7 @@ const CloudWikis = ({ client, onLeave }: { client: SupabaseClient; onLeave: () =
             <li key={id} className="flex min-h-12 items-center justify-between gap-2 px-3 py-2 text-sm">
               <span className="min-w-0 truncate">{name}</span>
               {id === status?.linkedWikiId ? (
-                <Badge variant="secondary">Open now</Badge>
+                <Badge variant="secondary">Opened</Badge>
               ) : (
                 <Button
                   size="sm"
