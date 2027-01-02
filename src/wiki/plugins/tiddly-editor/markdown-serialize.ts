@@ -38,6 +38,10 @@ const CODE = /&(?=(?:#\d+|#x[\da-f]+|amp|lt|gt|quot|apos|nbsp|copy|reg|trade|hel
 
 type Note = { defines: boolean; held: Set<string | undefined> };
 
+/** A paragraph that is saved as nothing: empty, or only spaces and line breaks. */
+const isBlank = (paragraph: Node | null) =>
+  !!paragraph?.content.content.every((part) => part.type.name === "hardBreak" || /^[ \t]*$/.test(part.text ?? "-"));
+
 /** Read once for each save: to search a long note for every line takes far longer. */
 const readNote = (source: string): Note => ({
   defines: /^[ \t>]*:[ \t]/m.test(source),
@@ -140,15 +144,19 @@ const nodes = (note: Note): Record<string, Serialize> => {
     listItem(state, node, _parent, index) {
       // An empty marker that opens a list right under a line of text underlines it as a heading, or is read as more
       // of that line.
-      const blank = node.firstChild?.content.content.every((part) => part.isText && /^[ \t]*$/.test(part.text!));
+      const blank = isBlank(node.firstChild);
       const bare = !index && blank && /[^>\s].*\n[ \t>]*(?:[-*+]|\d+[.)]) $/.test(state.out);
       if (bare) state.write("&#32;");
+      const start = state.out.length;
       state.renderContent(node);
+      // An item cannot begin with two blank lines: what stands below the first would no longer be in it.
+      if (blank && !bare && /^[ \t]*\n[ \t>]*\n/.test(state.out.slice(start)))
+        state.out = `${state.out.slice(0, start)}&#32;${state.out.slice(start)}`;
     },
     taskItem(state, node) {
       state.write(node.attrs.checked ? "[x] " : "[ ] ");
       // Without anything after the box, it is text.
-      if (node.firstChild?.childCount === 0) state.write("&#32;");
+      if (isBlank(node.firstChild)) state.write("&#32;");
       state.renderContent(node);
     },
     codeBlock(state, node) {

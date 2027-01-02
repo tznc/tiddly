@@ -26,7 +26,7 @@ type Live = HTMLElement & {
   editor: {
     state: { doc: Node & { descendants(run: (node: Node, pos: number) => void): void; check(): void } };
     commands: {
-      insertContent(text: string): boolean;
+      insertContent(text: string | { type: string; text: string }): boolean;
       setTextSelection(at: number): boolean;
       joinBackward(): boolean;
       deleteRange(range: { from: number; to: number }): boolean;
@@ -247,14 +247,14 @@ describe("Typing that is not saved when the note changes outside", () => {
   });
 
   it("stops saving when another writer keeps putting back what the format cannot hold", async () => {
-    const note = { title: "Host", text: "- a\n\n  b", type: "text/x-markdown" };
+    const note = { title: "Host", text: "frac12\n\nb", type: "text/x-markdown" };
     const { tw, user, editors, stored, write } = await open([note]);
     const [{ editor }] = editors;
     await user.click(editors[0]);
-    editor.commands.setTextSelection(4);
-    await user.keyboard("{Enter}");
+    editor.commands.setTextSelection(1);
+    editor.commands.insertContent({ type: "text", text: "&frac12; " });
     await pastTheSaveDelay();
-    const other = note.text;
+    const other = `${note.text}\n\nc`;
     let writes = 0;
     tw.wiki.addEventListener("change", (changes) => {
       if ("Host" in changes && stored("Host") !== other && ++writes < 20) setTimeout(write, 0, "Host", other);
